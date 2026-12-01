@@ -33,10 +33,10 @@ from catmodel.contracts.contextual_risk import (
     ContextualRiskCase,
     ContextualRiskInstrument,
     ContextualRiskNode,
+    CrosscheckReconciliation,
     EalCrosscheck,
     EalCrosscheckAnswer,
     EalCrosscheckSeverityRetry,
-    EalReconciliation,
     eal_crosscheck_judgments,
 )
 from catmodel.contracts.elicitation import QUANTILES, Quantiles, Respondent
@@ -157,7 +157,7 @@ def adopted_answer(
     return answer
 
 
-def adopted_crosscheck(reconciliation: EalReconciliation) -> EalCrosscheckAnswer:
+def adopted_crosscheck(reconciliation: CrosscheckReconciliation) -> EalCrosscheckAnswer:
     """The adopted answer of an answered cross-check call."""
     assert reconciliation.answer is not None
     return adopted_answer(reconciliation.answer, reconciliation.severity_retry)
@@ -247,7 +247,7 @@ def crosscheck_large_loss_status(
     )
 
 
-def _driving_crosscheck(case: ContextualRiskCase) -> EalReconciliation | None:
+def _driving_crosscheck(case: ContextualRiskCase) -> CrosscheckReconciliation | None:
     check = case.eal_crosscheck
     if (
         check is None
