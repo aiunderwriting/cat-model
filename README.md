@@ -4,10 +4,14 @@ An experimental catastrophe model for AI risk, built by [AIUC](https://aiuc.com)
 
 In insurance, a catastrophe model estimates the probability distribution of annual loss from rare, severe events. This one does that for incidents involving a frontier AI lab's models: misuse that a model materially assists, failures of the models, and the lab's own conduct. A panel of large language models (LLMs) judges how often incidents happen and what they cost, and a simulation turns those judgments into loss distributions for one study year.
 
-Every result reports two measures of the same simulated incidents:
+A study of a lab reports two measures of the same simulated incidents:
 
 - **Societal harm** (the `welfare` view): the monetary loss across everyone an incident affects, each loss counted once. It adds resource costs, injury valuations and appropriated assets.
 - **A named lab's loss** (the `lab_loss::<lab_id>` view): that lab's own costs, fines, compensation paid to others and lost business.
+
+A setup that names no lab and requests neither view reports the views it does request. The hand-checkable example of the [quickstart](#quickstart) is one: it reports a gross loss and an insured payment.
+
+Every summary of a result opens with its evidence basis: stipulated inputs, synthetic answers or LLM-elicited judgments. Each of its tables carries the basis again, so a table copied alone still says what it rests on.
 
 The software is experimental, and its interfaces change without notice. The study it ships describes a stipulated hypothetical frontier lab. The judgments behind every number come from LLMs and cannot in general be backtested; the [limitations](docs/limitations.md) say how to read an output.
 
@@ -58,9 +62,14 @@ uv run --frozen catmodel results summary \
     --results /tmp/golden-run/results.json --output /tmp/golden-summary
 ```
 
-`/tmp/golden-summary/summary.md` reports an expected annual loss of 14: incidents arrive at 0.5 a year and cost 28 on average.
+`/tmp/golden-summary/summary.md` reports an expected annual loss of 14: incidents arrive at 0.5 a year and cost 28 on average. Four things in it are as intended and are not failures:
 
-**Run the whole pipeline offline.** `scripts/offline_demo.py` takes one scenario from frozen questions to a results summary in about a minute, with no network or API key. A fake respondent supplies the answers, so the output shows what each step reads and writes and says nothing about risk. Run it from a clean checkout, into a new directory outside it:
+- **It opens with "Evidence basis: stipulated inputs".** The example is a software check, and its summary says so before any number.
+- **Its headline shows `gross` and `financial`, not societal harm and a lab's loss.** The example names no lab and requests the gross loss, the insured payment and the largest occurrence of each.
+- **17 tail statistics read `withheld`.** A loss here is 10 or 100 and nothing between, so the annual loss moves in steps. A tail level that falls close to a step gives a different quantile from one batch of simulated years to the next, and the deepest levels leave too few of the 20,000 years beyond the quantile. In both cases the tail convergence gate withholds the statistic, and the summary prints no value for it. The [example's page](config/setups/golden-poisson/README.md) derives by hand the two levels, 0.95 and 0.98, at which every statistic is available.
+- **The results file's `status` is `partial`.** The header's sensitivity coverage reads "0 complete, 0 partial and 18 not run": the example runs no sensitivity arm. `partial` describes that coverage and not a failed run.
+
+**Run the whole pipeline offline.** `scripts/offline_demo.py` takes one scenario from frozen questions to a results summary in about a minute, with no network or API key. A fake respondent supplies the answers, so the output shows what each step reads and writes and says nothing about risk. Its summary says so itself: it opens with "Evidence basis: synthetic answers" and repeats that above every table. Run it from a clean checkout, into a new directory outside it:
 
 ```sh
 uv run --frozen python scripts/offline_demo.py /tmp/offline-demo
