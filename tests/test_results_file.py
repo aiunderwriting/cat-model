@@ -1288,6 +1288,15 @@ def test_the_headline_says_what_to_read_first_and_gives_each_range_its_meaning()
         "result."
     ) in read_first[0]
     assert all("`docs/limitations.md#" in line for line in read_first)
+    # A shared bias in the counts scales societal harm, not the lab's loss:
+    # its annual business loss is charged once however many incidents a year
+    # has (docs/incident-accounting.md).
+    assert (
+        "A shared bias multiplies every count by the same factor. Societal "
+        "harm's EAL moves in proportion. The lab's loss and gross loss move "
+        "less than in proportion where they count the lab's annual business loss"
+    ) in read_first[2]
+    assert "and so the EAL, by the same factor" not in markdown
 
     assert lines[table : table + 4] == [
         "| Measure | View | EAL | Parameter band, independent ranks, p5 to p95 | "

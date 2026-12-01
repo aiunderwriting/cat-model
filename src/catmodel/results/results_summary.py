@@ -693,7 +693,7 @@ class _Summary:
             )
         if self.basis.kind in {"elicited", "mixed_synthetic"}:
             items.append(
-                "**Judgments at face value.** The respondents' answers enter with no correction for overconfidence or for a bias the respondents share. A shared bias multiplies every count, and so the EAL, by the same factor."
+                "**Judgments at face value.** The respondents' answers enter with no correction for overconfidence or for a bias the respondents share. A shared bias multiplies every count by the same factor. Societal harm's EAL moves in proportion. The lab's loss and gross loss move less than in proportion where they count the lab's annual business loss, which is charged once in a year with at least one incident, however many there are."
                 + f" See `{LIMITATIONS_DOCUMENT}#{LLM_JUDGMENT_ANCHOR}`."
             )
         return items
