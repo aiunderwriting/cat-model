@@ -43,8 +43,6 @@ def _immutable_vector(values: np.ndarray) -> np.ndarray:
         base = base.base
     if isinstance(base, bytes):
         return values
-    # The map itself must be read-only: a read-only view of a writable map
-    # still changes when the map is written.
     if (
         isinstance(base, memoryview)
         and isinstance(base.obj, mmap.mmap)
