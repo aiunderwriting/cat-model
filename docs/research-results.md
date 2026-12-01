@@ -20,7 +20,9 @@ Report the reference from the [standard elicitation and pooling procedure](../me
 - **Plausibility checks** ([`NUM-PLAUSIBILITY`](../assumptions.md#num-plausibility)). They give each welfare EAL as a share of world output and, for a contextual setup, the expected annual number of incidents of at least USD 1 billion, which a reader can set against the incidents of that size the public record attributes to any one developer's models. Show a flagged figure with the result.
 - **Reporting domains by severity tier.** For a contextual setup, [`summary.md`](setup-run-results.md#readable-summary) has a table with one row for each reporting domain, such as CBRN weapons or cyber and fraud. A row adds up its scenarios' EALs and the expected annual numbers of incidents of at least USD 1 billion and of at least USD 100 billion that the run's laws imply. The count at USD 100 billion rests on the governed tail shape: no law reads the respondents' stated count at that level.
 
-Fixed-ECI, timing, provider and rank comparisons are statistical diagnostics: they do not establish the causal effect of a deployment, safeguard or mitigation. An interactive control selects an executed case or runs the native calculation; it does not rescale a stored loss curve.
+Fixed-ECI, timing, provider and rank comparisons are statistical diagnostics: they do not establish the causal effect of a deployment, safeguard or mitigation.
+
+The repository ships no interactive view of results. If a presentation adds one, such as a slider over safeguard levels or capability paths, each setting should select an executed case or run the model's calculation again. It should not rescale a stored loss curve.
 
 ## Curves and uncertainty
 

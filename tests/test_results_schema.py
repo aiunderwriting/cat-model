@@ -52,6 +52,7 @@ from catmodel.contracts.results_schema import (
 from catmodel.setup.store import setup_code_provenance
 from catmodel.simulation.small_events import SmallEventControls
 from catmodel.simulation.tail_gate import TailGateControls
+from scripts import generate_results_schemas
 
 
 def test_the_committed_schemas_are_generated_from_the_contracts():
@@ -68,6 +69,39 @@ def test_the_committed_schemas_are_generated_from_the_contracts():
         f"contracts generate; run `{REGENERATE_COMMAND}` and commit the result"
     )
     assert sorted(path.name for path in directory.iterdir()) == sorted(generated)
+
+
+def test_the_generator_script_writes_both_documents(tmp_path, monkeypatch, capsys):
+    directory = tmp_path / "contracts" / "results"
+    monkeypatch.setattr(generate_results_schemas, "ROOT", tmp_path)
+    monkeypatch.setattr(generate_results_schemas, "DIRECTORY", directory)
+
+    assert generate_results_schemas.main([]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"contracts/results/{name}" for name in results_schemas()
+    ]
+    for name, schema in results_schemas().items():
+        assert (directory / name).read_text(encoding="utf-8") == schema_text(schema)
+
+
+@pytest.mark.parametrize(("argument", "status"), [("--help", 0), ("stray", 2)])
+def test_the_generator_script_writes_nothing_when_given_an_argument(
+    argument, status, monkeypatch, capsys
+):
+    """The script takes no arguments: ``--help`` and a stray argument exit
+    before it replaces the committed documents."""
+    written = []
+    monkeypatch.setattr(
+        generate_results_schemas, "write_results_schemas", written.append
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        generate_results_schemas.main([argument])
+
+    assert exit_info.value.code == status
+    assert written == []
+    capsys.readouterr()
 
 
 def test_every_section_of_a_report_is_in_exactly_one_file():

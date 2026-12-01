@@ -17,8 +17,11 @@ license: Apache-2.0
 version: 0.1.0
 abstract: >-
   Experimental catastrophe model for AI risk. It estimates the distribution of
-  annual monetary loss from AI-caused incidents for a declared study year,
-  from quantile judgments of a panel of large language models, conditioned on
+  annual monetary loss from incidents involving one frontier AI lab's models
+  for a declared study year: misuse that a model materially assists, failures
+  of the models and the lab's own conduct. Each counted incident's whole loss
+  is included, not only the part that AI added. The estimates come from
+  quantile judgments of a panel of large language models, conditioned on
   forecast AI-capability trajectories, and from a register of assumptions.
 keywords:
   - AI risk

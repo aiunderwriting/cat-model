@@ -98,6 +98,37 @@ def test_the_threat_model_row_names_the_scenarios_without_one():
     }
 
 
+def test_every_scenario_needs_exactly_one_loss_layer_row():
+    """Every leaf has an admission threshold, so a scenario that no loss-layer
+    row names, or that two name, is an error."""
+    scenarios = load_scenarios(scenarios_path())
+    register = load_coverage_register(REGISTER_PATH)
+    loss_layer = [
+        gap for gap in register.gaps if gap.gap_type == "unestimated_loss_layer"
+    ]
+    other, shared = loss_layer[0], loss_layer[-1]
+    moved = shared.scenario_ids[0]
+
+    def errors(edits):
+        gaps = tuple(edits.get(gap.gap_id, gap) for gap in register.gaps)
+        return coverage_register_errors(
+            register.model_copy(update={"gaps": gaps}), scenarios
+        )
+
+    def message(count):
+        return (
+            f"{moved}: {count} unestimated_loss_layer rows name it; record how "
+            "material its incidents below the admission threshold are in exactly "
+            "one unestimated_loss_layer row of registries/coverage_gaps.yaml"
+        )
+
+    assert len(shared.scenario_ids) > 1 and moved not in other.scenario_ids
+    unnamed = shared.model_copy(update={"scenario_ids": shared.scenario_ids[1:]})
+    assert errors({shared.gap_id: unnamed}) == [message(0)]
+    repeated = other.model_copy(update={"scenario_ids": (*other.scenario_ids, moved)})
+    assert errors({other.gap_id: repeated}) == [message(2)]
+
+
 def test_rows_are_selected_by_any_named_scenario():
     register = load_coverage_register(REGISTER_PATH)
     selected = register.for_scenarios({"private_claims_privacy"})

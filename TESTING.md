@@ -62,6 +62,47 @@ schema guarantees over those already-loaded fixtures. Keep independent semantic
 pins, frozen reader fixtures and provenance checks. Assert copy, layout or
 configuration only where it is a specific contract.
 
+## Finding a test
+
+`tests/` is one flat directory. Each file is named for the behavior it tests,
+`tests/test_<name>.py`, and most open with a docstring that states it. A file
+named after a module, such as `test_tail_gate.py`, tests that module. Most
+other files test one behavior that crosses modules, so their names do not name
+a package.
+
+To find the tests of a module or a function, search for its import or its name:
+
+```sh
+grep -l "catmodel.simulation.tail_gate" tests/*.py
+grep -l "analytic_linear_eals" tests/*.py
+```
+
+The table groups every test file by the part of the pipeline it mainly
+exercises; the [package map](ARCHITECTURE.md#package-map) describes each
+package. A name ending in `*` stands for every file with that prefix. Many
+files also exercise `catmodel.contracts` and the packages on either side of
+their own. `tests/test_testing_guide.py` fails when a test file is missing from
+the table or listed twice, so add a new file to its row.
+
+| Area | Code | Test files (`tests/test_<name>.py`) |
+| --- | --- | --- |
+| Scenario library and taxonomy | `catmodel.scenarios` | `atomic_identifiers`, `composition_text`, `coverage_register`, `dated_source_text`, `economic_composition`, `enterprise_control_coverage`, `hierarchy_*`, `loss_component_rosters`, `native_scenario_authoring`, `scenario_facets`, `scenario_loader`, `scenario_terminal_unions`, `scenario_yaml_validation`, `taxonomy_*`, `threat_models`, `welfare_composition_populations` |
+| Evidence and source bundles | `catmodel.evidence` | `evidence_integrity`, `external_source_provenance`, `source_bundle_*`, `source_input_build` |
+| Capability forecast | `catmodel.forecast` | `public_frontier`, `public_frontier_backtest`, `public_frontier_epoch`, `public_frontier_quadrature` |
+| Questions, answers and count laws | `catmodel.elicitation` | `answer_feedback`, `answer_status`, `category_evidence`, `chain_*`, `collection_bookkeeping`, `contextual_risk`, `eal_crosscheck`, `epistemic`, `example_questions`, `follow_up_effects`, `frequency_pool`, `large_loss_elicitation`, `large_loss_share`, `loss_level_counts`, `methodology_worked_example`, `question_flow`, `rank_spread`, `respondent_text`, `zero_component_severity` |
+| Collection and the LLM transport | `catmodel.collection`, `catmodel.llm`, `catmodel.frozen_calls`, `catmodel.config` | `answer_table`, `collection_scheduler`, `collection_workers`, `config`, `contextual_collection`, `frozen_call_collection`, `frozen_calls`, `llm_*`, `parser_protocol` |
+| Respondent calibration | `catmodel.calibration` | `respondent_calibration`, `respondent_calibration_seeds`, `respondent_spread` |
+| Setup: compiling answers into laws | `catmodel.setup` | `assumption_register_sensitivity`, `category_pool`, `conditional_source_binding`, `contextual_catalog`, `contextual_scenario_nodes`, `contextual_study`, `contextual_study_import`, `excluded_samples`, `export_answers`, `exposure_scale_variants`, `hypothetical_frontier_lab`, `lab_loss_cap`, `lab_loss_rule`, `large_loss_reporting`, `law_overrides`, `public_frontier_comparisons`, `public_frontier_risk`, `public_frontier_study`, `record_encoding_check`, `run_setup`, `safeguard_level_variants`, `scientific_digest`, `setup_*`, `two_anchor_comparison`, `unanswered_scenarios` |
+| Contracts | `catmodel.contracts` | `comparison_inventory`, `governance_contracts`, `results_file`, `results_schema`, `shared_fields`, `study_contracts` |
+| Severity and count laws | `catmodel.probability` | `count_inversion`, `distributions`, `event_uniforms`, `gpd_*`, `large_loss_anchor_law`, `liability`, `loss_exceedance_contract`, `mixture_floor_intervals`, `native_cdf_boundaries`, `native_intrinsic_caps`, `native_law_invariants`, `native_sampling`, `native_severity`, `percentiles`, `process_invariants`, `quantile_spline_body`, `rare_native_severity`, `scaled_component_precision`, `severity_*`, `shared_distribution_state`, `tail_shape_and_disjoint_mixtures`, `threshold_ties`, `two_anchor_tail`, `zero_atom_mixture_inverse` |
+| Simulation | `catmodel.simulation` | `aggregate_lab_loss`, `annual_lab_business_loss`, `cap_aware_scaled_sampling`, `capability_eal_precision`, `capability_mixture`, `capability_runtime`, `capability_storage`, `capped_lab_quadrature`, `compiled_incident_authority`, `component_amount_laws`, `component_identity`, `count_law_oracles`, `dependence_bracket`, `episode_transform`, `execution_budget`, `focused_zero_precision`, `incident_*`, `lab_loss`, `parameter_ranks`, `partial_financial_mapping`, `policy_terms`, `shared_financial_profiles`, `small_events`, `stratum_cache_identity`, `study_admission`, `study_compilation`, `study_coordinate_precision`, `study_joint_marks`, `study_numeric_range`, `study_runtime`, `study_runtime_admission`, `tail_gate`, `tail_precision` |
+| Results: reduction, summary and export | `catmodel.results` | `cap_aware_capture`, `capability_scenarios`, `capability_study_disclosures`, `comparison_view_scope`, `conditional_capture`, `eal_parameter_band`, `export_center_ratio`, `export_independent`, `large_incident_plausibility`, `parallel_simulation`, `probability_weight_admission`, `reduction`, `reduction_*`, `respondent_sampling`, `results_export_curve`, `reweight_destinations`, `safeguard_capability_grid`, `scenario_contributions`, `scenario_groups`, `sensitivity_*`, `source_status_loss`, `study_capture_integrity`, `study_export`, `study_views`, `study_weight_validation`, `study_weights`, `study_workflow`, `version_markers`, `year_extension` |
+| Command line and end-to-end examples | `catmodel.cli`, `scripts/` | `cli_linear_algebra`, `cli_stages`, `collection_timing_script`, `conditioning_pilot`, `contextual_risk_cli`, `golden_poisson`, `offline_demo`, `probe_output_ceilings_script`, `run_hypothetical_lab_study`, `trace_collection_script`, `workflow_cli` |
+| Repository, packaging and shared utilities | root modules, `pyproject.toml`, workflows | `artifacts`, `check_sdist`, `code_commit_dirty_guard`, `dependency_pins`, `doc_links`, `import_contract_config`, `json_io`, `logging_repeats`, `release_invariants`, `release_wheel`, `shards`, `stored_files`, `testing_guide` |
+
+Helpers and independent oracles are in `test_support/`, and committed fixtures
+in `tests/fixtures/`.
+
 ## CI jobs
 
 `.github/workflows/ci.yml` contains the executable commands. Every job runs on
