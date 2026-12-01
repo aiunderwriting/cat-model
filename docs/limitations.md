@@ -54,10 +54,10 @@ The forecaster fits one trend rate, pooled across five labs, to their frontier-r
 
 A result covers only the scenarios and deployments its setup selects. Of the taxonomy leaves without a scenario, <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> are *unestimated* and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> is *unsupported* ([taxonomy](taxonomy.md#which-categories-have-estimates)). Unquantified populations stay out of the totals, with no allowance added for them, and are reported as unquantified, not as zero.
 
-- Every leaf admits only incidents whose gross loss across all parties is at least USD 100,000 (`POP-ADMISSION`). Smaller incidents are an unestimated leftover.
+- Every leaf admits only incidents whose gross loss across all parties is at least USD 100,000 (`POP-ADMISSION`). Smaller incidents are an unestimated leftover, and the [gap register](../registries/coverage_gaps.yaml) records for every leaf how material we judge it.
 - Each incident is counted whole, in the leaf of the process that caused most of its loss (`POP-WHOLE-INCIDENT`). No leaf subtracts the loss that would have happened without the model, so a result is not an estimate of marginal risk. An attack that used a model without material assistance is not counted.
 - Non-monetary harm, diffuse macroeconomic effects and AI's benefits are outside the loss measure. No value per fatality is stipulated: respondents value injury and death inside each loss judgment, as compensation, not a value of a statistical life.
-- In <!-- scenario-count:normalisation_bases -->16<!-- /scenario-count --> scenarios an exposure base only normalises the lab's size; the [gap register](../registries/coverage_gaps.yaml) lists these and other coverage gaps. A category's remainder, the part its scenarios miss, is elicited and reported but never simulated or added to a total (`HIER-REMAINDER`).
+- In <!-- scenario-count:normalisation_bases -->16<!-- /scenario-count --> scenarios an exposure base only normalises the lab's size; the gap register lists these and other coverage gaps. A category's remainder, the part its scenarios miss, is elicited and reported but never simulated or added to a total (`HIER-REMAINDER`).
 
 ## 8. Event definitions are authored judgments
 

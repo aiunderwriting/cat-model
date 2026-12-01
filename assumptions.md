@@ -88,7 +88,7 @@ Every context-bound plan also freezes the challenges that no such setup executes
 
 **Status.** `INITIAL_ESTIMATE`
 
-**Required sensitivity.** Admission at USD 10,000 and USD 1,000,000. [`coverage_gaps.yaml`](registries/coverage_gaps.yaml) names the leaves where the leftover is likely material.
+**Required sensitivity.** Admission at USD 10,000 and USD 1,000,000. [`coverage_gaps.yaml`](registries/coverage_gaps.yaml) records for every leaf how material we judge its leftover.
 
 **Challenge mechanisms.** Unavailable: Each admission alternative defines a different population and requires complete new frequency and severity answers.
 

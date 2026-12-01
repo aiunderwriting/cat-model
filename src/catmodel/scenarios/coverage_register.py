@@ -4,12 +4,16 @@
 scenarios estimate. A gap row names the scenarios it qualifies, and a result
 that includes one of them lists the row among its limitations. Register entries
 create no comparison requirement or gate. Scenario-library validation requires
-every row to name live scenarios and every scenario with a normalisation
-exposure base to have an ``ungoverned_exposure_denominator`` row.
+every row to name live scenarios, every scenario with a normalisation exposure
+base to have an ``ungoverned_exposure_denominator`` row, and every scenario to
+be named in exactly one ``unestimated_loss_layer`` row: every leaf leaves its
+incidents below the admission threshold unestimated, and that row's materiality
+records how much of the leaf we judge the threshold to leave out.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from functools import cache
 from pathlib import Path
@@ -96,8 +100,9 @@ def repository_coverage_register() -> CoverageRegister:
 def coverage_register_errors(
     register: CoverageRegister, scenarios: Sequence[ScenarioDefinition]
 ) -> list[str]:
-    """Rows must name live scenarios, and every scenario whose exposure base is
-    only a normalisation needs an ``ungoverned_exposure_denominator`` row."""
+    """Rows must name live scenarios, every scenario whose exposure base is
+    only a normalisation needs an ``ungoverned_exposure_denominator`` row, and
+    every scenario needs exactly one ``unestimated_loss_layer`` row."""
     live = {scenario.id for scenario in scenarios}
     errors = [
         f"coverage gap {gap.gap_id} names unknown scenarios "
@@ -117,5 +122,19 @@ def coverage_register_errors(
         f"ungoverned_exposure_denominator row in {COVERAGE_REGISTER_RELATIVE_PATH}"
         for scenario in scenarios
         if scenario.normalisation_bases and scenario.id not in recorded
+    )
+    loss_layer_rows = Counter(
+        scenario_id
+        for gap in register.gaps
+        if gap.gap_type == "unestimated_loss_layer"
+        for scenario_id in gap.scenario_ids
+    )
+    errors.extend(
+        f"{scenario.id}: {loss_layer_rows[scenario.id]} unestimated_loss_layer "
+        "rows name it; record how material its incidents below the admission "
+        "threshold are in exactly one unestimated_loss_layer row of "
+        f"{COVERAGE_REGISTER_RELATIVE_PATH}"
+        for scenario in scenarios
+        if loss_layer_rows[scenario.id] != 1
     )
     return errors
