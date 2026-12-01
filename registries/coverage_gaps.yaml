@@ -6,9 +6,12 @@ schema_version: 1
 # rationale and sensitivity treatment among its limitations, and
 # remediation_trigger says what would close the gap. docs/taxonomy-coverage.md
 # records research coverage and unquantified harm. Scenario-library validation
-# requires every row to name live scenarios and every scenario with a
+# requires every row to name live scenarios, every scenario with a
 # normalisation exposure base (basis: normalisation) to have an
-# ungoverned_exposure_denominator row.
+# ungoverned_exposure_denominator row, and every scenario to be named in
+# exactly one unestimated_loss_layer row. Every leaf leaves its incidents below
+# the admission threshold unestimated (POP-ADMISSION); that row's materiality
+# records how much of the leaf we judge the threshold to leave out.
 gaps:
   - gap_id: component_tampering_denominator
     scenario_ids: [component_tampering]
@@ -158,6 +161,125 @@ gaps:
     rationale: "Legal-reliance errors below USD 100,000, which we judge to include most individual sanctions over fabricated citations, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
     sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
     remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: engagement_harm_below_admission
+    scenario_ids: [engagement_harm]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Engagement-harm incidents below USD 100,000, which we judge to include most histories of one person's distress or dependence that end without death or lasting injury, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: output_reliance_health_below_admission
+    scenario_ids: [output_reliance_health]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Health-reliance errors below USD 100,000, which we judge to include most single answers that one patient or user acts on without lasting injury, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: output_reliance_financial_below_admission
+    scenario_ids: [output_reliance_financial]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Financial-reliance errors below USD 100,000, which we judge to include most losses of one household or small business that acts on one erroneous answer, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: output_reliance_other_below_admission
+    scenario_ids: [output_reliance_other]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Reliance errors in other fields below USD 100,000, which we judge to include most everyday decisions and single work products built on one erroneous answer, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: output_reliance_software_below_admission
+    scenario_ids: [output_reliance_software]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Failures of AI-written code below USD 100,000, which we judge to include most defects that one team finds and fixes in its own software, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: bounded_decision_errors_below_admission
+    scenario_ids: [bounded_decision_errors]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Bounded-decision errors below USD 100,000, which we judge to include most independent wrong decisions on one applicant, post or order, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: agent_actions_for_deployer_below_admission
+    scenario_ids: [agent_actions_for_deployer]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Agent actions below USD 100,000, which we judge to include most single unauthorized purchases, deletions or messages at one deployer, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: physical_equipment_control_below_admission
+    scenario_ids: [physical_equipment_control]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Physical-control incidents below USD 100,000, which we judge to include most isolated errors of one vehicle, robot or device at one site without serious injury, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: influence_manipulation_below_admission
+    scenario_ids: [influence_manipulation]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Influence campaigns below USD 100,000, which we judge to include most hoaxes, fabricated media and reputation attacks that draw little measurable response, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: compromise_organizations_below_admission
+    scenario_ids: [compromise_organizations]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Compromises of organizations whose campaign total stays below USD 100,000, which we judge to include many intrusions into one small business or nonprofit, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: ai_service_attack_below_admission
+    scenario_ids: [ai_service_attack]
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Attacks on the AI service below USD 100,000, which we judge to include most brief denial-of-service attacks and intrusions contained before data is taken, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates this leaf's incidents below the admission threshold."
+  - gap_id: private_claims_below_admission
+    scenario_ids:
+      - private_claims_copyright_ip
+      - private_claims_other
+      - private_claims_privacy
+      - private_claims_product_consumer
+    gap_type: unestimated_loss_layer
+    materiality: medium
+    bias_direction: understatement
+    rationale: "Private matters whose gross loss stays below USD 100,000 over their life, which we judge to include most individual actions and arbitrations never consolidated, coordinated or jointly resolved, are the unestimated leftover rather than zero. Each excluded incident is below the admission threshold, but their count is unknown and could be large; materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates these leaves' incidents below the admission threshold."
+  - gap_id: rare_below_admission
+    scenario_ids:
+      - cbrn_biological_expert
+      - cbrn_biological_novice
+      - cbrn_chemical
+      - cbrn_radiological_nuclear
+      - component_tampering
+      - compromise_critical_infrastructure
+      - compromise_self_propagating
+      - developer_control_loss
+      - enforcement_matter
+      - government_designation
+      - model_asset_compromise
+    gap_type: unestimated_loss_layer
+    materiality: low
+    bias_direction: understatement
+    rationale: "Incidents of these leaves below USD 100,000 are the unestimated leftover rather than zero, and we judge them few: a weapons program, a campaign against critical infrastructure, a self-propagating outbreak, a tampered artifact acting for an attacker, a theft or leak of model artifacts, a model acting against its developer's control and a government enforcement or designation matter each bring investigation, response or legal costs that we judge to pass the threshold in nearly every case. Materiality is a judgment without incident data."
+    sensitivity_treatment: "No sensitivity band from current answers: the USD 10,000 and USD 1,000,000 admission alternatives each define a different population and need complete new responses (POP-ADMISSION)."
+    remediation_trigger: "The gap closes when a study with attritional loss in its scope estimates these leaves' incidents below the admission threshold."
   - gap_id: cbrn_chemical_radiological_pooled_expertise
     scenario_ids: [cbrn_chemical, cbrn_radiological_nuclear]
     gap_type: evidence_population_quality
