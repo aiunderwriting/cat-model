@@ -195,7 +195,7 @@ In authored setups (`catmodel setup build`) the count is conditional Poisson wit
 Λ = λ·Σ_j e_j·q_j·(1/|T_j|) ∫_{T_j} response(c(t)) dt
 ```
 
-with reference rate λ, exposure segments `T_j` with shares `e_j` and initiation gates `q_j`, and a capability response curve. In context-bound setups all but λ are one: respondents state already-qualifying counts.
+with reference rate λ, exposure segments `T_j` with shares `e_j` and initiation gates `q_j`, and a capability response curve. In contextual setups all but λ are one: respondents state already-qualifying counts.
 
 **Direct count.** Every scenario's frequency is the expected annual count of its terminal incidents ([loss taxonomy](#loss-taxonomy)). The direct question asks for p5–p95 of the respondent's uncertainty about it. A missing law is never read as zero.
 
@@ -235,7 +235,7 @@ Every parent whose two sides are identified and positive is `pooled`, whatever i
 
 `g` multiplies the count law and both large-loss counts of every leaf beneath the parent, so severity is unchanged and the leaf's welfare EAL moves in proportion; allocating the whole gap to the count is a convention. Factors compound down the tree, and a leaf's cumulative factor is clamped to the range 0.0001 to 10,000. Remainders are scaled too. They are reported as unsimulated lines and never enter a simulated total ([`HIER-REMAINDER`](assumptions.md#hier-remainder)).
 
-**Frequency-estimate exhibit.** Every context-bound result reports the EAL under alternative counts (`frequency_estimate`): the direct count or the chain alone (`direct`, `chain`), the pool with one follow-up call undone (`before_severity_retry`, `before_chain_guardrail`, `before_eal_crosscheck`), and the two ends of the category answer's weight (`before_hierarchy`, `hierarchy_parents_only`).
+**Frequency-estimate exhibit.** Every contextual result reports the EAL under alternative counts (`frequency_estimate`): the direct count or the chain alone (`direct`, `chain`), the pool with one follow-up call undone (`before_severity_retry`, `before_chain_guardrail`, `before_eal_crosscheck`), and the two ends of the category answer's weight (`before_hierarchy`, `hierarchy_parents_only`).
 
 ## Pooling and parameter uncertainty
 
@@ -390,7 +390,7 @@ TVaR = sample tail mean + β·(EAL − simulated mean)/(1 − α),    floored at
 
 ## Sensitivity, validation and communication
 
-Import freezes every family of the catalog ([`sensitivity_catalog.py`](src/catmodel/setup/sensitivity_catalog.py)) as a comparison requirement that is `required`, `unavailable` or `inapplicable`, with the register challenges no context-bound setup executes. Results therefore disclose what was not challenged. Fixed-anchor import executes only its reference arm.
+Import freezes every family of the catalog ([`sensitivity_catalog.py`](src/catmodel/setup/sensitivity_catalog.py)) as a comparison requirement that is `required`, `unavailable` or `inapplicable`, with the register challenges no contextual setup executes. Results therefore disclose what was not challenged. Fixed-anchor import executes only its reference arm.
 
 Public-study import selects six families by default:
 
@@ -404,7 +404,7 @@ The opt-in families are the three count-law alternatives of [pooling](#pooling-a
 
 *Reweighting arms* change only joint-state weights: each forecast alternative is integrated on the study's own nodes by its exact quadrature weights, and leave-one-model-out arms renormalize the remaining respondents' weights. *Variant-study arms* reweight to a variant study's states and are compared with a matched control that reweights the main study's states to the same nodes. *Simulated arms* recompile the captured answers under one change and reuse the reference draws of every state whose laws are unchanged.
 
-Every context-bound result also carries two analytic exhibits with EAL effects only: `frequency_estimate` ([event populations](#event-populations-and-frequency)) and `large_loss_anchor`. The second compiles each law with the anchor ignored, with the [two-anchor tail](#conditional-severity), and with every shaping share's odds of reaching USD 1 billion, given a loss above p99, multiplied by ⅓ and by 3.
+Every contextual result also carries two analytic exhibits with EAL effects only: `frequency_estimate` ([event populations](#event-populations-and-frequency)) and `large_loss_anchor`. The second compiles each law with the anchor ignored, with the [two-anchor tail](#conditional-severity), and with every shaping share's odds of reaching USD 1 billion, given a loss above p99, multiplied by ⅓ and by 3.
 
 A report-only `plausibility` table gives each scenario's welfare EAL, and the total, as a share of world output for the study year: USD 135.093 trillion in 2027, the IMF World Economic Outlook database's projection, read on 2026-11-11 ([`world_output.yaml`](data/reference/world_output.yaml)). It flags a scenario above 0.1% and a total above 1%. It also flags a scenario with at least 0.1 expected incidents a year of at least USD 1 billion, and a total of at least 1. The thresholds are judgments, and a flag changes no result.
 

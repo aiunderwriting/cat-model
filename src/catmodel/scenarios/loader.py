@@ -102,7 +102,7 @@ class EventChainOpportunityDef(StrictModel):
 
 
 CapabilityAccess = Literal["public", "internal"]
-"""Which deployment a context-bound instrument asks about: the lab's public
+"""Which deployment a contextual instrument asks about: the lab's public
 models in its public deployment, or its not-yet-public models in internal and
 pre-release use."""
 
@@ -257,7 +257,7 @@ class EventChainDef(StrictModel):
 class AttributionNexusDef(StrictModel):
     """Provider attribution nexus for one scenario.
 
-    Context-bound questions render ``kind`` and ``terminal_qualification`` as
+    Contextual questions render ``kind`` and ``terminal_qualification`` as
     data in the scenario's terminal-loss population, beside the code-owned gross
     loss assignment from ``canonical_loss_assignment``.
     """
@@ -402,7 +402,7 @@ class ScenarioLineageDef(StrictModel):
 class SeverityGovernanceDef(StrictModel):
     """Executable policy for constructing one scenario's severity tail.
 
-    Severity quantiles come from context-bound elicitation answers; this block
+    Severity quantiles come from contextual elicitation answers; this block
     owns the governed tail shape and the cap posture applied to them.
 
     ``severity_scope_exclusions`` encodes out-of-estimand loss classes for audit;

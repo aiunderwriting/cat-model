@@ -18,4 +18,4 @@ Changes follow [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
 - A material numerical change needs a before-and-after comparison with fixed seeds, and says which conclusions move.
 - A change to an assumption or to the model's structure updates its row of the [assumption register](assumptions.md): the rationale, the uncertainty and the required sensitivity.
 - A contract version identifies one meaning. Do not reuse it for different captured evidence.
-- Population and counting definitions are authored once, in the scenario YAML, and no run generates or changes one. Collection and import refuse a node that departs from its scenario's current definition ([runbook](runbook.md#2-context-bound-labdeployment-questions)).
+- Population and counting definitions are authored once, in the scenario YAML, and no run generates or changes one. Collection and import refuse a node that departs from its scenario's current definition ([runbook](runbook.md#2-contextual-labdeployment-questions)).

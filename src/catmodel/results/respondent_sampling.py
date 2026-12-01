@@ -1,7 +1,7 @@
 """How far an EAL could move if the respondents were sampled again.
 
 A report-only exhibit (``NUM-RESPONDENT-SAMPLING``; methodology.md gives the
-estimator and what it covers). In a context-bound setup each state is one
+estimator and what it covers). In a contextual setup each state is one
 respondent sample, and its sampling group (``JointState.sampling_group_id``) is
 its trajectory node or fixed-anchor coordinate and its respondent's model; the
 run gives a group's kept samples equal weights. For a change between an arm and

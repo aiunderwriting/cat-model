@@ -45,7 +45,7 @@ from catmodel.setup.public_study import (
     write_public_frontier_study,
 )
 from catmodel.setup.sensitivity_catalog import (
-    DEFAULT_CONTEXT_BOUND_FAMILIES,
+    DEFAULT_CONTEXTUAL_FAMILIES,
     LARGE_LOSS_ANCHOR_FACTORS,
     SENSITIVITY_FAMILIES,
 )
@@ -213,7 +213,7 @@ def test_simulated_families_are_opt_in_and_the_ignored_arm_is_a_diagnostic():
     assert ignored.kind == "diagnostic"
     assert "not an assumption challenge or a lower bound" in ignored.description
     assert not {"large_loss_anchor", "large_loss_anchor_ignored"} & set(
-        DEFAULT_CONTEXT_BOUND_FAMILIES
+        DEFAULT_CONTEXTUAL_FAMILIES
     )
     assert pytest.approx((1 / 3, 3.0)) == LARGE_LOSS_ANCHOR_FACTORS
 

@@ -40,7 +40,7 @@ class SensitivityFamily:
     description: str
 
 
-DEFAULT_CONTEXT_BOUND_FAMILIES = (
+DEFAULT_CONTEXTUAL_FAMILIES = (
     "public_forecast",
     "model_pooling_leave_one_out",
     "tail_shape",
@@ -362,7 +362,7 @@ SENSITIVITY_FAMILIES: tuple[SensitivityFamily, ...] = (
         "assumption",
         ("OBS-PUBLIC-JOINT", "OBS-PUBLIC-TIMING"),
         "structural_alternative",
-        "Alternative public-frontier forecasts integrated on a context-bound "
+        "Alternative public-frontier forecasts integrated on a contextual "
         "setup's trajectory quadrature nodes by their exact node weights: the "
         "pace-shape alternatives, the lower pace cap, the trend-discrepancy "
         "interval ends and no progress, each with independent lab paces.",
@@ -414,7 +414,7 @@ UNAVAILABLE_ASSUMPTION_SENSITIVITIES: Mapping[str, str] = {
     "FIN-LIABILITY": "No study alternative varies liability parameters; each alternative requires a separately authored compatible setup, and collected evidence has no finance input.",
     "NUM-BUDGETS": "Other process-year budgets and work allowances are not executed as study alternatives; each is a separate import through the import functions' `years_per_state`, `max_reference_state_years`, `max_comparison_state_years` and `work_allowances`.",
 }
-CONTEXT_BOUND_UNAVAILABLE_CHALLENGES: tuple[str, ...] = (
+CONTEXTUAL_UNAVAILABLE_CHALLENGES: tuple[str, ...] = (
     "OBS-CAUSAL",
     "OBS-ECI-SUFFICIENCY",
     "ACC-COMPOSITION",
@@ -428,22 +428,22 @@ CONTEXT_BOUND_UNAVAILABLE_CHALLENGES: tuple[str, ...] = (
     "DEP-RESIDUAL-FACTOR",
     "NUM-BUDGETS",
 )
-"""Register rows whose required challenge no context-bound setup executes.
+"""Register rows whose required challenge no contextual setup executes.
 
-Every context-bound plan freezes each of them, with the route-specific rows
+Every contextual plan freezes each of them, with the route-specific rows
 below, as an unavailable comparison requirement keyed by its register ID and
 carrying its reason from ``UNAVAILABLE_ASSUMPTION_SENSITIVITIES``. Results
 therefore list these challenges beside the catalog families, and comparison
 coverage cannot read complete while any of them is unavailable.
 """
 PUBLIC_STUDY_UNAVAILABLE_CHALLENGES: tuple[str, ...] = (
-    *CONTEXT_BOUND_UNAVAILABLE_CHALLENGES,
+    *CONTEXTUAL_UNAVAILABLE_CHALLENGES,
     "OBS-PUBLIC-JOINT",
     "OBS-PUBLIC-TIMING",
     "DEP-PUBLIC-CONTEXT",
 )
 FIXED_ANCHOR_UNAVAILABLE_CHALLENGES: tuple[str, ...] = (
-    *CONTEXT_BOUND_UNAVAILABLE_CHALLENGES,
+    *CONTEXTUAL_UNAVAILABLE_CHALLENGES,
     "POOL-COMMON-BIAS",
     "OBS-CONTEXT-CONTINUATION",
     "SEV-LAB-CAP",

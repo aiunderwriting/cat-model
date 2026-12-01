@@ -20,7 +20,7 @@ flowchart LR
 ```
 
 1. Freeze upstream evidence in a source bundle (`package build-source-bundle`), including the scenarios' [threat models](threat-models.md).
-2. Plan the study (`public-study`): fill the forecast from the bundle's ECI table, fit it and write one pair of context-bound instruments per trajectory node.
+2. Plan the study (`public-study`): fill the forecast from the bundle's ECI table, fit it and write one pair of contextual instruments per trajectory node.
 3. Collect every instrument at once (`capability-risk collect --study`) and validate the raw responses offline.
 4. Import all captures into one setup (`setup import --study`).
 5. Run the setup once, then derive results from the immutable capture.
@@ -48,9 +48,9 @@ flowchart LR
 | --- | --- | --- |
 | Poisson incident counts, each incident one member whose loss is split into components | Main pipeline | Every scenario incident has one member and every gate equals one ([methodology](../methodology.md#model-on-one-page)). |
 | Cluster counts, member gates, exposure segments and capability response curves | Supported | The engine's general form, in authored setups only ([methodology](../methodology.md#event-populations-and-frequency)). |
-| Societal harm (`welfare`) and lab economic loss (`lab_loss::<lab_id>`) views | Main pipeline | Peer measures in every context-bound setup. |
+| Societal harm (`welfare`) and lab economic loss (`lab_loss::<lab_id>`) views | Main pipeline | Peer measures in every contextual setup. |
 | Public and not-yet-public source-status views | Main pipeline | Produced by `setup import --study`. |
-| Authored insurance terms and `financial` views | Supported | Authored setups only; context-bound setups carry no financial inputs. |
+| Authored insurance terms and `financial` views | Supported | Authored setups only; contextual setups carry no financial inputs. |
 | Negative-binomial counts at a fixed variance-to-mean ratio | Exploratory | The `count_family` comparison arm (`FREQ-POISSON`). |
 | Shared gamma intensity and Gaussian count-copula dependence stresses | Exploratory | Authored setups only; each runs with a matched independent control (`DEP-RESIDUAL-FACTOR`). |
 

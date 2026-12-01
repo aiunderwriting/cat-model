@@ -48,7 +48,7 @@ Code identifiers appear in `code` where a term has a direct counterpart.
 
 **Component.** One distinct loss item within an incident, such as a victim's resource loss or a regulator's fine. Each component has a bearer and an economic nature: `resource_cost`, `injury_valuation`, `transfer` or `appropriated_transfer`.
 
-**Context-bound path.** Questions about one explicitly named lab, AI model and deployment. Asked along trajectories from the public-frontier forecast, they form the main pipeline, which gives an absolute EAL. Asked at fixed ECI anchors, they give conditional what-if analysis ([workflows](workflows.md)).
+**Contextual path.** Questions about one explicitly named lab, AI model and deployment, the study's *context*. The `capability-risk` commands collect them, and the code and files call them contextual risk (`ContextualRiskInstrument`, `contextual-risk.json`). Asked along trajectories from the public-frontier forecast, they form the main pipeline, which gives an absolute EAL. Asked at fixed ECI anchors, they give conditional what-if analysis ([workflows](workflows.md)).
 
 **Coverage and result limitations.** A result's `coverage` table lists the views, comparison families and setup populations it includes or leaves out, each exclusion with a reason. Its `limitations` list gives the setup's limitations, the run's own gaps and the model-wide items of the [limitations list](limitations.md).
 

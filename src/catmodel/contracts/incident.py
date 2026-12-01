@@ -618,7 +618,7 @@ class MarkKernel(Record):
 
     An episode has members only if it passes the shared gate
     (``shared_probability``, once per episode), and each potential member is
-    realized with ``unit_probability``. In a context-bound setup every
+    realized with ``unit_probability``. In a contextual setup every
     incident is one member of probability one, so the kernel is one severity
     draw ``X_{s,i}`` split into components by shares (methodology.md, "The
     equation"). ``gate_meaning``, ``selection_assumption`` and
@@ -817,7 +817,7 @@ class IncidentLaw(Record):
     ``segments`` one interval ``T_j`` with its share ``e_j`` and gate ``q_j``
     (``IncidentSegment``). ``input_stage`` says whether ``lambda`` counts
     attempts, which the gates thin, or already-qualifying incidents, whose
-    gates are one. In context-bound setups everything but ``lambda`` is one.
+    gates are one. In contextual setups everything but ``lambda`` is one.
 
     The count ``N_s`` is Poisson at ``Lambda``, or negative binomial with the
     fixed variance-to-mean ratio ``count_variance_to_mean``. A
@@ -945,7 +945,7 @@ class JointState(Record):
     sampling_group_id: RequiredIdentifier | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="The respondent-sampling group of a context-bound state: one trajectory node or fixed-anchor coordinate and one respondent model, whose kept samples are treated as independent draws (NUM-RESPONDENT-SAMPLING). None where states are not respondent samples.",
+        description="The respondent-sampling group of a contextual state: one trajectory node or fixed-anchor coordinate and one respondent model, whose kept samples are treated as independent draws (NUM-RESPONDENT-SAMPLING). None where states are not respondent samples.",
     )
     borrowed_leaves: tuple[RequiredIdentifier, ...] = Field(
         default=(),

@@ -1,4 +1,4 @@
-"""Frozen upstream evidence for context-bound instruments and their setups.
+"""Frozen upstream evidence for contextual instruments and their setups.
 
 A bundle captures selected observations, source excerpts and study assumptions.
 Model structure remains in the repository; conditional judgments remain downstream.

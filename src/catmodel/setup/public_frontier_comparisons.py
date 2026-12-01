@@ -1,11 +1,11 @@
-"""Comparison arms of a context-bound public-trajectory setup.
+"""Comparison arms of a contextual public-trajectory setup.
 
 Reweighting arms keep every conditional law and change only joint-state
 weights, so execution reuses the reference draws. Simulated arms recompile the
 captured answers under one declared change and override only the laws whose
 numbers change. Every catalog family is frozen as a comparison requirement:
 executed when selected, otherwise unavailable with the reason. The register
-challenges no context-bound setup executes are frozen unavailable beside them.
+challenges no contextual setup executes are frozen unavailable beside them.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ from catmodel.setup.rank_spread import REFERENCE_SPREAD_TAIL_FORM
 from catmodel.setup.sensitivity_catalog import (
     COMMON_FREQUENCY_BIAS_FACTORS,
     COUNT_FAMILY_VARIANCE_TO_MEAN,
-    DEFAULT_CONTEXT_BOUND_FAMILIES,
+    DEFAULT_CONTEXTUAL_FAMILIES,
     EPISTEMIC_SPREAD_FACTORS,
     EPISTEMIC_TAIL_FACTORS,
     EXPOSURE_SCALE_VARIANTS,
@@ -622,10 +622,10 @@ class _Comparisons:
         catalog = {family.family_id for family in SENSITIVITY_FAMILIES}
         if set(GENERATED_FAMILIES) != catalog:
             raise ValueError(
-                "context-bound comparisons must generate every catalog family"
+                "contextual comparisons must generate every catalog family"
             )
         selected = set(
-            DEFAULT_CONTEXT_BOUND_FAMILIES
+            DEFAULT_CONTEXTUAL_FAMILIES
             if comparison_families is None
             else comparison_families
         )
@@ -643,7 +643,7 @@ class _Comparisons:
         self.alternatives: list[Alternative] = []
         self.required: list[ComparisonRequirement] = []
         selection = (
-            "the context-bound compact default comparison set"
+            "the contextual compact default comparison set"
             if comparison_families is None
             else "this import's comparison-family list"
         )
@@ -976,7 +976,7 @@ class _Comparisons:
 
     def result(self) -> PublicFrontierComparisons:
         """Every arm, then a requirement for every arm, every note and every
-        register challenge no context-bound setup executes."""
+        register challenge no contextual setup executes."""
         notes = [
             ComparisonRequirement(
                 family_id=family,
@@ -997,7 +997,7 @@ class _Comparisons:
         missing = self.catalog - {row.family_id for row in rows}
         if missing:
             raise ValueError(
-                f"context-bound comparisons omitted catalog families: {sorted(missing)}"
+                f"contextual comparisons omitted catalog families: {sorted(missing)}"
             )
         return PublicFrontierComparisons(
             tuple(self.alternatives), rows, self.writer.overrides()

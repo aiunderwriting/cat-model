@@ -1,6 +1,6 @@
 # Model Runbook
 
-This page gives the commands for each step of a study: capture a source bundle (section 1), plan context-bound questions about one named lab, AI model and deployment (2), collect and validate the answers (3), import a setup and run it (4), derive results from the capture (5) and report them (6). The [workflow map](docs/workflows.md) lists every command, and [setup, run and results](docs/setup-run-results.md) describes the files. Collections take their respondent models from a [model profile](#model-profiles); for development, use the packaged `--profile test` or `--profile dev`.
+This page gives the commands for each step of a study: capture a source bundle (section 1), plan contextual questions about one named lab, AI model and deployment (2), collect and validate the answers (3), import a setup and run it (4), derive results from the capture (5) and report them (6). The [workflow map](docs/workflows.md) lists every command, and [setup, run and results](docs/setup-run-results.md) describes the files. Collections take their respondent models from a [model profile](#model-profiles); for development, use the packaged `--profile test` or `--profile dev`.
 
 ## 1. Evidence and scope
 
@@ -23,7 +23,7 @@ The hypothetical-lab study's bundle copies [`data/elicitation_source_cards.yaml`
 
 Scenarios and the taxonomy belong to the repository, not to a study ([adding a scenario](docs/adding-a-scenario.md)); a changed leaf population needs newly collected answers.
 
-## 2. Context-bound lab/deployment questions
+## 2. Contextual lab/deployment questions
 
 For one named lab and deployment, write `context.json` with the `ContextualRiskInstrument` fields except `respondents` and `source_bundle_manifest_sha256`, which the builder supplies.
 
@@ -97,7 +97,7 @@ uv run --frozen catmodel setup import \
   --output public-frontier-setup
 ```
 
-Import freezes every catalog comparison family as a requirement and executes the default set ([context-bound comparisons](docs/setup-run-results.md#context-bound-comparisons)); repeat `--comparison-family <family>` for another selection, which replaces the default, or pass `--comparison-family all`. Each simulated arm adds at most one reference-equivalent run, so check `setup inspect` first. Results stay `partial` while a family is unselected or unavailable.
+Import freezes every catalog comparison family as a requirement and executes the default set ([contextual comparisons](docs/setup-run-results.md#contextual-comparisons)); repeat `--comparison-family <family>` for another selection, which replaces the default, or pass `--comparison-family all`. Each simulated arm adds at most one reference-equivalent run, so check `setup inspect` first. Results stay `partial` while a family is unselected or unavailable.
 
 **Refining.** The run's `trajectory_quadrature` summary compares each EAL with the embedded rule, which has `(n − 1)/2` of the study's `n` nodes ([methodology](methodology.md#trajectory-quadrature)). A difference well beyond respondent-sampling noise calls for more nodes, and a noisy one for more samples per node. To refine, plan the same inputs at `2n + 1` nodes into a new directory: every earlier context reappears byte for byte. Collect with `--answers` naming an [answer table](#answer-table) that holds the first collection's responses, and only the new nodes' questions are asked.
 
