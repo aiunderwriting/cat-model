@@ -27,7 +27,7 @@ from catmodel.worktree import CodeTreeState
 # The layout of results.json and of its diagnostics file. It increases with
 # every change to either file's fields, their types or their meaning
 # (docs/setup-run-results.md#results-file-versions).
-RESULTS_SCHEMA_VERSION = 2
+RESULTS_SCHEMA_VERSION = 3
 
 # Hexadecimal digits of the SHA-256 of a reason's text that form its code.
 REASON_CODE_LENGTH = 12

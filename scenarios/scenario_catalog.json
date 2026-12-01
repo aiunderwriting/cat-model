@@ -186,10 +186,10 @@
     "agent": {
       "scenario_cell_count": 2
     },
-    "ai_rd": {
+    "loss_of_control": {
       "scenario_cell_count": 1
     },
-    "societal": {
+    "influence": {
       "scenario_cell_count": 1
     },
     "svc": {
@@ -2955,7 +2955,7 @@
       "node_ids": [
         "n_failure_developer_control"
       ],
-      "risk_domain": "ai_rd",
+      "risk_domain": "loss_of_control",
       "lineage": {
         "introduced_in": "r1"
       },
@@ -3052,7 +3052,7 @@
       "node_ids": [
         "n_influence"
       ],
-      "risk_domain": "societal",
+      "risk_domain": "influence",
       "lineage": {
         "introduced_in": "r1"
       },

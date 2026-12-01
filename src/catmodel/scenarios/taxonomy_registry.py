@@ -12,8 +12,8 @@ RiskDomainName = Literal[
     "eo",
     "cbrn",
     "agent",
-    "ai_rd",
-    "societal",
+    "loss_of_control",
+    "influence",
     "svc",
     "regulatory",
 ]

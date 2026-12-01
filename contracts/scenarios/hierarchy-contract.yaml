@@ -354,7 +354,7 @@ nodes:
   predicate:
   - axis: loss_process
     value: influence
-  risk_domain: societal
+  risk_domain: influence
 - node_id: n_cbrn
   parent_id: n_misuse_assisted
   path_label: cbrn_weapon
@@ -759,7 +759,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: developer_control_loss
-  risk_domain: ai_rd
+  risk_domain: loss_of_control
 - node_id: n_failure_other
   parent_id: n_failure
   path_label: other

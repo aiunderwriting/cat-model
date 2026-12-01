@@ -391,21 +391,21 @@ def _classification_clause_errors(
     )
 
 
-def _ai_rd_sibling_severity_scope_errors(
+def _loss_of_control_sibling_severity_scope_errors(
     contract: HierarchyContract,
     scenarios: Sequence[ScenarioPlacement],
 ) -> list[str]:
     siblings: list[ScenarioPlacement] = []
     for scenario in scenarios:
         try:
-            is_ai_rd = (
+            is_loss_of_control = (
                 scenario_placement_coordinates(contract, scenario.node_ids)[2]
-                == "ai_rd"
+                == "loss_of_control"
             )
         except (KeyError, ValueError):
             # Placement validation reports the malformed assignment separately.
             continue
-        if is_ai_rd:
+        if is_loss_of_control:
             siblings.append(scenario)
     siblings.sort(key=lambda scenario: scenario.id)
     errors: list[str] = []
@@ -583,5 +583,5 @@ def validate_hierarchy_contract(
                     f"is marked {disposition.disposition}; remove its "
                     "unestimated_disposition"
                 )
-        errors.extend(_ai_rd_sibling_severity_scope_errors(loaded, scenarios))
+        errors.extend(_loss_of_control_sibling_severity_scope_errors(loaded, scenarios))
     return HierarchyValidationResult(errors=tuple(errors))

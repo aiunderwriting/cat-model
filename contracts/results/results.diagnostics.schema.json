@@ -6,7 +6,7 @@
   "properties": {
     "schema_version": {
       "description": "The layout of results.json and of its diagnostics file; readers accept only the current version.",
-      "const": 2
+      "const": 3
     },
     "analysis_sha256": {
       "description": "The analysis_sha256 of the results file beside it.",

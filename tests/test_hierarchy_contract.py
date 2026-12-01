@@ -87,7 +87,7 @@ def test_structure_and_projection_are_derived_from_parent_links() -> None:
     )
     assert risk_domain_of(contract, "n_fraud_organizations") == "cyber"
     assert risk_domain_of(contract, "n_reliance_health") == "eo"
-    assert risk_domain_of(contract, "n_influence") == "societal"
+    assert risk_domain_of(contract, "n_influence") == "influence"
 
 
 def _revalidated(scenario, **updates):
