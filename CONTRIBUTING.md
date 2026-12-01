@@ -4,7 +4,7 @@ This repository is experimental research software maintained by AIUC. Interfaces
 
 ## Set up
 
-You need Python 3.13, 3.14 or 3.15 and uv 0.9.17 or newer, the first release that reads the relative `exclude-newer` cooldown in `pyproject.toml`. An older uv warns, ignores the project's uv settings and resolves the lockfile again without them. Check `uv --version` and upgrade with `uv self update`. CI runs the uv version that its workflows name.
+You need Python 3.13, 3.14 or 3.15 and uv 0.9.17 or newer.
 
 ```sh
 uv sync --frozen --group dev
