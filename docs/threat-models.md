@@ -26,7 +26,10 @@ Research is a separate stage because respondents answer without search or tools;
 
 ## Limits
 
-- **Five scenarios have none:** `compromise_individuals`, `cbrn_biological_expert`, `cbrn_biological_novice`, `cbrn_chemical` and `cbrn_radiological_nuclear`.
+- **Five scenarios have none:** `compromise_individuals`, `cbrn_biological_expert`, `cbrn_biological_novice`, `cbrn_chemical` and `cbrn_radiological_nuclear`. Their questions show only source cards. The four CBRN scenarios are left out by judgment, and no such reason applies to `compromise_individuals`:
+  - A step that cannot be described without a material, a technique or a way around a safeguard is only named (step 4), so a CBRN pathway would add little to the source cards.
+  - Most public evidence on what a model changes for a weapons program is the developers' own assessments, which the source cards already quote.
+  - An account of what limits each step of a weapons program is sensitive as a compilation even where every fact in it is public, most of all for the two biological scenarios, and the manual check of step 4 is the stage's only hazard control.
 - **Lab-side evidence comes mostly from one developer.** All 27 threat models cite Anthropic's sites and 14 cite OpenAI's, so their account of safeguards, misuse and model capability is mostly Anthropic's.
 - **The [event chain](../methodology.md#event-populations-and-frequency) does not follow the pathway step for step.** Its question asks about the scenario file's stages, then the probability that an opportunity which passed them becomes a counted incident. Pathways separate steps that this last probability joins, such as the loss reaching the admission threshold and the tie to the lab's model; where a threat model says the chain has no stage for one, that probability covers it.
 - **Category questions quote only summaries** of the threat models beneath them.
