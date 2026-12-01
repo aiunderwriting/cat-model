@@ -149,8 +149,9 @@ def _check_study(path: Path) -> None:
 
 def _check_model_run(path: Path) -> None:
     """``path`` is a run directory holding a capture and current results
-    with their diagnostics file."""
-    load_run_capture(path / "capture")
+    with their diagnostics file. The capture's draws are read from temporary
+    files beside the run rather than held in memory."""
+    load_run_capture(path / "capture", path.parent)
     load_results(path / "results.json", diagnostics=True)
 
 

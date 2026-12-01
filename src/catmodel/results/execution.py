@@ -43,6 +43,12 @@ from catmodel.results.capability_storage import (
     decode_conditional_draw,
     encode_conditional_draw,
 )
+from catmodel.results.draw_files import (
+    SPILL_BATCH_BYTES,
+    existing_directory,
+    spill_draws,
+    spilled,
+)
 from catmodel.results.eal_parameter_band import (
     BAND_MISMATCH_REASON,
     band_replays,
@@ -296,9 +302,7 @@ class StateLayout:
     def __enter__(self) -> Self:
         # A directory the command has not made yet is not made here, so a
         # command that then refuses its inputs leaves nothing behind.
-        scratch = self._scratch
-        while scratch is not None and not scratch.is_dir():
-            scratch = None if scratch.parent == scratch else scratch.parent
+        scratch = None if self._scratch is None else existing_directory(self._scratch)
         self._directory = TemporaryDirectory(prefix=".compiled-", dir=scratch)
         try:
             if self._setup_path is None:
@@ -937,12 +941,30 @@ def _extend(task: _Extension) -> tuple[SimulatedState, dict]:
     return simulated, task.split_cache
 
 
+def _round_batches(extensions, plans, years, limit):
+    """A round's extensions in consecutive batches, each with the bytes of the
+    arrays its simulations return, a float per year and requested view: at
+    most ``limit`` bytes a batch, and at least one extension. This process
+    holds one batch's results at a time (``_simulate_rounds``)."""
+    batch: dict[str, tuple[str, str]] = {}
+    size = 0
+    for identity, (arm, key) in extensions.items():
+        held = 8 * years[arm] * len(plans[arm].requested_views)
+        if batch and size + held > limit:
+            yield batch, size
+            batch, size = {}, 0
+        batch[identity] = (arm, key)
+        size += held
+    if batch:
+        yield batch, size
+
+
 def _round_tasks(extensions, layout, plans, response, years, simulated, split_caches):
     """A round's extensions as tasks, built on demand. Each takes its compiled
     state from ``layout`` and moves its state's earlier years and split cache
     out of ``simulated`` and ``split_caches``, so a compiled state is held
-    only while its task is, and the arrays once, by the task, until its
-    result replaces them. The pool builds every task as it submits them to
+    only while its task is, and the earlier years' file until the result
+    replaces them. The pool builds every task as it submits them to
     worker processes, and each as it starts when they run here."""
     for identity, (arm, key) in extensions.items():
         yield _Extension(
@@ -966,6 +988,7 @@ def _simulate_rounds(
     followers,
     gate_controls,
     pool: WorkerPool,
+    scratch: Path | None = None,
 ):
     """Simulate every arm's states, doubling each arm's years while its drivers fail.
 
@@ -985,11 +1008,14 @@ def _simulate_rounds(
 
     A round's simulations are independent, so ``pool`` runs them in worker
     processes, as many at once as memory holds beside the arrays this process
-    keeps for the round (``simulation_worker_bytes``). They are assembled in
-    arm and state order, so the draws and every refusal are those of running
-    them one by one. Returns each arm's draws, withheld views and simulation
-    audits at its final years, and each round's unconverged drivers of the arms it
-    evaluated.
+    keeps (``simulation_worker_bytes``). It keeps one batch of results at a
+    time (``_round_batches``): each batch's arrays go to a temporary file in
+    ``scratch`` as it finishes (``spill_draws``), so every arm's years are on
+    disk beside the run's output, not in this process, between and after the
+    rounds. They are assembled in arm and state order, so the draws and
+    every refusal are those of running them one by one. Returns each arm's
+    draws, withheld views and simulation audits at its final years, and each
+    round's unconverged drivers of the arms it evaluated.
     """
     simulated: dict[str, SimulatedState] = {}
     split_caches: dict[str, dict] = {}
@@ -1019,18 +1045,14 @@ def _simulate_rounds(
             for key, identity in identities[arm].items():
                 extensions.setdefault(identity, (arm, key))
         years = {arm: plans[arm].simulations * 2**doubling for arm in active}
-        # This process keeps each extended state's arrays: a float per year
-        # and requested view.
-        arrays = sum(
-            8 * years[arm] * len(plans[arm].requested_views)
-            for arm, _ in extensions.values()
-        )
+        batches = list(_round_batches(extensions, plans, years, SPILL_BATCH_BYTES))
         processes = min(
             len(extensions),
             memory_bounded_workers(
                 pool.workers,
                 simulation_worker_bytes(max(years.values()), measured),
-                reserved=arrays,
+                # This process keeps one batch's arrays until they are spilled.
+                reserved=max((size for _, size in batches), default=0),
             ),
         )
         logger.info(
@@ -1041,18 +1063,32 @@ def _simulate_rounds(
             years_per_state=max(years.values()),
             processes=processes,
         )
-        extended = pool.map(
-            _extend,
-            _round_tasks(
-                extensions, layout, plans, response, years, simulated, split_caches
-            ),
-            concurrency=processes,
-        )
-        if pool.peak_task_bytes is not None:
-            measured = (pool.peak_task_bytes, max(years.values()))
-        for identity, (state, cache) in zip(extensions, extended, strict=True):
-            simulated[identity], split_caches[identity] = state, cache
-        del extended
+        # The largest measured peak of the round's tasks; None once a batch's
+        # is not measured.
+        peak: int | None = 0
+        for batch, _ in batches:
+            extended = pool.map(
+                _extend,
+                _round_tasks(
+                    batch, layout, plans, response, years, simulated, split_caches
+                ),
+                concurrency=processes,
+            )
+            measured_peak = pool.peak_task_bytes
+            peak = (
+                None
+                if peak is None or measured_peak is None
+                else max(peak, measured_peak)
+            )
+            kept = spill_draws([state.draws for state, _ in extended], scratch)
+            for identity, (state, cache), draw in zip(
+                batch, extended, kept, strict=True
+            ):
+                simulated[identity] = state._replace(draws=draw)
+                split_caches[identity] = cache
+            del extended, kept
+        if peak:
+            measured = (peak, max(years.values()))
         failing = {}
         for arm in active:
             draws[arm], unavailable[arm], audits[arm] = {}, {}, {}
@@ -1192,6 +1228,82 @@ def _keep_capture(
     return saved, command
 
 
+def _write_draws(capture_root: Path, conditional_keys, draws, unavailable, audits):
+    """Write every arm's draws to the capture's array files; returns the
+    capture's support records, by content, and each arm's state records."""
+    supports, arms = {}, {}
+    for arm, arm_draws in draws.items():
+        arms[arm] = {}
+        for state, draw in arm_draws.items():
+            audit = audits[arm][state]
+            support = CapturedSupport(
+                unavailable_views=unavailable[arm][state],
+                unavailable_functionals=audit.functional_unavailable_by_view,
+                view_bases=audit.view_bases,
+            )
+            support_key = canonical_json_sha256(support.model_dump(mode="json"))
+            supports[support_key] = support
+            record, data = encode_conditional_draw(draw)
+            path = capture_root / record.array_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                if path.read_bytes() != data:
+                    raise ValueError("numeric content identity collision")
+            else:
+                path.write_bytes(data)
+            arms[arm][state] = CapturedConditional(
+                conditional_key=conditional_keys[arm][state],
+                seed=audit.stream_seed,
+                support_sha256=support_key,
+                draw=record,
+                execution=audit.execution_record(),
+            )
+    return supports, arms
+
+
+def _freeze_capture(
+    capture_root: Path, package, supports, arms, weights, rounds, band, code
+) -> None:
+    """Freeze the capture's record, which completes it, beside its array
+    files: the records ``_write_draws`` returned, the run's weights and
+    rounds, the reference arm's parameter band and the producing code."""
+    provisional = RunCapture(
+        originating_setup_sha256=package.manifest_sha256,
+        originating_scientific_sha256=package.scientific_sha256,
+        states={
+            state_key(state.state_id): CapturedState(
+                state_id=state.state_id,
+                epistemic_group_id=state.epistemic_group_id,
+            )
+            for state in package.joint_states
+        },
+        supports=supports,
+        arms=arms,
+        execution_plan=strict_json_loads(package.files["execution-plan.json"]),
+        state_weights_by_arm=weights,
+        tail_gate_rounds=rounds,
+        eal_parameter_band=band,
+        producer_provenance=code,
+        evidence_reliance={
+            "status": "author_assessments",
+            "evidence": [
+                evidence.model_dump(mode="json")
+                for evidence in package.evidence.records
+            ],
+            "limitations": package.limitations,
+        },
+        content_sha256="0" * 64,
+    )
+    capture = provisional.model_copy(
+        update={
+            "content_sha256": canonical_json_sha256(
+                provisional.model_dump(mode="json", exclude={"content_sha256"})
+            )
+        }
+    )
+    freeze_json(capture_root / CAPTURE_MANIFEST, capture.model_dump(mode="json"))
+
+
 def run_setup(
     *,
     setup_path: Path,
@@ -1245,83 +1357,28 @@ def run_setup(
             followers,
             _gate_controls(package, followers),
             pool,
+            output.parent,
         )
         output.parent.mkdir(parents=True, exist_ok=True)
         with _staging(output) as stage:
             capture_root = stage / "capture"
             capture_root.mkdir(parents=True)
-            supports, arms = {}, {}
-            for arm, arm_draws in draws.items():
-                arms[arm] = {}
-                for state, draw in arm_draws.items():
-                    audit = audits[arm][state]
-                    support = CapturedSupport(
-                        unavailable_views=unavailable[arm][state],
-                        unavailable_functionals=audit.functional_unavailable_by_view,
-                        view_bases=audit.view_bases,
-                    )
-                    support_key = canonical_json_sha256(support.model_dump(mode="json"))
-                    supports[support_key] = support
-                    record, data = encode_conditional_draw(draw)
-                    path = capture_root / record.array_path
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    if path.exists():
-                        if path.read_bytes() != data:
-                            raise ValueError("numeric content identity collision")
-                    else:
-                        path.write_bytes(data)
-                    arms[arm][state] = CapturedConditional(
-                        conditional_key=conditional_keys[arm][state],
-                        seed=audit.stream_seed,
-                        support_sha256=support_key,
-                        draw=record,
-                        execution=audit.execution_record(),
-                    )
-            provisional = RunCapture(
-                originating_setup_sha256=package.manifest_sha256,
-                originating_scientific_sha256=package.scientific_sha256,
-                states={
-                    state_key(state.state_id): CapturedState(
-                        state_id=state.state_id,
-                        epistemic_group_id=state.epistemic_group_id,
-                    )
-                    for state in package.joint_states
-                },
-                supports=supports,
-                arms=arms,
-                execution_plan=strict_json_loads(package.files["execution-plan.json"]),
-                state_weights_by_arm=weights,
-                tail_gate_rounds=rounds,
-                eal_parameter_band=compute_parameter_band(
-                    **_band_arguments(
-                        package, package.execution, layout, weights, draws
-                    )
-                ),
-                producer_provenance=code,
-                evidence_reliance={
-                    "status": "author_assessments",
-                    "evidence": [
-                        evidence.model_dump(mode="json")
-                        for evidence in package.evidence.records
-                    ],
-                    "limitations": package.limitations,
-                },
-                content_sha256="0" * 64,
+            supports, arms = _write_draws(
+                capture_root, conditional_keys, draws, unavailable, audits
             )
-            capture = provisional.model_copy(
-                update={
-                    "content_sha256": canonical_json_sha256(
-                        provisional.model_dump(mode="json", exclude={"content_sha256"})
-                    )
-                }
+            band = compute_parameter_band(
+                **_band_arguments(package, package.execution, layout, weights, draws)
             )
-            freeze_json(
-                capture_root / CAPTURE_MANIFEST, capture.model_dump(mode="json")
+            # The simulation's draws and audits are released before the
+            # capture's record is written, and its records before the capture
+            # is reloaded, so the run keeps each of them only once.
+            del draws, unavailable, audits
+            _freeze_capture(
+                capture_root, package, supports, arms, weights, rounds, band, code
             )
-            # Released first, so the reloaded capture's arrays are held only once.
-            del draws, unavailable, audits, arm_draws, draw
+            del supports, arms
             try:
-                draws, capture = load_run_capture(capture_root)
+                draws, capture = load_run_capture(capture_root, output.parent)
                 report = reduce_capture(
                     package,
                     draws,
@@ -1331,6 +1388,8 @@ def run_setup(
                     ReductionSpec(),
                     pool=pool,
                 )
+                # The report is written without the capture it was derived from.
+                del draws, capture
                 report["producer_provenance"] = cast(CapturedCodeProvenance, code)
                 report["execution_context"] = {"workers": workers}
                 write_results(stage / _RUN_RESULTS, report)
@@ -1356,7 +1415,16 @@ def run_setup(
     return report
 
 
-def load_run_capture(directory: Path):
+def load_run_capture(directory: Path, scratch: Path | None = None):
+    """The draws and record of the capture in ``directory``, checked against
+    each other and the capture's frozen plan.
+
+    With ``scratch``, the draws' arrays are read from temporary files there
+    rather than held in memory (``spill_draws``), a batch at a time as they
+    are decoded, so loading a capture takes disk beside the caller's output
+    instead of memory that grows with the capture's arms. Without it they are
+    held in memory.
+    """
     directory = directory.resolve()
     path = directory / CAPTURE_MANIFEST
     if path.is_symlink():
@@ -1446,35 +1514,48 @@ def load_run_capture(directory: Path):
         for state, row in capture.arms[arm].items()
     ):
         raise ValueError("a following arm's capture differs from the reference arm's")
-    draws = {}
     # Arms that share a state's draw store one array file and record; each is
     # decoded once and the arms hold the same arrays.
-    decoded = {}
-    for arm, rows in capture.arms.items():
-        draws[arm] = {}
-        for state, row in rows.items():
-            if row.seed != state_stream_seed(
-                capture.plan.seed, capture.states[state].state_id
-            ):
-                raise ValueError(
-                    "capture stream seed differs from its frozen plan and state"
-                )
-            identity = (state, row.seed, row.draw.model_dump_json())
-            if identity not in decoded:
-                decoded[identity] = decode_conditional_draw(
-                    row.draw,
-                    (directory / row.draw.array_path).read_bytes(),
-                    state_sha256=state,
-                    response_sha256=response,
-                    seed=row.seed,
-                )
-            draw = decoded[identity]
-            if draw.n_simulations != years[arm]:
-                raise ValueError(
-                    "capture arrays differ from their frozen numerical controls"
-                )
-            draws[arm][state] = draw
+    identities: dict[str, dict[str, tuple[str, int, str]]] = {}
 
+    def decoded():
+        """Each distinct draw, decoded when asked, after its record's checks
+        and before its years'."""
+        simulations: dict[tuple[str, int, str], int] = {}
+        for arm, rows in capture.arms.items():
+            identities[arm] = {}
+            for state, row in rows.items():
+                if row.seed != state_stream_seed(
+                    capture.plan.seed, capture.states[state].state_id
+                ):
+                    raise ValueError(
+                        "capture stream seed differs from its frozen plan and state"
+                    )
+                identity = (state, row.seed, row.draw.model_dump_json())
+                if identity not in simulations:
+                    draw = decode_conditional_draw(
+                        row.draw,
+                        (directory / row.draw.array_path).read_bytes(),
+                        state_sha256=state,
+                        response_sha256=response,
+                        seed=row.seed,
+                    )
+                    simulations[identity] = draw.n_simulations
+                    yield identity, draw
+                    del draw
+                if simulations[identity] != years[arm]:
+                    raise ValueError(
+                        "capture arrays differ from their frozen numerical controls"
+                    )
+                identities[arm][state] = identity
+
+    held = dict(
+        decoded() if scratch is None else spilled(decoded(), scratch, SPILL_BATCH_BYTES)
+    )
+    draws = {
+        arm: {state: held[identity] for state, identity in rows.items()}
+        for arm, rows in identities.items()
+    }
     return draws, capture
 
 
@@ -1855,7 +1936,7 @@ def replay_capture(
     # The states the load compiles as its check are the ones replayed.
     with StateLayout.loading(setup_path, output.parent) as layout, pool:
         package = layout.package
-        draws, capture = load_run_capture(capture_directory)
+        draws, capture = load_run_capture(capture_directory, output.parent)
         targets = arm_weights(package, state_weights, state_weights_by_arm)
         band_reason = validate_captured_laws(
             package, draws, capture, targets, pool=pool, layout=layout
@@ -1875,6 +1956,8 @@ def replay_capture(
         CapturedCodeProvenance, capture.producer_provenance
     )
     report["execution_context"] = {"workers": workers}
+    # The report is written without the capture it was derived from.
+    del draws, capture
     output.parent.mkdir(parents=True, exist_ok=True)
     write_results(output, report)
     return report

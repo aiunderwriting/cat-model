@@ -103,6 +103,7 @@ The layers follow, top first. Within a package, modules whose names say what the
 - `execution`: running a setup, loading and checking a capture, and replaying it.
 - `reduction`: reduces captured draws under target weights into a `ReducedResults` report, which execution completes into a `NativeResults` report.
 - `capability_storage`: stores and restores the capture's numeric arrays.
+- `draw_files`: keeps draws' arrays in temporary files, read through a memory map, so a run or a loaded capture does not hold every arm's years in memory.
 - `conditional`: conditional kernels read from a capture for what-if analysis.
 
 **3. `catmodel.setup`.** From a study plan and its captured answers to a run setup.
