@@ -332,6 +332,7 @@ def test_summed_bodies_have_the_exact_conditional_mean_and_variance():
     compiled = _state(4_000.0, member=0.9)
     (incident,) = compiled.incidents
     law = single_member_law(incident.segments[0].kernel)
+    assert law is not None
     years = 6_000
     counts = np.random.default_rng(5).poisson(incident.annual_rate, years)
     splits, _ = runtime._small_event_splits(
@@ -1205,9 +1206,12 @@ def test_events_above_a_years_split_point_are_drawn_exactly():
         simulations=years,
     )
     large_gross = sum(
-        cell_counts
-        for cell, cell_counts in plans["origin"].drawn
-        if cell is not None and cell.purpose_prefix == "small-events::large-gross::"
+        (
+            cell_counts
+            for cell, cell_counts in plans["origin"].drawn
+            if cell is not None and cell.purpose_prefix == "small-events::large-gross::"
+        ),
+        start=np.zeros(years, dtype=np.int64),
     )
     probability = np.array(
         [
