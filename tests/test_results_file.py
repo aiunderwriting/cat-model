@@ -773,7 +773,6 @@ def _limitations_report(evidence, scenario_ids):
     ("evidence", "scenario_ids", "left_out", "printed_count"),
     [
         # Authored, one scenario: no respondents and nothing to be independent of.
-        ([], ("leak",), {"elicited", "several"}, 7),
         ([_evidence("stipulation")], ("leak",), {"elicited", "several"}, 7),
         # Authored, several scenarios: their independence still applies.
         ([_evidence("stipulation")], ("leak", "spill"), {"elicited"}, 8),
@@ -787,10 +786,11 @@ def _limitations_report(evidence, scenario_ids):
         ([_evidence("fit"), _evidence("elicitation")], ("leak", "spill"), set(), 10),
         # Collected, one scenario: every item but the scenarios' independence.
         ([_evidence("elicitation")], ("leak",), {"several"}, 9),
-        # A report that does not record its setup's evidence keeps the items
-        # that describe a collected study.
+        # A report that does not record its setup's evidence, or records
+        # none, keeps the items that describe a collected study.
         (None, ("leak", "spill"), set(), 10),
         (None, ("leak",), {"several"}, 9),
+        ([], ("leak",), {"several"}, 9),
     ],
 )
 def test_the_summary_prints_the_limitations_that_apply_to_its_study(
@@ -813,6 +813,137 @@ def test_the_summary_prints_the_limitations_that_apply_to_its_study(
     for row, applied in zip(listed, applies, strict=True):
         assert any(row["text"] in line for line in printed) == applied
     assert report["limitations"] == listed
+
+
+def _collection(review: str) -> dict:
+    """The evidence record of one captured collection, whose ``review`` is
+    the collection's review status."""
+    return {**_evidence("elicitation"), "review": review}
+
+
+# An exhibit a setup derives from its collections: an elicitation record
+# whose review is a sentence, not a review status.
+_EXHIBIT = {**_evidence("elicitation"), "review": "Derived from captured answers."}
+
+
+@pytest.mark.parametrize(
+    ("evidence", "kind", "label", "risk_estimate"),
+    [
+        (None, "not_recorded", "evidence basis not recorded", False),
+        ([], "not_recorded", "evidence basis not recorded", False),
+        (
+            [_evidence("stipulation")],
+            "stipulated",
+            "stipulated inputs, not a risk estimate",
+            False,
+        ),
+        (
+            [_evidence("stipulation"), _evidence("fit")],
+            "no_elicitation",
+            "fitted and stipulated inputs, no elicited judgment",
+            False,
+        ),
+        (
+            [_evidence("fit"), _collection("fixture"), _EXHIBIT],
+            "synthetic",
+            "synthetic answers, not a risk estimate",
+            False,
+        ),
+        (
+            [_collection("fixture"), _collection("preliminary"), _EXHIBIT],
+            "mixed_synthetic",
+            "includes synthetic answers, not a risk estimate",
+            False,
+        ),
+        (
+            [_evidence("fit"), _collection("preliminary"), _collection("reviewed")],
+            "elicited",
+            "LLM-elicited judgments, not backtested",
+            True,
+        ),
+        # Elicited judgments whose collections carry no review status are
+        # still elicited, never synthetic or stipulated.
+        ([_EXHIBIT], "elicited", "LLM-elicited judgments, not backtested", True),
+    ],
+)
+def test_the_evidence_basis_names_every_case(evidence, kind, label, risk_estimate):
+    """A result's evidence basis is read from its evidence records. Missing
+    or empty records are reported as not recorded, and a result with any
+    fixture collection is not a risk estimate, whatever else it holds."""
+    from catmodel.results.result_disclosures import evidence_basis
+
+    basis = evidence_basis(_limitations_report(evidence, ("leak",)))
+    assert (basis.kind, basis.label, basis.risk_estimate) == (
+        kind,
+        label,
+        risk_estimate,
+    )
+    assert basis.statement.startswith("**Evidence basis: ")
+    if kind == "mixed_synthetic":
+        assert "1 of the setup's 2 collections are fixtures" in basis.statement
+    if kind == "elicited":
+        assert ("review status is not recorded" in basis.statement) == (
+            evidence == [_EXHIBIT]
+        )
+
+
+def _tables(markdown: str) -> list[int]:
+    """The line number of every table's header row."""
+    lines = markdown.splitlines()
+    return [
+        index
+        for index, line in enumerate(lines[:-1])
+        if line.startswith("| ") and lines[index + 1].startswith("| ---")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("evidence", "hypothetical", "caption"),
+    [
+        (
+            [_collection("fixture")],
+            True,
+            "_Basis: synthetic answers, not a risk estimate; hypothetical lab._",
+        ),
+        (
+            [_collection("preliminary")],
+            False,
+            "_Basis: LLM-elicited judgments, not backtested._",
+        ),
+        (None, True, "_Basis: evidence basis not recorded; hypothetical lab._"),
+    ],
+)
+def test_the_summary_states_its_evidence_basis_before_any_number(
+    evidence, hypothetical, caption
+):
+    """The evidence basis is the first thing under the title, ahead of the
+    study header and of every table, and each table carries it again as a
+    caption of its own, with the lab's hypothetical status where every named
+    lab is hypothetical. Every summary.csv row names the basis."""
+    from catmodel.results.result_disclosures import evidence_basis
+
+    report = _limitations_report(evidence, ("leak", "spill"))
+    if not hypothetical:
+        for row in report["study"]["entities"]:
+            row["status"] = "actual"
+    report["arms"]["base"]["metrics"] = {
+        "welfare": _metric(2.5e9),
+        "lab_loss::lab": _metric(4e8),
+    }
+    basis = evidence_basis(report)
+    markdown, rows = results_summary(report)
+    lines = markdown.splitlines()
+    assert lines[:3] == [
+        "# Results summary: A stipulated frontier lab",
+        "",
+        f"> {basis.statement}",
+    ]
+    tables = _tables(markdown)
+    assert len(tables) >= 2
+    for header in tables:
+        assert lines[header - 2 : header] == [caption, ""]
+    assert lines.count(caption) == len(tables)
+    assert rows and {row["basis"] for row in rows} == {basis.kind}
 
 
 def test_the_summary_shows_how_far_respondents_lie_apart():
@@ -954,7 +1085,7 @@ def test_the_summary_gives_each_scenario_its_eal_and_its_large_incident_share():
         "it is a share of gross loss whatever the measure."
     )
     # Scenarios in decreasing EAL, then the remainder and the pooled view.
-    assert lines[4:12] == [
+    assert lines[6:14] == [
         "| Scenario | EAL | Share of EAL | Large-incident share | Note |",
         "| --- | --- | --- | --- | --- |",
         "| `outage` | 6B | 75.0% | — | large-incident share: No law at state a.; No law at state b. |",

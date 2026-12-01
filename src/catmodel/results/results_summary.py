@@ -6,6 +6,13 @@ adds reported values up says so. Every number keeps its status: an unavailable
 or not-requested value is a dash with its reason, never a zero, and a withheld
 value is shown in parentheses for reference only. The 1-in-N losses, the
 occurrence statistics, VaR and TVaR are labelled illustrative.
+
+The summary opens with the result's evidence basis
+(``result_disclosures.evidence_basis``): whether its numbers rest on
+stipulated inputs, synthetic answers or LLM-elicited judgments. Every table
+carries the basis again as a one-line caption, so a table copied or
+screenshotted alone still says what it rests on, and every ``summary.csv``
+row names it.
 """
 
 import csv
@@ -24,7 +31,10 @@ from catmodel.results.plausibility import (
     large_incident_table,
 )
 from catmodel.results.respondent_sampling import NOISE_Z
-from catmodel.results.result_disclosures import applicable_limitations
+from catmodel.results.result_disclosures import (
+    applicable_limitations,
+    evidence_basis,
+)
 from catmodel.results.results_file import load_results, require_exhibits
 from catmodel.results.scenario_contributions import view_reason
 
@@ -33,6 +43,7 @@ RETURN_PERIODS = (10, 100, 200, 250)
 # summary.csv: one row per reported value or label
 # (docs/setup-run-results.md#readable-summary).
 CSV_FIELDS = (
+    "basis",
     "section",
     "subject",
     "view",
@@ -388,6 +399,19 @@ class _Summary:
         self.currency = currencies.pop() if len(currencies) == 1 else None
         self.lines: list[str] = []
         self.rows: list[dict[str, object]] = []
+        self.basis = evidence_basis(report)
+        # The caption of every table: the evidence basis and, where every
+        # named lab is hypothetical, that too.
+        labs = [row for row in self.study.get("entities", ()) if row["kind"] == "lab"]
+        self.caption = (
+            f"_Basis: {self.basis.label}"
+            + (
+                "; hypothetical lab"
+                if labs and all(row["status"] == "hypothetical" for row in labs)
+                else ""
+            )
+            + "._"
+        )
 
     def unit(self, statistic: str, view: str | None) -> str | None:
         """A row's unit: its statistic's, or the currency of an amount."""
@@ -415,6 +439,7 @@ class _Summary:
         is withheld, unavailable or qualified."""
         self.rows.append(
             {
+                "basis": self.basis.kind,
                 "section": section,
                 "subject": subject,
                 "view": view,
@@ -510,6 +535,8 @@ class _Summary:
         ]
         self.lines += [
             f"# Results summary: {study['title']}",
+            "",
+            f"> {self.basis.statement}",
             "",
             *(f"- **{label}:** {text}" for label, text in lines),
             "",
@@ -2533,6 +2560,17 @@ class _Summary:
         self.lines.append("")
 
 
+def _captioned(lines: Sequence[str], caption: str) -> list[str]:
+    """``lines`` with ``caption`` as a paragraph of its own above every table."""
+    captioned: list[str] = []
+    for index, line in enumerate(lines):
+        following = lines[index + 1] if index + 1 < len(lines) else ""
+        if line.startswith("| ") and following.startswith("| ---"):
+            captioned += [caption, ""]
+        captioned.append(line)
+    return captioned
+
+
 def results_summary(report: Mapping[str, Any]) -> tuple[str, list[dict[str, object]]]:
     """Return the Markdown summary and its long-format CSV rows.
 
@@ -2560,7 +2598,8 @@ def results_summary(report: Mapping[str, Any]) -> tuple[str, list[dict[str, obje
     summary.plausibility()
     summary.gaps()
     summary.limitations()
-    return "\n".join(summary.lines).rstrip() + "\n", summary.rows
+    lines = _captioned(summary.lines, summary.caption)
+    return "\n".join(lines).rstrip() + "\n", summary.rows
 
 
 def write_results_summary(*, results_path: Path, output: Path) -> Path:

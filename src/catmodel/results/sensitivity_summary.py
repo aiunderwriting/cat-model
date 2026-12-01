@@ -246,8 +246,11 @@ def sensitivity_summary(
     }
 
 
-def tornado_svg(summary: Mapping[str, Any]) -> str:
-    """Render the finite contrasts and coverage already in ``sensitivity_summary``."""
+def tornado_svg(summary: Mapping[str, Any], evidence_basis: str) -> str:
+    """Render the finite contrasts and coverage already in
+    ``sensitivity_summary``. ``evidence_basis`` is the label of the result's
+    evidence basis (``result_disclosures.evidence_basis``), which the chart's first note
+    states so that the picture alone says what its numbers rest on."""
     tornado = summary["tornado"]
     rows = tornado["rows"]
     width, left, center, scale_width = 1100, 24, 740, 230
@@ -260,6 +263,7 @@ def tornado_svg(summary: Mapping[str, Any]) -> str:
     notes = [
         line
         for paragraph in (
+            f"Basis: {evidence_basis}.",
             "Complete comparison coverage: results.json ranks these EAL effects."
             if ranking["status"] == "available"
             else f"Incomplete coverage; results.json gives no EAL ranking: {ranking['reason']}",

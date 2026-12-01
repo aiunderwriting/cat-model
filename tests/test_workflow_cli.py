@@ -312,6 +312,8 @@ def test_setup_build_refuses_a_control_that_would_disable_the_gate_or_stop_the_r
             str(source / "setup.json"),
             "--plan",
             str(plan_path),
+            "--evidence",
+            str(source / "evidence"),
             "--setup-id",
             "refused-control",
             "--output",

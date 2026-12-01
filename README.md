@@ -51,6 +51,7 @@ uv sync --frozen
 uv run --frozen catmodel setup build \
     --spec config/setups/golden-poisson/setup.json \
     --plan config/setups/golden-poisson/plan.json \
+    --evidence config/setups/golden-poisson/evidence \
     --setup-id golden-poisson --output /tmp/golden-setup
 uv run --frozen catmodel run --setup /tmp/golden-setup --output /tmp/golden-run
 uv run --frozen catmodel results summary \

@@ -243,6 +243,8 @@ def golden_outputs(tmp_path_factory) -> GoldenOutputs:
         source / "setup.json",
         "--plan",
         source / "plan.json",
+        "--evidence",
+        source / "evidence",
         "--setup-id",
         "golden-poisson",
         "--output",

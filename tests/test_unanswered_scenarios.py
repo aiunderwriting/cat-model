@@ -2171,11 +2171,11 @@ def test_a_public_study_leaves_a_model_out_of_the_scenario_it_never_answers(
     assert "not answered" not in notes["| `leaf_a`"]
     rows = (tmp_path / "summary" / "summary.csv").read_text().splitlines()
     assert (
-        "excluded_samples,leaf_b:fixture-a,,lacking_share,,1.0,share,,available,"
+        "elicited,excluded_samples,leaf_b:fixture-a,,lacking_share,,1.0,share,,available,"
         in rows
     )
     assert (
-        "excluded_samples,,,scenarios_answered_by_one_model,,0.0,count,,available,"
+        "elicited,excluded_samples,,,scenarios_answered_by_one_model,,0.0,count,,available,"
         in rows
     )
 

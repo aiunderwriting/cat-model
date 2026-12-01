@@ -48,6 +48,21 @@
       "occurrence_limit": 50
     }
   ],
+  "evidence": [
+    {
+      "evidence_id": "stipulated_inputs",
+      "origin": "stipulation",
+      "original_sha256": "98bb9d590b1354edb31649d55f1b25520e7fac8a8f8097e5ad327c60e8e9fd79",
+      "selected_sha256": "98bb9d590b1354edb31649d55f1b25520e7fac8a8f8097e5ad327c60e8e9fd79",
+      "target": "Annual incident count, ground-up loss per incident and policy terms of the hand-checkable example",
+      "conditioning": "One fixed state: a constant rate with no capability response",
+      "units": "Incidents per year; USD at study start before recovery",
+      "transport": "No evidence transfer; every number is authored for the hand derivation",
+      "review": "Software numerical checks only",
+      "reliance": "Software check only; not a risk estimate",
+      "rights": "Authored example assumptions; no factual source dataset included"
+    }
+  ],
   "joint_states": [
     {
       "state_id": "fixed",
@@ -81,6 +96,9 @@
           "entity_id": "model",
           "reference_annual_rate": 0.5,
           "count_family": "poisson",
+          "evidence_ids": [
+            "stipulated_inputs"
+          ],
           "response": {
             "interpolation": "linear",
             "extrapolation": "flat",

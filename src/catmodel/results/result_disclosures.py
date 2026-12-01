@@ -6,11 +6,12 @@ scenario populations it includes, and one ordered limitations list built from
 the setup's disclosed limitations and the registered coverage gaps of its
 scenarios, the run's own coverage and the model-wide items of
 ``docs/limitations.md``. ``applicable_limitations`` gives a reader of the
-result the items of that list that apply to its study.
+result the items of that list that apply to its study, and ``evidence_basis``
+says in one phrase what kind of evidence the numbers rest on.
 """
 
 from collections.abc import Collection, Mapping
-from typing import Any
+from typing import Any, Literal, NamedTuple
 
 from catmodel.contracts.incident import parse_scenario_view
 from catmodel.contracts.results import (
@@ -28,12 +29,15 @@ from catmodel.scenarios.coverage_register import (
 from catmodel.simulation.small_events import SMALL_EVENT_LIMITATION
 
 LIMITATIONS_DOCUMENT = "docs/limitations.md"
+LLM_JUDGMENT_ANCHOR = (
+    "1-the-risk-judgments-come-from-llms-and-cannot-be-backtested-in-general"
+)
 
 # Items of the ranked limitations list that every result lists. Each anchor
 # must name a heading of docs/limitations.md (checked by tests/test_doc_links.py).
 MODEL_LIMITATIONS = (
     (
-        "1-the-risk-judgments-come-from-llms-and-cannot-be-backtested-in-general",
+        LLM_JUDGMENT_ANCHOR,
         "Any elicited risk judgment comes from LLM respondents, and the model's predictions cannot in general be backtested, because most scenarios have no matching incident data. The respondent calibration on known-answer count questions is the first check against outcomes; it is a diagnostic, and no result applies its fit.",
     ),
     (
@@ -71,7 +75,7 @@ MODEL_LIMITATIONS = (
 # (``applicable_limitations``).
 COLLECTED_STUDY_ANCHORS = frozenset(
     {
-        "1-the-risk-judgments-come-from-llms-and-cannot-be-backtested-in-general",
+        LLM_JUDGMENT_ANCHOR,
         "8-event-definitions-are-authored-judgments",
     }
 )
@@ -80,6 +84,142 @@ COLLECTED_STUDY_ANCHORS = frozenset(
 SCENARIO_INDEPENDENCE_ANCHOR = "5-scenarios-are-conditionally-independent"
 BASE_CASE_ANCHOR = "4-the-main-pipeline-challenges-only-some-of-its-assumptions"
 SMALL_EVENT_ANCHOR = "9-numerical-precision-at-default-budgets-is-modest"
+
+# The review statuses a captured collection carries
+# (``ContextualRiskArtifact.evidence_status``); a setup copies the status into
+# the ``review`` of each evidence record it makes from a collection. A
+# ``fixture`` collection's answers are synthetic: a fixed rule wrote them and
+# no respondent model was asked.
+_FIXTURE_REVIEW = "fixture"
+_COLLECTION_REVIEWS = frozenset({"preliminary", "reviewed"})
+_ORIGIN_NAMES = {
+    "observation": "observed",
+    "fit": "fitted",
+    "stipulation": "stipulated",
+}
+
+EvidenceBasisKind = Literal[
+    "not_recorded",
+    "stipulated",
+    "no_elicitation",
+    "elicited",
+    "synthetic",
+    "mixed_synthetic",
+]
+
+
+class EvidenceBasis(NamedTuple):
+    """What kind of evidence a result's numbers rest on.
+
+    ``label`` is the short phrase a table or figure carries, ``statement`` the
+    sentences a reader sees first, and ``risk_estimate`` whether the result
+    may be read as an estimate of risk at all, which only a result whose every
+    answer came from a respondent model may be.
+    """
+
+    kind: EvidenceBasisKind
+    label: str
+    statement: str
+    risk_estimate: bool
+
+
+def evidence_basis(report: Mapping[str, Any]) -> EvidenceBasis:
+    """Classify the evidence ``report`` records for its setup.
+
+    The evidence records are those of
+    ``analysis_spec.capture_provenance.current_assessment.evidence``. Every
+    case is named, and none is a default for another:
+
+    - ``not_recorded``: the result records no evidence, or an empty list. A
+      missing record is reported as missing, never read as stipulated inputs
+      or as elicited judgments.
+    - ``stipulated``: every record is a stipulation.
+    - ``no_elicitation``: no record is an elicited judgment, and the records
+      are not all stipulations; the label names their origins.
+    - ``synthetic``: some record is an elicited judgment, and every
+      collection among them is a fixture.
+    - ``mixed_synthetic``: fixture collections beside collections from
+      respondent models. The result mixes them, so it is not a risk estimate.
+    - ``elicited``: elicited judgments, none of them from a fixture.
+
+    A collection is an elicitation record whose ``review`` is a collection's
+    review status. The exhibits a setup derives from its collections are
+    elicitation records too, with a sentence for a review; they follow the
+    collections and are not counted.
+    """
+    provenance = (report.get("analysis_spec") or {}).get("capture_provenance") or {}
+    evidence = (provenance.get("current_assessment") or {}).get("evidence")
+    if not evidence:
+        return EvidenceBasis(
+            "not_recorded",
+            "evidence basis not recorded",
+            "**Evidence basis: not recorded.** The setup records no evidence "
+            "for its inputs, so this summary cannot say whether they are "
+            "stipulated, fitted or elicited. Do not read its numbers as a "
+            "risk estimate.",
+            False,
+        )
+    elicited = [row for row in evidence if row.get("origin") == "elicitation"]
+    if not elicited:
+        origins = sorted({str(row.get("origin")) for row in evidence})
+        if origins == ["stipulation"]:
+            return EvidenceBasis(
+                "stipulated",
+                "stipulated inputs, not a risk estimate",
+                "**Evidence basis: stipulated inputs.** The setup's author "
+                "stipulated every input; none is observed, fitted or "
+                "elicited. The numbers show the software at work and are not "
+                "a risk estimate.",
+                False,
+            )
+        named = " and ".join(_ORIGIN_NAMES.get(origin, origin) for origin in origins)
+        return EvidenceBasis(
+            "no_elicitation",
+            f"{named} inputs, no elicited judgment",
+            f"**Evidence basis: {named} inputs.** The setup holds no elicited "
+            "judgment. Its evidence records say what each input rests on; "
+            "this summary does not assess them.",
+            False,
+        )
+    reviews = [row.get("review") for row in elicited]
+    fixtures = reviews.count(_FIXTURE_REVIEW)
+    collected = sum(review in _COLLECTION_REVIEWS for review in reviews)
+    if fixtures and not collected:
+        return EvidenceBasis(
+            "synthetic",
+            "synthetic answers, not a risk estimate",
+            "**Evidence basis: synthetic answers.** A fixture wrote every "
+            "answer by a fixed rule and no respondent model was asked. The "
+            "numbers show the pipeline at work and are not a risk estimate.",
+            False,
+        )
+    if fixtures:
+        return EvidenceBasis(
+            "mixed_synthetic",
+            "includes synthetic answers, not a risk estimate",
+            f"**Evidence basis: includes synthetic answers.** {fixtures} of "
+            f"the setup's {fixtures + collected} collections are fixtures, "
+            "whose answers a fixed rule wrote, and the others come from "
+            "respondent models. The result mixes them, so its numbers are "
+            "not a risk estimate.",
+            False,
+        )
+    statuses = sorted({review for review in reviews if review in _COLLECTION_REVIEWS})
+    review = (
+        f"The collections' review status is {' and '.join(statuses)}."
+        if statuses
+        else "The collections' review status is not recorded."
+    )
+    return EvidenceBasis(
+        "elicited",
+        "LLM-elicited judgments, not backtested",
+        "**Evidence basis: LLM-elicited judgments.** Respondent language "
+        "models supplied the frequency, severity and lab-loss judgments "
+        "behind these numbers, and the model's predictions cannot in general "
+        f"be checked against outcomes. {review} See "
+        f"`{LIMITATIONS_DOCUMENT}#{LLM_JUDGMENT_ANCHOR}`.",
+        True,
+    )
 
 
 def study_scope(package: RunSetup) -> StudyScope:
@@ -264,10 +404,11 @@ def applicable_limitations(report: Mapping[str, Any]) -> list[ResultLimitation]:
     out, and every other item stays, in order:
 
     - the evidence its setup holds
-      (``analysis_spec.capture_provenance.current_assessment``): where none of
-      it is an elicited judgment the setup has no respondents, and the items
-      that describe a collected study (``COLLECTED_STUDY_ANCHORS``) are left
-      out;
+      (``analysis_spec.capture_provenance.current_assessment``): where it
+      records evidence and none of it is an elicited judgment, the setup has
+      no respondents, and the items that describe a collected study
+      (``COLLECTED_STUDY_ANCHORS``) are left out. A result that records no
+      evidence keeps them (``evidence_basis``);
     - its scenarios (``study.scenario_ids``): a study of one scenario leaves
       out the item on the independence of scenarios
       (``SCENARIO_INDEPENDENCE_ANCHOR``), whatever its evidence.
@@ -279,9 +420,7 @@ def applicable_limitations(report: Mapping[str, Any]) -> list[ResultLimitation]:
     left_out: set[str] = set()
     provenance = (report.get("analysis_spec") or {}).get("capture_provenance") or {}
     evidence = (provenance.get("current_assessment") or {}).get("evidence")
-    if evidence is not None and not any(
-        row.get("origin") == "elicitation" for row in evidence
-    ):
+    if evidence and not any(row.get("origin") == "elicitation" for row in evidence):
         left_out |= COLLECTED_STUDY_ANCHORS
     scenarios = (report.get("study") or {}).get("scenario_ids")
     if scenarios is not None and len(set(scenarios)) == 1:
