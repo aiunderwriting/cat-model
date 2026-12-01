@@ -25,9 +25,9 @@ def test_hierarchy_nodes_assign_only_registry_domains() -> None:
         "display_summary": "Test.",
         "display_prose": "Test.",
     }
-    assert HierarchyNode.model_validate({**node, "reporting_domain": "cyber"})
-    with pytest.raises(ValidationError, match="reporting_domain"):
-        HierarchyNode.model_validate({**node, "reporting_domain": "space"})
+    assert HierarchyNode.model_validate({**node, "risk_domain": "cyber"})
+    with pytest.raises(ValidationError, match="risk_domain"):
+        HierarchyNode.model_validate({**node, "risk_domain": "space"})
 
 
 def test_domain_keyed_tables_cover_the_registry() -> None:

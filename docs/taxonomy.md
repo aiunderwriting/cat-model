@@ -54,7 +54,7 @@ Two registers accompany the roster. The [gap register](../registries/coverage_ga
 
 ## Reading the taxonomy by risk domain
 
-A reporting domain is a label on whole leaves. Results add scenario EALs up by domain, under its code, and a domain never affects where an incident is classified. The contract sets `reporting_domain` on a node, and it applies to every leaf beneath that node. The <!-- scenario-count:risk_domains -->8<!-- /scenario-count --> domains hold the scenarios as follows.
+A risk domain is a reporting label on whole leaves. Results add scenario EALs up by domain, under its code, and a domain never affects where an incident is classified. The contract sets `risk_domain` on a node, and it applies to every leaf beneath that node. The <!-- scenario-count:risk_domains -->8<!-- /scenario-count --> domains hold the scenarios as follows.
 
 | Risk domain | Code | Scenarios | Leaves and their scenarios |
 | --- | --- | ---: | --- |
@@ -79,7 +79,7 @@ The contract defines three levels of an incident's gross loss. Each is summed ov
 | Large | At least USD 1 billion | `large_loss_levels.large_loss` | Each leaf's question asks the expected annual number of large incidents. That count anchors the severity tail above p99. |
 | Very large | At least USD 100 billion | `large_loss_levels.very_large_loss` | Asked the same way. It enters a comparison law only, never the reference. |
 
-Results report each scenario's expected annual number of large incidents, as the respondents stated it and under the run's laws (the `large_loss_anchor` exhibit; [methodology](../methodology.md#conditional-severity)). The [readable summary](setup-run-results.md#readable-summary) adds the counts of both tiers up by reporting domain.
+Results report each scenario's expected annual number of large incidents, as the respondents stated it and under the run's laws (the `large_loss_anchor` exhibit; [methodology](../methodology.md#conditional-severity)). The [readable summary](setup-run-results.md#readable-summary) adds the counts of both tiers up by risk domain.
 
 ## Open boundary cases
 

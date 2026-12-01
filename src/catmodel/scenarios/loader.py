@@ -1214,7 +1214,7 @@ def load_scenario_files(scenarios_dir: Path) -> dict[Path, ScenarioDefinition]:
 
 
 def load_scenarios(scenarios_dir: Path) -> list[ScenarioDefinition]:
-    """Load and validate scenarios in reporting-domain rank and ID order."""
+    """Load and validate scenarios in risk-domain rank and ID order."""
     return sorted(
         load_scenario_files(scenarios_dir).values(),
         key=lambda s: (DOMAIN_SORT_RANK.get(s.risk_domain, 99), s.id),

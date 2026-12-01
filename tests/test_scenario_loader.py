@@ -13,7 +13,7 @@ from catmodel.scenarios.hierarchy_contract import (
     admission_threshold,
     cached_hierarchy_contract,
     origin_role_of,
-    reporting_domain_of,
+    risk_domain_of,
 )
 from catmodel.scenarios.loader import (
     COMPOSITION_ROSTERS_FILENAME,
@@ -84,7 +84,7 @@ _CELLS = [
 def _facets(node_id: str) -> dict:
     try:
         hierarchy = cached_hierarchy_contract()
-        domain = reporting_domain_of(hierarchy, node_id)
+        domain = risk_domain_of(hierarchy, node_id)
         origin_regime, ai_role = origin_role_of(hierarchy, node_id)
         allowed_lifecycle_stages = admissible_lifecycle_stages(origin_regime, ai_role)
     except (KeyError, ValueError):
@@ -303,7 +303,7 @@ class TestScenarioDefinitionValidators:
             ScenarioDefinition.model_validate(payload)
 
     @pytest.mark.parametrize("domain", _TEST_NODE_BY_DOMAIN)
-    def test_node_id_derives_reporting_domain(self, domain):
+    def test_node_id_derives_risk_domain(self, domain):
         scenario = ScenarioDefinition(
             **_minimal_scenario(node_ids=[_TEST_NODE_BY_DOMAIN[domain]])
         )
@@ -787,7 +787,7 @@ class TestLoadScenarios:
         _copy_shared_files(tmp_path)
         assert len(load_scenarios(tmp_path)) == 1
 
-    def test_all_reporting_domains_sort_order(self, tmp_path):
+    def test_all_risk_domains_sort_order(self, tmp_path):
         _copy_shared_files(tmp_path)
         for domain, node_id in _TEST_NODE_BY_DOMAIN.items():
             _write_yaml(

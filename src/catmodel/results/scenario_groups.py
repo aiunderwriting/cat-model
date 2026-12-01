@@ -1,6 +1,6 @@
-"""Scenario EALs grouped by reporting domain and by facet.
+"""Scenario EALs grouped by risk domain and by facet.
 
-The taxonomy counts each incident once, in one scenario. A reporting domain or
+The taxonomy counts each incident once, in one scenario. A risk domain or
 a facet, such as the party basis, labels whole scenarios, so a group's EAL is
 the sum of its scenarios' EALs. Nothing is elicited or simulated for a group:
 the exhibit only adds up ``scenario_contributions``. A group therefore cannot
@@ -32,7 +32,7 @@ def _library_classification() -> dict[str, dict[str, str]]:
 def library_classification(scenario_ids: Iterable[str]) -> Classification:
     """The scenario library's classification of those of ``scenario_ids`` it
     holds. A setup's other scenarios, such as a stipulated example's, have no
-    reporting domain or facets."""
+    risk domain or facets."""
     library = _library_classification()
     return {key: library[key] for key in scenario_ids if key in library}
 
@@ -58,7 +58,7 @@ def scenario_groups(
         return {
             "status": "inapplicable",
             "reason": "No scenario of this setup is a scenario of the library, "
-            "so none has a reporting domain or facets.",
+            "so none has a risk domain or facets.",
         }
     total = contributions["expected_annual_loss"]
     axes = []

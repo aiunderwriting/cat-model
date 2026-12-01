@@ -133,7 +133,7 @@ _ILLUSTRATIVE = (
     "they depend on the governed tail shapes, the caps and the conditional "
     "independence of scenarios far more than the expected annual loss does"
 )
-# Each reporting domain's display name. The codes are those of
+# Each risk domain's display name. The codes are those of
 # ``catmodel.scenarios.taxonomy_registry``, and each name says what
 # contracts/scenarios/hierarchy-contract.yaml puts in the domain.
 DOMAIN_NAMES = {
@@ -692,13 +692,13 @@ class _Summary:
             self._large_incident_row(None, None, anchor["reason"])
 
     def scenario_groups(self) -> None:
-        """The scenario EALs added up by reporting domain. summary.csv also
+        """The scenario EALs added up by risk domain. summary.csv also
         holds the sums on the results' other grouping axes. A setup with no
         scenario of the library has no domains, and no section."""
         section = self.report.get("scenario_groups")
         if section is not None and section.get("status") == "inapplicable":
             return
-        self.lines += ["## Expected annual loss by reporting domain", ""]
+        self.lines += ["## Expected annual loss by risk domain", ""]
         if section is None or section.get("status") != "available":
             reason = (
                 "The results file has no scenario groups."
@@ -739,7 +739,7 @@ class _Summary:
             f"Measure `{measure}`. A domain's EAL adds up the EALs of its scenarios.",
             "",
             *_table(
-                ("Reporting domain", "Scenarios", "EAL", "Share of EAL", "Note"),
+                ("Risk domain", "Scenarios", "EAL", "Share of EAL", "Note"),
                 [
                     [
                         f"`{group['value']}`",
@@ -776,7 +776,7 @@ class _Summary:
         ]
 
     def domain_tiers(self) -> None:
-        """Each reporting domain's EAL beside the expected annual numbers of
+        """Each risk domain's EAL beside the expected annual numbers of
         its incidents at or above the large-loss levels under the run's laws.
 
         Every figure is a sum over the domain's scenarios of values the
@@ -850,9 +850,9 @@ class _Summary:
             ]
             table.append([*cells, " ".join(notes)])
         self.lines += [
-            "## Reporting domains by severity tier",
+            "## Risk domains by severity tier",
             "",
-            f"Measure `{section['measure']}`. Each row adds up one reporting domain's scenarios: their EALs, and their expected annual numbers of incidents whose gross loss is at least "
+            f"Measure `{section['measure']}`. Each row adds up one risk domain's scenarios: their EALs, and their expected annual numbers of incidents whose gross loss is at least "
             + " and at least ".join(amount for amount, _ in tiers)
             + " under the run's laws, from the large-loss anchor exhibit."
             + (
@@ -864,7 +864,7 @@ class _Summary:
             "",
             *_table(
                 (
-                    "Reporting domain",
+                    "Risk domain",
                     "EAL",
                     *(f"Incidents ≥ {amount} a year" for amount, _ in tiers),
                     "Note",

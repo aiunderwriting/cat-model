@@ -14,7 +14,7 @@ from catmodel.scenarios.hierarchy_contract import (
     hierarchy_authority,
     load_hierarchy_contract,
     node_path,
-    reporting_domain_of,
+    risk_domain_of,
     terminal_node_ids,
     validate_hierarchy_contract,
 )
@@ -85,9 +85,9 @@ def test_structure_and_projection_are_derived_from_parent_links() -> None:
     assert node_path(contract, "n_fraud_organizations") == (
         "deliberate_misuse/assisted_attacker/fraud/organizations"
     )
-    assert reporting_domain_of(contract, "n_fraud_organizations") == "cyber"
-    assert reporting_domain_of(contract, "n_reliance_health") == "eo"
-    assert reporting_domain_of(contract, "n_influence") == "societal"
+    assert risk_domain_of(contract, "n_fraud_organizations") == "cyber"
+    assert risk_domain_of(contract, "n_reliance_health") == "eo"
+    assert risk_domain_of(contract, "n_influence") == "societal"
 
 
 def _revalidated(scenario, **updates):

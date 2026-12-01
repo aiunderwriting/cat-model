@@ -233,7 +233,7 @@ nodes:
   predicate:
   - axis: loss_process
     value: system_compromise
-  reporting_domain: cyber
+  risk_domain: cyber
   classification_question:
     text: Whose systems did the campaign attack?
     dimension: axis:compromise_target
@@ -309,7 +309,7 @@ nodes:
   predicate:
   - axis: loss_process
     value: fraud
-  reporting_domain: cyber
+  risk_domain: cyber
   classification_question:
     text: Whose value did the fraud go after?
     dimension: axis:transferred_value_owner
@@ -354,7 +354,7 @@ nodes:
   predicate:
   - axis: loss_process
     value: influence
-  reporting_domain: societal
+  risk_domain: societal
 - node_id: n_cbrn
   parent_id: n_misuse_assisted
   path_label: cbrn_weapon
@@ -366,7 +366,7 @@ nodes:
   predicate:
   - axis: loss_process
     value: cbrn_weapon
-  reporting_domain: cbrn
+  risk_domain: cbrn
   classification_question:
     text: Which hazard?
     dimension: axis:cbrn_hazard
@@ -461,7 +461,7 @@ nodes:
   predicate:
   - axis: misuse_role
     value: acted_for_attacker
-  reporting_domain: cyber
+  risk_domain: cyber
   classification_question:
     text: How was it made to act?
     dimension: axis:takeover_route
@@ -516,7 +516,7 @@ nodes:
   predicate:
   - axis: misuse_role
     value: targeted_as_asset
-  reporting_domain: cyber
+  risk_domain: cyber
   classification_question:
     text: Were its artifacts taken or its service attacked?
     dimension: axis:asset_attack
@@ -580,7 +580,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: acted_for_deployer
-  reporting_domain: agent
+  risk_domain: agent
 - node_id: n_failure_bounded_decision
   parent_id: n_failure
   path_label: bounded_decision
@@ -593,7 +593,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: bounded_decision
-  reporting_domain: eo
+  risk_domain: eo
 - node_id: n_failure_physical_control
   parent_id: n_failure
   path_label: physical_control
@@ -607,7 +607,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: physical_control
-  reporting_domain: agent
+  risk_domain: agent
 - node_id: n_failure_output_reliance
   parent_id: n_failure
   path_label: output_relied_on
@@ -621,7 +621,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: output_relied_on
-  reporting_domain: eo
+  risk_domain: eo
   classification_question:
     text: Which field?
     dimension: axis:reliance_field
@@ -701,7 +701,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: harmful_engagement
-  reporting_domain: eo
+  risk_domain: eo
 - node_id: n_failure_service
   parent_id: n_failure
   path_label: service_failure
@@ -714,7 +714,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: service_failure
-  reporting_domain: svc
+  risk_domain: svc
   classification_question:
     text: Which failure?
     dimension: axis:service_failure_kind
@@ -759,7 +759,7 @@ nodes:
   predicate:
   - axis: failure_role
     value: developer_control_loss
-  reporting_domain: ai_rd
+  risk_domain: ai_rd
 - node_id: n_failure_other
   parent_id: n_failure
   path_label: other
@@ -793,7 +793,7 @@ nodes:
   predicate:
   - axis: origin_regime
     value: provider_conduct
-  reporting_domain: regulatory
+  risk_domain: regulatory
   classification_question:
     text: Which process?
     dimension: axis:conduct_process

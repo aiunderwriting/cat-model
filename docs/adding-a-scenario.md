@@ -28,7 +28,7 @@ Author these fields. The loader refuses an unknown field, and reports each error
 
 | Field | What to author |
 | --- | --- |
-| `id`, `name`, `node_ids` | The scenario's identity, with an `id` no other file uses, and the leaf or leaves it forecasts. A union's leaves share one origin, AI role and reporting domain; the reporting domain derives from the leaf. |
+| `id`, `name`, `node_ids` | The scenario's identity, with an `id` no other file uses, and the leaf or leaves it forecasts. A union's leaves share one origin, AI role and risk domain; the risk domain derives from the leaf. |
 | `lineage.introduced_in` | The roster generation that added the scenario. |
 | `description` | A short summary that does not restate the population contract. |
 | `frequency_semantics` | `counting_identity`, `terminal_event_unit` and `year_rule`. The terminal unit states the admission threshold once, as `{{admission}}`; write no amount of money here, in the attribution nexus or in the chain's opportunity and stages. |

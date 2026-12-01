@@ -148,7 +148,7 @@ class HierarchyNode(FrozenModel):
     # Required on every split: the estimate (exposure unit, severity evidence or
     # capability response) that differs between its children.
     split_rationale: Prose | None = None
-    reporting_domain: RiskDomainName | None = None
+    risk_domain: RiskDomainName | None = None
     residual: bool = False
     unestimated_disposition: TerminalDisposition | None = None
 
@@ -251,14 +251,14 @@ def node_path(contract: HierarchyContract, node_id: str) -> str:
     return "/".join(reversed(labels))
 
 
-def reporting_domain_of(contract: HierarchyContract, node_id: str) -> str:
+def risk_domain_of(contract: HierarchyContract, node_id: str) -> str:
     nodes = nodes_by_id(contract)
     current: HierarchyNode | None = nodes[node_id]
     while current is not None:
-        if current.reporting_domain is not None:
-            return current.reporting_domain
+        if current.risk_domain is not None:
+            return current.risk_domain
         current = nodes.get(current.parent_id) if current.parent_id else None
-    raise ValueError(f"node {node_id!r} has no reporting-domain ancestor")
+    raise ValueError(f"node {node_id!r} has no risk-domain ancestor")
 
 
 def origin_role_of(
@@ -316,11 +316,11 @@ def large_loss_levels(contract: HierarchyContract | None = None) -> LargeLossLev
 def scenario_placement_coordinates(
     contract: HierarchyContract, node_ids: Sequence[str]
 ) -> tuple[str | None, str | None, str]:
-    """Resolve one forecast's common origin, AI role and reporting domain."""
+    """Resolve one forecast's common origin, AI role and risk domain."""
     if not node_ids or len(node_ids) != len(set(node_ids)):
         raise ValueError("scenario placement needs nonempty unique terminal node_ids")
     coordinates = {
-        (*origin_role_of(contract, node_id), reporting_domain_of(contract, node_id))
+        (*origin_role_of(contract, node_id), risk_domain_of(contract, node_id))
         for node_id in node_ids
     }
     if len(coordinates) != 1:
