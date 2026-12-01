@@ -45,8 +45,8 @@ def _immutable_vector(values: np.ndarray) -> np.ndarray:
         return values
     if (
         isinstance(base, memoryview)
-        and base.readonly
         and isinstance(base.obj, mmap.mmap)
+        and memoryview(base.obj).readonly
     ):
         return values
     return np.frombuffer(values.tobytes(), dtype=values.dtype).reshape(values.shape)
