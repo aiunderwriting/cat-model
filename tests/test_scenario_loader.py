@@ -56,8 +56,8 @@ _TEST_NODE_BY_DOMAIN = {
     "eo": "n_reliance_other",
     "cbrn": "n_cbrn_chemical",
     "agent": "n_failure_autonomous_action",
-    "ai_rd": "n_failure_developer_control",
-    "societal": "n_influence",
+    "loss_of_control": "n_failure_developer_control",
+    "influence": "n_influence",
     "svc": "n_service_outage",
     "regulatory": "n_claims_other",
 }
@@ -92,11 +92,11 @@ def _facets(node_id: str) -> dict:
         allowed_lifecycle_stages = frozenset({"external_deployment"})
     facets = {
         "peril_mechanism": ["technical_intrusion"]
-        if domain in {"cyber", "cbrn", "societal"}
+        if domain in {"cyber", "cbrn", "influence"}
         else ["erroneous_output_reliance"]
         if domain == "eo"
         else ["autonomous_goal_pursuit"]
-        if domain in {"agent", "ai_rd"}
+        if domain in {"agent", "loss_of_control"}
         else ["service_availability_failure"]
         if domain == "svc"
         else ["enforcement_process"],
@@ -799,8 +799,8 @@ class TestLoadScenarios:
             "eo",
             "cbrn",
             "agent",
-            "ai_rd",
-            "societal",
+            "loss_of_control",
+            "influence",
             "svc",
             "regulatory",
         ]
@@ -1275,9 +1275,10 @@ def test_library_tail_classes_share_shapes_and_one_catastrophe_endpoint():
             governance.gpd_shape
             == policies.tail_classes[governance.tail_class].gpd_shape
         )
-        catastrophe = scenario.risk_domain in {"cbrn", "ai_rd"} or scenario.id == (
-            "compromise_critical_infrastructure"
-        )
+        catastrophe = scenario.risk_domain in {
+            "cbrn",
+            "loss_of_control",
+        } or scenario.id == ("compromise_critical_infrastructure")
         assert (governance.tail_class == "mass_casualty_catastrophe") == catastrophe
         if catastrophe:
             # One endpoint whichever origin owns the same event.

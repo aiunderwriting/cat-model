@@ -148,9 +148,9 @@ DOMAIN_NAMES = {
     # controlling physical equipment.
     "agent": "Agent and physical-control failures",
     # A model that escapes or subverts its developer's control.
-    "ai_rd": "Loss of developer control",
+    "loss_of_control": "Loss of developer control",
     # An attacker manipulating beliefs or decisions with the model's help.
-    "societal": "Influence operations",
+    "influence": "Influence operations",
     # Outages and other operational failures of the provider's service.
     "svc": "Service failures",
     # Designation, enforcement and private claims over the provider's conduct.
