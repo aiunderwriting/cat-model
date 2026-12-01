@@ -1,10 +1,26 @@
-"""Compile complete conditional paths into integrated marked incident laws."""
+"""Compile complete conditional paths into integrated marked incident laws.
+
+A joint state's laws are compiled along its entity paths before anything is
+simulated or integrated. Compilation works out each origin's expected annual
+count, the ``Lambda`` of methodology.md, "Event populations and frequency"::
+
+    Lambda = lambda * sum_j e_j * q_j * (1/|T_j|) * int_{T_j} response(c(t)) dt
+
+``_integrate_local_response`` evaluates the integral exactly on each piece of
+the path and response curve, and ``_compile_incident`` sums the segments into
+a ``CompiledIncident``. ``compile_incident_state`` then checks each law
+against its population's qualifying threshold and report populations, and
+gives the state its identity digests and the accounting basis of each view
+(``CompiledIncidentState``). The simulation
+(``catmodel.simulation.incident_runtime``) and the analytic means
+(``catmodel.simulation.incident_moments``) both read the compiled state.
+"""
 
 from __future__ import annotations
 
 import math
 import weakref
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from itertools import pairwise
 from types import MappingProxyType
@@ -12,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from catmodel.contracts.components import (
     AnnualLabLossLaw,
+    ComponentAmountLaw,
     ContractTerms,
     component_amount_lower_support,
 )
@@ -20,11 +37,13 @@ from catmodel.contracts.incident import (
     CountExperiment,
     EntityPath,
     IncidentLaw,
+    JointMarkOutcome,
     JointState,
     LocalResponse,
     MarkKernel,
     ParameterRankLaw,
     Population,
+    ReportPopulationBinding,
     last_slope_cap,
 )
 from catmodel.contracts.run_setup import RunSetup
@@ -38,6 +57,15 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class CompiledMarkSegment:
+    """One exposure segment of a law, its rate integrated along the path.
+
+    ``integrated_rate`` is the segment's term of the expected annual count,
+    ``lambda * e_j * q_j * (1/|T_j|)`` times the integral of the response over
+    ``T_j``. ``weight`` is its share of the origin's annual rate: the
+    probability that one of the origin's incidents began in this segment and
+    takes its ``kernel`` as its mark.
+    """
+
     start: float
     end: float
     integrated_rate: float
@@ -50,6 +78,15 @@ class CompiledMarkSegment:
 
 @dataclass(frozen=True, slots=True)
 class CompiledIncident:
+    """One origin's incident law compiled along its entity's path.
+
+    ``annual_rate`` is the expected annual count ``Lambda`` (methodology.md,
+    "Event populations and frequency"), the sum of the segments' integrated
+    rates. The year's count ``N`` is Poisson or negative binomial around it
+    (``count_family``, ``count_variance_to_mean``), and each incident takes
+    the mark of one segment, chosen by weight.
+    """
+
     origin_id: str
     scenario_id: str
     entity_id: str
@@ -65,6 +102,26 @@ class CompiledIncident:
 
 @dataclass(frozen=True, slots=True)
 class CompiledIncidentState:
+    """One joint state compiled under one arm: what simulation and the
+    analytic means read.
+
+    ``incidents`` are the state's compiled laws, in origin order, and
+    ``count_experiment`` the arm's count-dependence experiment, if any. Three
+    digests identify the state: ``law_sha256`` covers the mathematical content
+    (laws, paths, contracts, physical factors, absent populations and count
+    experiment), ``conditional_key`` adds the populations, entities, period,
+    scales, deployments and independence assumptions the laws are conditional
+    on, and ``evidence_sha256`` covers the evidence the laws cite.
+
+    ``view_bases`` give the currency, monetary basis and accounting standing
+    of each scenario scope (``scenario::<id>``) and of the pooled views
+    (``pooled``); ``unavailable_views`` give the reason a scope, the pooled
+    views or a lab's loss is withheld. ``source_status_bases`` and
+    ``source_status_unavailable`` do the same for the source-status views.
+    ``declared_view_ids`` hold the identifiers a view may name
+    (``declared_view_identifiers``).
+    """
+
     state_id: str
     epistemic_group_id: str
     # The address of the state's parameter-rank streams
@@ -84,7 +141,11 @@ class CompiledIncidentState:
     source_status_bases: dict[str, dict[str, str]] = field(default_factory=dict)
     source_status_unavailable: dict[str, str] = field(default_factory=dict)
 
-    def __reduce__(self):
+    def __reduce__(
+        self,
+    ) -> tuple[Callable[..., CompiledIncidentState], tuple[Any, ...]]:
+        """Pickle the state by its field values, the read-only declared views
+        as a plain dict (``_compiled_incident_state`` restores them)."""
         # Pickled for worker processes; the declared views stay read-only.
         return _compiled_incident_state, tuple(
             dict(self.declared_view_ids)
@@ -94,7 +155,9 @@ class CompiledIncidentState:
         )
 
 
-def _compiled_incident_state(*values) -> CompiledIncidentState:
+def _compiled_incident_state(*values: Any) -> CompiledIncidentState:
+    """Rebuild a pickled state from its field values, with its declared views
+    read-only again."""
     state = CompiledIncidentState(*values)
     object.__setattr__(
         state, "declared_view_ids", MappingProxyType(state.declared_view_ids)
@@ -115,7 +178,9 @@ def source_status_view(view: str) -> tuple[str, str] | None:
     return None
 
 
-def observable_bases(compiled: CompiledIncidentState, views: tuple[str, ...]):
+def observable_bases(
+    compiled: CompiledIncidentState, views: Sequence[str]
+) -> dict[str, dict[str, str]]:
     """The compiled view bases plus those of the requested lab-loss and
     source-status views."""
     bases = dict(compiled.view_bases)
@@ -165,6 +230,7 @@ def _setup_view_identifiers(setup: RunSetup) -> Mapping[str, frozenset[str]]:
     value = MappingProxyType(declared_view_identifiers(setup))
 
     def forget(_: object, key: int = key) -> None:
+        """Drop the setup's entry once the setup is collected."""
         _DECLARED_VIEW_IDENTIFIERS.pop(key, None)
 
     _DECLARED_VIEW_IDENTIFIERS[key] = (weakref.ref(setup, forget), value)
@@ -191,6 +257,8 @@ def declared_view_identifiers(setup: RunSetup) -> dict[str, frozenset[str]]:
     }
 
     def declare(law: Mapping[str, Any]) -> None:
+        """Add one encoded law's origin and its components' bearers,
+        contributors and attributed providers."""
         identifiers["risk_unit"].add(law["origin_id"])
         for segment in law["segments"]:
             kernel = segment["kernel"]
@@ -232,8 +300,15 @@ def _coordinate_difference(left: float, right: float) -> tuple[float, int]:
     return math.ldexp(left, -exponent) - math.ldexp(right, -exponent), exponent
 
 
-def _scaled_coordinate_ratio(factor, numerator, denominator) -> float:
-    """Apply a coordinate ratio before rounding the resulting ordinate."""
+def _scaled_coordinate_ratio(
+    factor: float, numerator: tuple[float, int], denominator: tuple[float, int]
+) -> float:
+    """Apply a coordinate ratio before rounding the resulting ordinate.
+
+    ``numerator`` and ``denominator`` are differences as
+    ``_coordinate_difference`` represents them; the result is ``factor *
+    numerator / denominator``, infinite where it overflows.
+    """
     factor_part, factor_power = math.frexp(factor)
     numerator_part, numerator_power = math.frexp(numerator[0])
     denominator_part, denominator_power = math.frexp(denominator[0])
@@ -250,7 +325,15 @@ def _scaled_coordinate_ratio(factor, numerator, denominator) -> float:
         return math.copysign(math.inf, factor_part * numerator_part / denominator_part)
 
 
-def _path_relative_value(path: EntityPath, time: float, anchor: float):
+def _path_relative_value(
+    path: EntityPath, time: float, anchor: float
+) -> tuple[float, int]:
+    """The path's coordinate at ``time`` less ``anchor``, as
+    ``_coordinate_difference`` represents it.
+
+    A step path holds its left knot's value until the next knot; a linear
+    path interpolates between knots. Time 1 reads the last knot.
+    """
     if time == 1:
         return _coordinate_difference(path.knots[-1].value, anchor)
     for left, right in pairwise(path.knots):
@@ -278,7 +361,27 @@ def _path_relative_value(path: EntityPath, time: float, anchor: float):
     raise ValueError("path evaluation lies outside the study period")
 
 
-def _response_coefficients(response: LocalResponse, path: EntityPath, time: float):
+type _ResponseChange = tuple[float, tuple[float, int]]
+"""A response piece's rise in ordinate and the coordinate span it rises over
+(``_coordinate_difference``)."""
+
+
+def _response_coefficients(
+    response: LocalResponse, path: EntityPath, time: float
+) -> tuple[float, float, _ResponseChange | None]:
+    """The affine piece of the response that holds at the path's coordinate
+    at ``time``.
+
+    Returns ``(anchor, ordinate, change)``. The ordinate is the multiplier,
+    or its logarithm under log interpolation. At coordinate ``x`` of the
+    piece it is ``ordinate + rise * (x - anchor) / span`` with ``change =
+    (rise, span)``, and ``ordinate`` itself where ``change`` is None. Below
+    the lowest point the response is flat. At or above the highest it is flat
+    under ``flat``; under ``last_slope`` it continues the top slope up to
+    ``last_slope_cap`` and is flat beyond (methodology.md, "Trajectory
+    quadrature", last paragraph). Under ``unavailable`` a coordinate outside
+    the points is refused.
+    """
     points = response.points
     if response.extrapolation == "unavailable" and (
         _path_relative_value(path, time, points[0].value)[0] < 0
@@ -327,7 +430,15 @@ def _response_breakpoints(response: LocalResponse) -> tuple[float, ...]:
     return values
 
 
-def _response_level(path, time, anchor, ordinate, change):
+def _response_level(
+    path: EntityPath,
+    time: float,
+    anchor: float,
+    ordinate: float,
+    change: _ResponseChange | None,
+) -> float:
+    """The response's ordinate at the path's coordinate at ``time``, on the
+    piece ``_response_coefficients`` returned."""
     if change is None or change[0] == 0:
         return ordinate
     relative = _path_relative_value(path, time, anchor)
@@ -339,7 +450,9 @@ def _response_level(path, time, anchor, ordinate, change):
     return ordinate + adjustment
 
 
-def _log_product(numerators, denominators, exponential) -> float:
+def _log_product(
+    numerators: Iterable[float], denominators: Iterable[float], exponential: float
+) -> float:
     """Natural log of a product of positive numerators over positive
     denominators times ``exp(exponential)``."""
     return math.fsum(
@@ -352,15 +465,32 @@ def _log_product(numerators, denominators, exponential) -> float:
 
 
 def _integrate_local_response(
-    path,
-    response,
-    start,
-    end,
+    path: EntityPath,
+    response: LocalResponse,
+    start: float,
+    end: float,
     *,
-    factors=(),
-    divisors=(),
-    quantity="integrated local response",
-):
+    factors: tuple[float, ...] = (),
+    divisors: tuple[float, ...] = (),
+    quantity: str = "integrated local response",
+) -> float:
+    """The integral of the response along the path over ``[start, end]``,
+    times ``factors`` and divided by ``divisors``.
+
+    This is the integral of ``response(c(t))`` in methodology.md, "Event
+    populations and frequency". The interval is split at the path's knots
+    and wherever a linear path crosses a breakpoint of the response, so on
+    each piece the ordinate is affine in time and the piece integrates in
+    closed form: a linear response by the trapezoid rule, a log response as
+    ``width * exp(max) * (1 - exp(-|d|)) / |d|`` with ``d`` the change in log
+    multiplier across the piece. ``factors`` and ``divisors`` are composed
+    with each piece before rounding (``positive_product_ratio``).
+
+    Refuses an interval outside the study period, a response outside its
+    authored support, a negative linear response, and an integral too large,
+    or a positive one too small, to represent. ``quantity`` names the
+    integral in those messages.
+    """
     if not 0 <= start < end <= 1:
         raise ValueError("response integration interval must lie in the study period")
     boundaries = {start, end}
@@ -466,6 +596,14 @@ def _integrate_local_response(
 
 
 def _compile_incident(law: IncidentLaw, path: EntityPath) -> CompiledIncident:
+    """Integrate a law's rate along its entity's path.
+
+    Each segment's rate is ``lambda * q_j * e_j * (1/|T_j|)`` times the
+    integral of the response over ``T_j``; the annual rate ``Lambda`` is their
+    sum, and a segment's mark weight its share of that sum (methodology.md,
+    "Event populations and frequency"). A zero reference rate, gate or
+    exposure share gives a zero segment without integrating.
+    """
     rates = []
     for segment in law.segments:
         if (
@@ -525,7 +663,16 @@ def _compile_incident(law: IncidentLaw, path: EntityPath) -> CompiledIncident:
     )
 
 
-def _component_lower_bounds(components):
+def _component_lower_bounds(
+    components: Sequence[ComponentAmountLaw],
+) -> list[tuple[float, bool]]:
+    """The lower support of each independent amount among ``components``,
+    and whether it is an atom (``component_amount_lower_support``).
+
+    Components that share one severity law, rank group and pre-cap multiplier
+    are one draw split by shares, so they count as one amount with their
+    shares summed. A law with negative reachable support is refused.
+    """
     if not components:
         return []
     grouped = {}
@@ -554,7 +701,15 @@ def _component_lower_bounds(components):
     return [component_amount_lower_support(component) for component in independent]
 
 
-def _terminal_member_support(member, origin_id):
+def _terminal_member_support(
+    member: JointMarkOutcome, origin_id: str
+) -> tuple[float, bool]:
+    """The least total loss a member can have, and whether it is an atom.
+
+    It is the sum of the components' lower supports, or the identified gross
+    total where the composition is incomplete or the overlap unresolved;
+    without a total such a member's support is unidentified and refused.
+    """
     bounds = _component_lower_bounds(member.components)
     if not member.composition_complete or not member.overlap_resolved:
         if member.identified_gross_total is None:
@@ -565,7 +720,12 @@ def _terminal_member_support(member, origin_id):
     return math.fsum(lower for lower, _ in bounds), all(atom for _, atom in bounds)
 
 
-def _assert_terminal_threshold(population, support, origin_id):
+def _assert_terminal_threshold(
+    population: Population, support: tuple[float, bool], origin_id: str
+) -> None:
+    """Refuse a member total whose lower ``support`` contradicts the
+    population's qualifying threshold: one below it, or an atom on it where
+    the comparison is strict (``gt``)."""
     if population.threshold is None:
         return
     lower, atom = support
@@ -583,6 +743,13 @@ def _assert_terminal_threshold(population, support, origin_id):
 def _validate_terminal_threshold(
     law: IncidentLaw, compiled: CompiledIncident, population: Population
 ) -> None:
+    """Check every member a positive-rate segment can realize against the
+    population's qualifying threshold (``_assert_terminal_threshold``).
+
+    Every component's lower support is read on the way, campaign components
+    included, so a law with negative reachable support is refused whether or
+    not the population has a threshold.
+    """
     for segment in compiled.segments:
         kernel = segment.kernel
         if segment.integrated_rate == 0:
@@ -610,8 +777,26 @@ def _validate_terminal_threshold(
 
 
 def _validate_report_populations(
-    setup: RunSetup, state, law, compiled, unavailable_views
-):
+    setup: RunSetup,
+    state: JointState,
+    law: IncidentLaw,
+    compiled: CompiledIncident,
+    unavailable_views: dict[str, str],
+) -> tuple[dict[tuple[str, str], ReportPopulationBinding], set[str], set[str]]:
+    """Check the report populations a law's components and members name.
+
+    A loss may be reported under another scenario's population only where
+    that population is the law's own, an alias of it (the same definition
+    under another ID) or bound to it by a ``ReportPopulationBinding``, and
+    only on the same currency, monetary basis, accounting standing and units.
+    A target with its own threshold is checked against the member's support.
+    A member whose identified gross does not say how it divides among several
+    candidate populations leaves those scenarios' views unavailable, which is
+    recorded in ``unavailable_views`` in place.
+
+    Returns the bindings the law used, by source and target scenario, the
+    candidate populations left unresolved, and every target the law asserts.
+    """
     populations = {row.scenario_id: row for row in setup.scope.populations}
     source = populations[law.scenario_id]
     bindings = {
@@ -627,7 +812,9 @@ def _validate_report_populations(
     unresolved_candidates: set[str] = set()
     asserted_targets: set[str] = set()
 
-    def bind(target_id):
+    def bind(target_id: str) -> tuple[Population, bool]:
+        """The target population and whether it is the law's own or an alias
+        of it; any other target needs a binding and matching bases."""
         asserted_targets.add(target_id)
         target = populations[target_id]
         if target_id == law.scenario_id:
@@ -759,6 +946,7 @@ def _validate_report_populations(
 
 
 def _state(setup: RunSetup, state_id: str) -> JointState:
+    """The setup's joint state of that ID; an unknown ID is refused."""
     try:
         return next(row for row in setup.joint_states if row.state_id == state_id)
     except StopIteration as exc:
@@ -766,6 +954,8 @@ def _state(setup: RunSetup, state_id: str) -> JointState:
 
 
 def _law_projection(law: IncidentLaw) -> dict[str, object]:
+    """The law's encoding without its evidence IDs and its components'
+    report labels, which change no result: what the law digest reads."""
     payload = law.model_dump(mode="json", exclude={"evidence_ids"})
     for segment in payload["segments"]:
         kernel = segment["kernel"]
@@ -822,6 +1012,14 @@ def check_incident_state(
 def _checked_state(
     setup: RunSetup, state_id: str, alternative_id: str
 ) -> _CheckedState:
+    """Compile each law of a joint state under one arm and check it.
+
+    An alternative's overrides take the place of the state's laws and its
+    count experiment applies; a numerical refinement may change neither, nor
+    the state weights. Each law is compiled along its entity's path
+    (``_compile_incident``) and checked against its population's threshold
+    and its report populations.
+    """
     state = _state(setup, state_id)
     alternatives = {row.alternative_id: row for row in setup.alternatives}
     if alternative_id != "reference" and alternative_id not in alternatives:

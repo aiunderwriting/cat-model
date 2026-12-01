@@ -1,3 +1,46 @@
+"""Severity laws: the five-quantile law, its GPD and anchored tails, and pools.
+
+This module holds ``F_{r,s}``, the law of one incident's loss ``X_{s,i}`` in
+methodology.md, "The equation". Its parts follow "Conditional severity":
+
+- **Body.** ``_QuantileSplineBody`` is the monotone cubic (PCHIP) spline
+  through p5, p25, p50, p75 and p95 of the log excess over the qualifying
+  floor against the normal score; equal knots form atoms
+  (``SEV-QUANTILE-LAW``).
+- **Tail.** A GPD tail of shape ``xi`` (``Distribution.gpd_shape``) starts at
+  p95. ``gpd_scale_from_tail_ratio`` gives the scale that reproduces a stated
+  p99, ``sigma = xi * (p99 - p95) / (5**xi - 1)``, and that scale also sets
+  the body's slope at p95. The shape is never fitted here: a scenario's tail
+  class supplies it (``SEV-GPD-SHAPE``), and ``with_gpd_shape`` moves it for
+  the tail-shape stress.
+- **Caps.** ``severity_cap`` censors one draw, so mass above it sits at the cap
+  (``SEV-CAP``). ``sample_affine_capped_severity`` applies a scale, an offset
+  and a cap in that order.
+- **Large-loss anchor.** ``large_loss_amount`` and ``large_loss_exceedance``
+  are the amount ``A`` and the share ``pi``. Where they are set, a power law of
+  the excess replaces the tail between the law's own p99
+  (``LARGE_LOSS_BREAK_EXCEEDANCE``) and ``A``, and the GPD conditioned on
+  exceeding ``A`` continues above it with mass ``pi``
+  (``Distribution._initialize_large_loss_anchor``, ``_PowerSegment``;
+  ``SEV-LARGE-LOSS-ANCHOR``).
+- **Two-anchor tail.** ``very_large_loss_amount`` and
+  ``very_large_loss_exceedance`` add the second point ``(A2, pi2)``, a
+  comparison and never the reference law.
+
+``Distribution`` is one such law, and ``MixtureSeverityDistribution`` a linear
+pool of them with an optional outer cap; ``SeveritySampler`` names either. Both
+give quantiles (``sample_from_uniforms``), the distribution and survival
+functions, and ``analytic_mean``, the ``E[X]`` that the analytic EAL multiplies
+by the mean count (``catmodel.simulation.incident_moments``). An uncapped shape
+of at least 1 has no finite mean (``SeverityMomentUnavailable``) and one of at
+least 0.5 has infinite variance (``uncapped_infinite_variance_gpd_shapes``).
+
+Amounts, scale factors and shapes are checked against one numerical domain
+(``NUM-SEVERITY-DOMAIN``): ``validate_monetary_amount``,
+``validate_admitted_amount`` and ``validate_scale_factor``. IDs in capitals
+name entries of the assumption register, assumptions.md.
+"""
+
 import math
 import struct
 from collections.abc import Callable
@@ -21,6 +64,7 @@ _EPS = 1e-6
 
 
 def _combine_severity_caps(*caps: float | None) -> float | None:
+    """The lowest of the caps that are set, or None when none is."""
     present = [cap for cap in caps if cap is not None]
     return min(present) if present else None
 
@@ -39,7 +83,11 @@ class SeverityDomainError(ValueError):
     """An amount, factor or parameter lies outside the numerical domain."""
 
 
-def _check_range(name: str, value: float, bounds: tuple[float, float], domain: str):
+def _check_range(
+    name: str, value: float, bounds: tuple[float, float], domain: str
+) -> None:
+    """Refuse a ``value`` that is neither zero nor within ``bounds``, naming
+    it by ``name`` and the bounds by ``domain``."""
     lower, upper = bounds
     if not math.isfinite(value) or not (value == 0.0 or lower <= value <= upper):
         raise SeverityDomainError(
@@ -162,6 +210,9 @@ class _PowerSegment:
 
     @property
     def index(self) -> float:
+        """The power law's exponent. For the piece from the p99 break to
+        the anchor amount it is ``zeta`` of methodology.md, "Conditional
+        severity"."""
         return self.log_ratio / self.log_span
 
 
@@ -197,6 +248,7 @@ def p999_implied_gpd_shape(p95: float, p99: float, p999: float) -> float:
     log_five, log_fifty = math.log(5.0), math.log(50.0)
 
     def log_abs_expm1(value: float) -> float:
+        """``ln|exp(value) - 1|``, without overflow for a large ``value``."""
         if value < 0:
             return math.log(-math.expm1(value))
         if value < 50:
@@ -204,6 +256,7 @@ def p999_implied_gpd_shape(p95: float, p99: float, p999: float) -> float:
         return value + math.log1p(-math.exp(-value))
 
     def log_ratio(xi: float) -> float:
+        """``ln((50**xi - 1) / (5**xi - 1))``, with its limit at zero."""
         if xi == 0:
             return math.log(log_fifty / log_five)
         # Both expm1 terms share the sign of xi, so the ratio stays positive.
@@ -257,8 +310,12 @@ def _monotone_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return slopes
 
 
-def _hermite_shape(t, left, right):
-    """Normalized cubic Hermite from (0, 0) to (1, 1) with endpoint slopes."""
+def _hermite_shape(t: np.ndarray, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """Normalized cubic Hermite from (0, 0) to (1, 1) with endpoint slopes.
+
+    ``left`` and ``right`` are the slopes at 0 and at 1, one per element of
+    ``t``.
+    """
     return t * (left + t * (3.0 - 2.0 * left - right + t * (left + right - 2.0)))
 
 
@@ -300,6 +357,12 @@ class _QuantileSplineBody:
         zero_excess: np.ndarray,
         end_slope: float | None = None,
     ) -> None:
+        """Work out each segment's kind, width and normalized end slopes.
+
+        ``knots`` are the five quantiles, ``floor`` the qualifying floor and
+        ``zero_excess`` marks the knots that sit on it. The arrays are frozen
+        afterwards, since equal laws share one body.
+        """
         self.knots = np.asarray(knots, dtype=float)
         self.floor = floor
         self.excess = self.knots - floor
@@ -378,10 +441,14 @@ class _QuantileSplineBody:
 
     @property
     def lower_slope(self) -> float:
+        """``dq/du`` at p5, floored as the class describes, for the
+        continuation below p5."""
         return self._end_slope(0, self.left[0], 0)
 
     @property
     def upper_slope(self) -> float:
+        """``dq/du`` at p95, floored as the class describes, for the
+        continuation above p95 and a GPD scale set by continuity."""
         return self._end_slope(3, self.right[3], 4)
 
     def _rise(self, index: np.ndarray, t: np.ndarray) -> np.ndarray:
@@ -445,7 +512,15 @@ class _QuantileSplineBody:
                 (high - x) / (high - low),
             )
 
-        def residual(fraction, target, complement, left, right):
+        def residual(
+            fraction: np.ndarray,
+            target: np.ndarray,
+            complement: np.ndarray,
+            left: np.ndarray,
+            right: np.ndarray,
+        ) -> np.ndarray:
+            """The Hermite shape at ``fraction`` less its target, zero at
+            the amount's place in the segment."""
             # Equivalent forms retain both endpoints and avoid subtracting
             # almost equal amounts beside a knot.
             return np.where(
@@ -578,7 +653,9 @@ def severity_lower_support(
     return float(lower), bool(atom)
 
 
-def _rebuilt(law_type, *args, **kwargs):
+def _rebuilt[Law: Distribution | MixtureSeverityDistribution](
+    law_type: type[Law], *args: Any, **kwargs: Any
+) -> Law:
     """Build a transformed law; leaving the numerical domain is unavailable."""
     try:
         return law_type(*args, **kwargs)
@@ -750,6 +827,8 @@ class Distribution:
     very_large_loss_exceedance: float | None = None
 
     def __post_init__(self) -> None:
+        """Check the fields and derive the law's state, or take the state an
+        equal law already derived."""
         # A law is built far more often than it differs: every validation of
         # a contract that holds one builds it, and so does every evaluator.
         # What the fields imply is therefore worked out once for each distinct
@@ -771,6 +850,8 @@ class Distribution:
             }
 
     def _warn_of_uncapped_tail(self) -> None:
+        """Log a warning for a shape at or above ``UNCAPPED_TAIL_SHAPE_BOUND``,
+        where a simulated mean recovers the analytic one slowly."""
         if self.gpd_shape is not None and self.gpd_shape >= UNCAPPED_TAIL_SHAPE_BOUND:
             logger.warning(
                 "severity component constructed at or above the uncapped xi "
@@ -847,6 +928,8 @@ class Distribution:
         authored = np.array(vals, dtype=float)
 
         def body(end_slope: float | None) -> _QuantileSplineBody:
+            """The body through the knots, with the p95 end slope a pinned
+            tail scale implies, or PCHIP's own for None."""
             return _QuantileSplineBody(
                 np.array([lower_body_knot, *vals[1:]], dtype=float),
                 floor=floor,
@@ -1104,6 +1187,9 @@ class Distribution:
 
     @property
     def effective_gpd_scale(self) -> float | None:
+        """The GPD scale ``sigma`` the law uses, whether explicit, pinned by
+        the tail ratio or set by continuity with the body; None without a GPD
+        tail."""
         return None if self.gpd_shape is None else self._gpd_scale
 
     @property
@@ -1312,6 +1398,8 @@ class Distribution:
         return math.fsum(pieces)
 
     def sample_from_uniforms(self, u: np.ndarray) -> np.ndarray:
+        """The law's quantiles at probabilities ``u``, censored at its cap:
+        one loss per uniform."""
         result = self._apply_inverse_cdf(u)
         self._check_inverse_range(u, result)
         return result
@@ -1324,6 +1412,8 @@ class Distribution:
 
     @staticmethod
     def _check_inverse_range(u: np.ndarray, result: np.ndarray) -> None:
+        """Refuse a probability that is not finite, and a quantile that is
+        not finite at a probability below one."""
         probabilities = np.clip(np.asarray(u, dtype=float), 0.0, 1.0)
         if np.any(~np.isfinite(probabilities)):
             raise ValueError("severity inverse probabilities must be finite")
@@ -1333,6 +1423,7 @@ class Distribution:
             )
 
     def quantile(self, p: float) -> float:
+        """The capped law's quantile at one probability ``p`` in [0, 1]."""
         if not np.isfinite(p) or p < 0.0 or p > 1.0:
             raise ValueError(f"quantile probability must be in [0, 1], got {p}")
         return float(self.sample_from_uniforms(np.array([p], dtype=float))[0])
@@ -1354,6 +1445,8 @@ class Distribution:
     def _probabilities(
         self, thresholds: np.ndarray, *, survival: bool, apply_cap: bool
     ) -> np.ndarray:
+        """``P(X > x)`` if ``survival``, else ``P(X <= x)``, at each
+        threshold (``cdf``, ``survival``)."""
         x = np.asarray(thresholds, dtype=float)
         knots = np.array(
             [self._lower_body_knot, self.p25, self.p50, self.p75, self.p95]
@@ -1566,6 +1659,7 @@ class Distribution:
             validate_scale_factor("currency scale factor", value)
 
         def scaled(value: float) -> float:
+            """``value`` times every factor, in order."""
             return math.prod((value, factor, *factors))
 
         return _rebuilt(
@@ -1601,6 +1695,8 @@ class Distribution:
         return self._with_affine_severity(severity_minimum(self) * (1.0 - scale), scale)
 
     def component_gpd_shapes(self) -> list[float]:
+        """The law's GPD shape as a list, empty without a GPD tail, as a
+        mixture lists its components' shapes."""
         return [] if self.gpd_shape is None else [float(self.gpd_shape)]
 
     def rank_breaks(self) -> tuple[float, ...]:
@@ -1661,6 +1757,9 @@ class MixtureSeverityDistribution:
     severity_cap: float | None = None
 
     def __post_init__(self) -> None:
+        """Normalize the weights to sum to one and check that the active
+        components share one qualifying floor and that the outer cap is a
+        positive amount within the numerical domain."""
         if not self.components:
             raise ValueError(
                 "MixtureSeverityDistribution requires at least one component"
@@ -1696,6 +1795,8 @@ class MixtureSeverityDistribution:
 
     @property
     def severity_minimum_strict(self) -> bool:
+        """Whether the active components' shared qualifying floor is
+        exclusive (a loss must exceed it)."""
         return any(
             component.severity_minimum_strict
             for component, weight in zip(self.components, self.weights, strict=True)
@@ -1760,6 +1861,8 @@ class MixtureSeverityDistribution:
         return tuple(sorted(breaks))
 
     def sample_from_uniforms(self, u: np.ndarray) -> np.ndarray:
+        """The pool's quantiles at probabilities ``u``, censored at its
+        outer cap: one loss per uniform."""
         return sample_affine_capped_severity(self, u)
 
     def sample_from_uniforms_uncapped(
@@ -1813,7 +1916,9 @@ class MixtureSeverityDistribution:
         if not np.any(finite):
             return output
 
-        def cdf_difference(values, targets):
+        def cdf_difference(values: np.ndarray, targets: np.ndarray) -> np.ndarray:
+            """The pooled distribution function at ``values`` less its
+            target rank, read from the survival function above the median."""
             upper = targets > 0.5
             result = np.empty_like(values)
             if np.any(upper):
@@ -1874,7 +1979,9 @@ class MixtureSeverityDistribution:
         output[finite] = right
         return output
 
-    def _zero_atom_inverse(self, probabilities, laws):
+    def _zero_atom_inverse(
+        self, probabilities: np.ndarray, laws: list[tuple[Distribution, float]]
+    ) -> np.ndarray | None:
         """Invert a zero atom plus one strictly increasing native GPD law.
 
         This is the same pooled rank, not a component-selection draw. In the
@@ -1975,6 +2082,7 @@ class MixtureSeverityDistribution:
         )
 
     def quantile(self, p: float) -> float:
+        """The capped pool's quantile at one probability ``p`` in [0, 1]."""
         if not np.isfinite(p) or p < 0.0 or p > 1.0:
             raise ValueError(f"quantile probability must be in [0, 1], got {p}")
         return float(self.sample_from_uniforms(np.array([p], dtype=float))[0])
@@ -1992,26 +2100,33 @@ class MixtureSeverityDistribution:
 
     @property
     def p5(self) -> float:
+        """The pooled law's p5, the quantile a single law states as a knot."""
         return self.quantile(0.05)
 
     @property
     def p25(self) -> float:
+        """The pooled law's p25, the quantile a single law states as a knot."""
         return self.quantile(0.25)
 
     @property
     def p50(self) -> float:
+        """The pooled law's p50, the quantile a single law states as a knot."""
         return self.quantile(0.50)
 
     @property
     def p75(self) -> float:
+        """The pooled law's p75, the quantile a single law states as a knot."""
         return self.quantile(0.75)
 
     @property
     def p95(self) -> float:
+        """The pooled law's p95, the quantile a single law states as a knot."""
         return self.quantile(0.95)
 
     @property
     def gpd_shape(self) -> float | None:
+        """The largest GPD shape among the active components, which governs
+        the pool's deep tail; None when none has a GPD tail."""
         shapes = self.component_gpd_shapes()
         return max(shapes) if shapes else None
 
@@ -2031,6 +2146,8 @@ class MixtureSeverityDistribution:
     def with_currency_scale(
         self, factor: float, *factors: float
     ) -> "MixtureSeverityDistribution":
+        """Multiply every component's monetary inputs, and the outer cap, by
+        the currency factors in order."""
         return _rebuilt(
             MixtureSeverityDistribution,
             components=[
@@ -2065,6 +2182,7 @@ class MixtureSeverityDistribution:
         )
 
     def component_gpd_shapes(self) -> list[float]:
+        """The GPD shapes of the active components that have a GPD tail."""
         shapes: list[float] = []
         for component, weight in zip(self.components, self.weights, strict=True):
             if weight > 0.0:

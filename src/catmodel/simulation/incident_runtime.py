@@ -1,20 +1,65 @@
-"""Event-addressed incident simulation under frozen numerical controls."""
+"""Event-addressed incident simulation under frozen numerical controls.
+
+``simulate_incident_state`` simulates the annual losses of one compiled joint
+state ``z``, year by year, in every requested view. It follows the lines of
+methodology.md, "The equation":
+
+- ``Lambda_s = Q_{r,s}(Phi(k_s * a_{s,y}); c)``. ``parameter_scores`` draws
+  each year's normal score ``a_{s,y}``, and ``score_multiplier`` reads the
+  count law at it as a multiple of the mean count ``Lambda_bar_s``.
+- ``N_s ~ Poisson(Lambda_s)``. ``_origin_counts`` inverts each year's count
+  from one uniform.
+- ``X_{s,i} = sum_j X_{s,i,j}``. ``_vectorized_incidents`` draws every
+  incident's mark from its segment's kernel and adds its components to each
+  view by their weights (``incident_linear``, ``incident_campaigns``). Small
+  incidents may be summed per year instead (``_small_event_plans``;
+  ``NUM-SMALL-EVENTS``).
+- ``1{N_s >= 1} * min(H_s, lab_cap)``. ``_add_annual_lab_losses`` draws the
+  annual lab business loss in each year with at least one incident.
+- ``L``, the annual loss, is each view's array of simulated years in the
+  returned ``ConditionalCapabilityDraws``, which
+  ``catmodel.simulation.capability_mixture`` mixes over the states by ``w_z``.
+
+``view_admission`` decides before any draw which views the laws identify and
+which of their moments exist. Each view's analytic mean, the state's term of
+the EAL, comes from ``catmodel.simulation.incident_moments`` and travels with
+its draws (``_native_views``). Every random stream is keyed by the plan seed,
+the state and the year (methodology.md, "Numerical execution and outputs";
+``NUM-STREAMS``), which ``stream_design`` records.
+"""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, fields, replace
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 import numpy as np
 from scipy.special import ndtr, ndtri
 from scipy.stats import gamma
 
-from catmodel.contracts.components import ComponentObligation, ComponentPayment
+from catmodel.contracts.components import (
+    ComponentAmountLaw,
+    ComponentObligation,
+    ComponentPayment,
+    ContractTerms,
+    NativePaymentKernel,
+    PolicyMembership,
+)
 from catmodel.contracts.incident import (
     WORK_ALLOWANCES,
     ExecutionPlan,
+    JointClusterOutcome,
+    JointMarkOutcome,
+    MarkKernel,
     ParameterRankLaw,
     parse_scenario_view,
 )
@@ -64,6 +109,7 @@ from catmodel.simulation.execution_budget import (
     work_limits,
 )
 from catmodel.simulation.incident import (
+    CompiledIncident,
     CompiledIncidentState,
     observable_bases,
     source_status_view,
@@ -71,6 +117,7 @@ from catmodel.simulation.incident import (
 from catmodel.simulation.incident_campaigns import (
     CampaignLaw,
     EpisodeDraws,
+    MarkLaw,
     campaign_law,
     draw_episodes,
     episode_members,
@@ -78,6 +125,7 @@ from catmodel.simulation.incident_campaigns import (
 )
 from catmodel.simulation.incident_linear import (
     EventCell,
+    EventDraws,
     LinearProjection,
     SingleMemberLaw,
     draw_single_member_events,
@@ -122,7 +170,28 @@ def state_stream_seed(seed: int, state_id: str) -> int:
     return int(canonical_json_sha256({"seed": seed, "state_id": state_id})[:16], 16)
 
 
-def _campaign_spec(kernel, branch=None):
+type _FinancialSpec = tuple[
+    tuple[ComponentAmountLaw, ...],
+    tuple[ComponentObligation, ...],
+    tuple[PolicyMembership, ...],
+    tuple[ComponentPayment, ...],
+    bool,
+    tuple[NativePaymentKernel, ...],
+]
+"""One mark's financial routing: its components, legal obligations, policy
+memberships and payments, whether that mapping is complete, and its native
+payment kernels (docs/incident-accounting.md, "Financial routing")."""
+
+
+def _campaign_spec(
+    kernel: MarkKernel, branch: JointClusterOutcome | None = None
+) -> _FinancialSpec:
+    """The financial routing of an episode's campaign mark: the kernel's
+    common campaign terms followed by a joint branch's own.
+
+    The mapping is complete when each of the two parts that has components
+    declares its mapping complete.
+    """
     common = kernel.campaign_components
     specific = () if branch is None else branch.campaign_components
     return (
@@ -147,7 +216,10 @@ def _campaign_spec(kernel, branch=None):
     )
 
 
-def _risk_unit_view(view):
+def _risk_unit_view(view: str) -> str | None:
+    """The origin a risk-unit view names,
+    ``risk_unit::<origin>::occurrence_net_financial``; None for any other
+    view."""
     prefix, suffix = "risk_unit::", "::occurrence_net_financial"
     return (
         view[len(prefix) : -len(suffix)]
@@ -156,11 +228,16 @@ def _risk_unit_view(view):
     )
 
 
-def _financial_view(view):
+def _financial_view(view: str) -> bool:
+    """Whether ``view`` is a policy view: ``financial``, ``oep_financial`` or
+    a risk unit's."""
     return view in {"financial", "oep_financial"} or _risk_unit_view(view) is not None
 
 
-def _needs_financial(views, origin_id=None):
+def _needs_financial(views: Iterable[str], origin_id: str | None = None) -> bool:
+    """Whether any of ``views`` reads policy terms: ``financial`` or
+    ``oep_financial``, or the risk-unit view of ``origin_id`` where one is
+    given."""
     return any(
         view in {"financial", "oep_financial"}
         or (origin_id is not None and _risk_unit_view(view) == origin_id)
@@ -169,14 +246,24 @@ def _needs_financial(views, origin_id=None):
 
 
 def _affects_view(
-    law,
-    view,
-    scenario_ids,
-    origin_id,
-    source_public_status=None,
+    law: ComponentAmountLaw,
+    view: str,
+    scenario_ids: Sequence[str],
+    origin_id: str,
+    source_public_status: str | None = None,
     *,
-    capped_lab_ids=frozenset(),
-):
+    capped_lab_ids: Collection[str] = frozenset(),
+) -> bool:
+    """Whether a component law's amounts can enter ``view``, so that its tail
+    decides whether the view's moments exist (``view_admission``).
+
+    A source-status view takes only marks of its status, a scenario view only
+    components reported under its scenario (the component's own report
+    populations, else ``scenario_ids``) and a risk-unit view only its own
+    origin's. A lab view whose episode cap is finite is bounded whatever the
+    law. Any other view takes the law where its weight is positive
+    (``component_view_weight``); a policy view always does.
+    """
     status_scope = source_status_view(view)
     if status_scope is not None:
         status, view = status_scope
@@ -206,8 +293,26 @@ def _affects_view(
 
 
 def _financial_bounded(
-    component_id, obligations, memberships, payments, contracts, *, annual
-):
+    component_id: str,
+    obligations: Sequence[ComponentObligation],
+    memberships: Sequence[PolicyMembership],
+    payments: Sequence[ComponentPayment],
+    contracts: Sequence[ContractTerms],
+    *,
+    annual: bool,
+) -> bool:
+    """Whether a limit bounds every contract payment for a component, so that
+    the component's tail cannot make a policy view's moments infinite.
+
+    Each eligible membership that covers the component and can pay needs a
+    limit that nothing escapes. For the annual ``financial`` view
+    (``annual``) an annual limit serves, where it applies to amounts outside
+    limits too or none of the membership's amounts is outside limits. For
+    every policy view an occurrence limit serves, where neither the amount
+    nor a loaded defense cost is outside limits. A membership whose entity
+    has no obligation for the component is unbounded; a component with no
+    paying membership is bounded at zero.
+    """
     obligations_by_entity = {
         (item.component_id, item.entity_id): item for item in obligations
     }
@@ -262,7 +367,16 @@ def _financial_bounded(
     return True
 
 
-def _native_payment_support(payment_kernels):
+def _native_payment_support(
+    payment_kernels: Sequence[NativePaymentKernel],
+) -> tuple[tuple[ComponentObligation, ...], tuple[ComponentPayment, ...]]:
+    """Obligations and payments that stand for native payment kernels in
+    support checks.
+
+    Each component a kernel names gets an obligation and a payment of the
+    kernel's entity, of fraction one where the kernel's mean payment for it
+    has a positive lower bound and zero where it has none.
+    """
     obligations, payments = [], []
     for kernel in payment_kernels:
         for identifier in (
@@ -289,7 +403,8 @@ def _native_payment_support(payment_kernels):
     return tuple(obligations), tuple(payments)
 
 
-def _outcome_financial_spec(outcome):
+def _outcome_financial_spec(outcome: JointMarkOutcome) -> _FinancialSpec:
+    """A member outcome's financial routing."""
     return (
         outcome.components,
         outcome.obligations,
@@ -300,7 +415,18 @@ def _outcome_financial_spec(outcome):
     )
 
 
-def _cooccurring_financial_specs(kernel):
+def _cooccurring_financial_specs(
+    kernel: MarkKernel,
+) -> Iterator[tuple[_FinancialSpec, ...]]:
+    """Each set of marks one episode of the kernel can hold together, as
+    their financial routings.
+
+    A joint branch of positive probability gives its campaign mark with its
+    members, or alone where no member can be realized. A cluster kernel gives
+    its campaign mark alone where no member can be realized, with every
+    possible member outcome where an episode can have several members, and
+    otherwise with each possible outcome in turn.
+    """
     active_members = kernel.shared_probability > 0 and kernel.unit_probability > 0
     if kernel.explicit_joint_members:
         for branch in kernel.explicit_joint_members:
@@ -336,7 +462,25 @@ def _cooccurring_financial_specs(kernel):
             yield (campaign, outcome)
 
 
-def _financial_support_admission(compiled, views):
+def _financial_support_admission(
+    compiled: CompiledIncidentState, views: Sequence[str]
+) -> dict[str, str]:
+    """Why the contracts' structure withholds a policy view, by view, before
+    any draw.
+
+    Two findings withhold one. A defense-charging conflict leaves an origin's
+    financial transform unavailable, which withholds ``financial``,
+    ``oep_financial`` and that origin's risk-unit view: a contract's and a
+    membership's defense loading both charging one amount
+    (``defense_loading_state``), or, among the marks one episode can hold
+    together, a contract charged both an explicit defense component and a
+    defense loading (``defense_loading_scope_reason``). A contract-year policy
+    occurrence that several origins can reach leaves its payment's allocation
+    among them unidentified, which withholds each of those origins' risk-unit
+    views. Only positive-rate origins, weighted segments and components with
+    positive support and a positive payment count. Empty without contracts or
+    a requested policy view.
+    """
     contracts = {contract.contract_id: contract for contract in compiled.contracts}
     occurrences, invalid_sources = {}, {}
     if not contracts or not any(
@@ -542,7 +686,9 @@ class _MarkShape:
         return values, unavailable
 
 
-def _value_reason(values, unavailable, view: str) -> str | None:
+def _value_reason(
+    values: Collection[str], unavailable: Mapping[str, str], view: str
+) -> str | None:
     """Why an evaluation leaves ``view`` unidentified, if it does: its own
     reason, its category's, none for a relation or lab it does not name (a
     zero), or that nothing identifies it."""
@@ -565,7 +711,12 @@ def _value_reason(values, unavailable, view: str) -> str | None:
 
 
 def _mark_reasons(
-    shape: _MarkShape, views, *, origin: str, status, contracts: bool
+    shape: _MarkShape,
+    views: Sequence[str],
+    *,
+    origin: str,
+    status: str | None,
+    contracts: bool,
 ) -> dict[str, str]:
     """Why a year holding one mark of ``shape``, from ``origin`` at source
     status ``status``, leaves each of ``views`` unidentified: the mark's own
@@ -651,7 +802,9 @@ def _mark_reasons(
     }
 
 
-def view_admission(compiled: CompiledIncidentState, views):
+def view_admission(
+    compiled: CompiledIncidentState, views: Sequence[str]
+) -> tuple[dict[str, str], dict[str, bool], dict[str, dict[str, str]]]:
     """Find withheld views and moment existence before simulation.
 
     Returns ``(reasons, finite_variance, functional)``: the reason each withheld
@@ -924,12 +1077,28 @@ stream uses: they are addressed by the plan seed itself, not the state's stream
 seed, so states declaring one rank stream read the same uniforms."""
 
 
-def score_multiplier(law: ParameterRankLaw):
+class RankedOrigin(Protocol):
+    """What the parameter-rank functions read of an origin: its ID and its
+    count's parameter-rank law, if it has one. A ``CompiledIncident`` is
+    one."""
+
+    @property
+    def origin_id(self) -> str: ...
+
+    @property
+    def parameter_rank(self) -> ParameterRankLaw | None: ...
+
+
+def score_multiplier(law: ParameterRankLaw) -> Callable[[np.ndarray], np.ndarray]:
     """A ranked law's count multiplier as a function of the year's score.
 
     The law is read at the stretched score ``rank_spread * z`` and normalized
     by its exact mean over the year score. Callers clip the source uniform
     before converting it to a score; this function does not clip scores.
+
+    In methodology.md, "The equation", the multiplier at score ``a`` is
+    ``Q(Phi(k * a)) / Lambda_bar``, so the year's expected count ``Lambda_s``
+    is the law's annual rate times it.
     """
     mean = epistemic_mean(
         law.count,
@@ -939,6 +1108,8 @@ def score_multiplier(law: ParameterRankLaw):
     )
 
     def multiplier(scores: np.ndarray) -> np.ndarray:
+        """The multiplier at each score; zero for a law whose mean is
+        zero."""
         if mean == 0:
             return np.zeros(np.shape(scores))
         return (
@@ -956,7 +1127,10 @@ def score_multiplier(law: ParameterRankLaw):
 
 
 def parameter_scores(
-    incidents, seed: int, simulations: int, rank_stream_id: str
+    incidents: Iterable[RankedOrigin],
+    seed: int,
+    simulations: int,
+    rank_stream_id: str,
 ) -> dict[str, np.ndarray]:
     """Each ranked law's normal score in every simulated year.
 
@@ -996,7 +1170,7 @@ def parameter_scores(
 
 
 def parameter_rank_multipliers(
-    incidents, scores: Mapping[str, np.ndarray]
+    incidents: Iterable[RankedOrigin], scores: Mapping[str, np.ndarray]
 ) -> dict[str, np.ndarray]:
     """Each ranked law's per-year count multiplier at its year scores.
 
@@ -1012,9 +1186,18 @@ def parameter_rank_multipliers(
     return result
 
 
-def _add_annual_lab_losses(compiled, origin_counts, arrays, *, seed: int):
+def _add_annual_lab_losses(
+    compiled: CompiledIncidentState,
+    origin_counts: Mapping[str, np.ndarray],
+    arrays: dict[str, np.ndarray],
+    *,
+    seed: int,
+) -> None:
     """Add each origin's annual lab losses to its lab and gross views, in place
     (``annual_views``).
+
+    This is the term ``1{N_s >= 1} * min(H_s, lab_cap)`` of methodology.md,
+    "The equation"; the cap is part of each annual law.
 
     Each annual law is drawn once in every year in which the origin's count is
     at least one, from one uniform addressed by the state, origin, lab and
@@ -1055,7 +1238,9 @@ def _add_annual_lab_losses(compiled, origin_counts, arrays, *, seed: int):
                 arrays[view][years] += draws[lab_id]
 
 
-def _origin_buckets(incident, prepared: SmallEventLaw, segment: int):
+def _origin_buckets(
+    incident: CompiledIncident, prepared: SmallEventLaw, segment: int
+) -> SmallEventBuckets | str:
     """An eligible origin's score buckets, or why none has a split.
 
     A law without a parameter rank has one bucket at its rate. A ranked law's
@@ -1082,10 +1267,15 @@ def _origin_counts(
     scores: Mapping[str, np.ndarray] | None = None,
     simulations: int | None = None,
     first: int = 0,
-):
+) -> dict[str, np.ndarray]:
     """Each origin's count in every simulated year from ``first`` (the plan's
     years by default); earlier years, which an extended simulation already
     holds, are zero.
+
+    This is ``N_s ~ Poisson(Lambda_s)`` of methodology.md, "The equation",
+    with ``Lambda_s`` the origin's annual rate times the year's count
+    multiplier (``score_multiplier``); a law may declare a negative binomial
+    count instead.
 
     A year's count is the least whose CDF under the year's count law reaches
     one uniform (``count_inversion``). Without a count experiment that uniform
@@ -1106,7 +1296,9 @@ def _origin_counts(
     multipliers = parameter_rank_multipliers(compiled.incidents, scores)
     result = {}
 
-    def rates(incident):
+    def rates(incident: CompiledIncident) -> np.ndarray:
+        """The origin's expected count in each year: its annual rate, times
+        the year's multiplier under a parameter rank."""
         multiplier = multipliers.get(incident.origin_id)
         return (
             np.full(simulations, incident.annual_rate)
@@ -1114,7 +1306,11 @@ def _origin_counts(
             else incident.annual_rate * multiplier
         )
 
-    def counts(incident, uniforms, rate):
+    def counts(
+        incident: CompiledIncident, uniforms: np.ndarray, rate: np.ndarray
+    ) -> np.ndarray:
+        """Each year's count, inverted from its uniform under the origin's
+        count family at the year's expected count."""
         if incident.count_family == "poisson":
             return poisson_counts(uniforms, rate)
         return negative_binomial_counts(uniforms, rate, incident.count_variance_to_mean)
@@ -1191,8 +1387,14 @@ def _origin_counts(
 POSITIVE_MEAN_UNDERFLOW_REASON = "The positive target mean is below the numeric output range; a rounded analytic zero is unavailable."
 
 
-def _event_batches(counts: np.ndarray, batch_size: int):
-    """Address complete native events with bounded temporary storage."""
+def _event_batches(
+    counts: np.ndarray, batch_size: int
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Address complete native events with bounded temporary storage.
+
+    Yields each batch's events, at most ``batch_size`` of them in year order,
+    as their years and their ordinals within the year.
+    """
     total = sum(map(int, counts))
     if total > np.iinfo(np.int64).max:
         raise ValueError("realized event count exceeds the supported ordinal range")
@@ -1204,7 +1406,7 @@ def _event_batches(counts: np.ndarray, batch_size: int):
         yield years, positions - starts[years]
 
 
-def _member_chunks(members: np.ndarray, batch_size: int):
+def _member_chunks(members: np.ndarray, batch_size: int) -> Iterator[tuple[int, int]]:
     """Split a batch's events, in order, into runs holding at most
     ``batch_size`` realized campaign members, or one event that alone holds
     more, so a batch's member marks stay bounded."""
@@ -1218,7 +1420,16 @@ def _member_chunks(members: np.ndarray, batch_size: int):
         start = stop
 
 
-def _segment_choice(incident, years, ordinals, *, seed, state_id):
+def _segment_choice(
+    incident: CompiledIncident,
+    years: np.ndarray,
+    ordinals: np.ndarray,
+    *,
+    seed: int,
+    state_id: str,
+) -> np.ndarray:
+    """Each event's segment index, chosen by mark weight from one uniform
+    addressed by the event under the ``segment-choice`` purpose."""
     cumulative = np.cumsum(
         [segment.weight for segment in incident.segments], dtype=float
     )
@@ -1237,7 +1448,7 @@ def _segment_choice(incident, years, ordinals, *, seed, state_id):
 type EventLaw = SingleMemberLaw | CampaignLaw
 
 
-def _event_laws(compiled) -> dict[str, dict[int, EventLaw]]:
+def _event_laws(compiled: CompiledIncidentState) -> dict[str, dict[int, EventLaw]]:
     """Each origin's weighted segments' event laws: the single-member law of a
     kernel with at most one member and no campaign terms
     (``single_member_law``), the campaign law of every other
@@ -1256,7 +1467,9 @@ def _event_laws(compiled) -> dict[str, dict[int, EventLaw]]:
     }
 
 
-def _mark_shares(mark, contracts):
+def _mark_shares(
+    mark: MarkLaw, contracts: Mapping[str, ContractTerms]
+) -> tuple[PolicyShare, ...] | None:
     """A mark law's policy shares, or ``None`` for an incomplete mapping."""
     if not mark.financial_mapping_complete:
         return None
@@ -1270,9 +1483,17 @@ def _mark_shares(mark, contracts):
     )
 
 
-def _policy_laws(compiled, laws, views):
+def _policy_laws(
+    compiled: CompiledIncidentState,
+    laws: Mapping[str, Mapping[int, EventLaw]],
+    views: Sequence[str],
+) -> dict[str, dict[int, Any]]:
     """The policy shares of each origin whose events enter a requested policy
     view, by segment (``policy_shares``), and for a campaign law by kind of
+    mark.
+
+    A single-member segment's entry is its outcome's shares, a tuple of
+    ``PolicyShare``; a campaign segment's is a dict of such tuples by kind of
     mark.
 
     A mark whose financial mapping is incomplete has no shares (``None``);
@@ -1314,7 +1535,9 @@ def _policy_laws(compiled, laws, views):
     return result
 
 
-def _policy_reduction(compiled, views, simulations) -> PolicyReduction | None:
+def _policy_reduction(
+    compiled: CompiledIncidentState, views: Sequence[str], simulations: int
+) -> PolicyReduction | None:
     """The reduction of the requested policy views, if any is requested."""
     risk_units = {
         origin: view for view in views if (origin := _risk_unit_view(view)) is not None
@@ -1339,10 +1562,18 @@ class _CampaignProjection:
     direct_labs: dict[str, tuple[str, float | None]]
 
 
-def _projection(law: EventLaw, linear, *, scenario_id, source_public_status):
+def _projection(
+    law: EventLaw,
+    linear: Sequence[str],
+    *,
+    scenario_id: str,
+    source_public_status: str | None,
+) -> LinearProjection | _CampaignProjection | None:
     """A segment's linear projection: a single-member law's
     (``linear_projection``), restricted to the views its events can make
-    nonzero, or a campaign law's for every mark (``_CampaignProjection``)."""
+    nonzero, or a campaign law's for every mark (``_CampaignProjection``).
+    None where a component's weight in a view of ``linear`` is unidentified,
+    which admission rules out for an admitted view."""
     if isinstance(law, SingleMemberLaw):
         projection = linear_projection(
             law,
@@ -1392,11 +1623,11 @@ def _episode_values(
     law: CampaignLaw,
     projection: _CampaignProjection,
     episodes: EpisodeDraws,
-    views,
+    views: Sequence[str],
     count: int,
     *,
     policy: PolicyReduction | None,
-    shares,
+    shares: Mapping[int, Any] | None,
     positions: np.ndarray,
 ) -> _EpisodeValues:
     """Reduce one segment's episodes (``draw_episodes``) per episode.
@@ -1407,7 +1638,8 @@ def _episode_values(
     (``gross_values``), its identified total where it has one. A lab view
     adds the episode's aggregate lab amount and caps the sum at the episode
     cap. ``positions`` gives each episode's position in the reduced batch, at
-    which its covered parts are placed.
+    which its covered parts are placed. ``shares`` holds the law's policy
+    shares by kind of mark (``_mark_shares``), None without a policy view.
     """
     marks = episodes.marks
     if marks:
@@ -1418,7 +1650,9 @@ def _episode_values(
     else:
         order = event = np.zeros(0, dtype=np.int64)
 
-    def per_episode(parts):
+    def per_episode(parts: Sequence[np.ndarray]) -> np.ndarray:
+        """Each episode's sum of its marks' values, one array of ``parts``
+        per kind of mark drawn, added in mark order."""
         total = np.zeros(count)
         if marks:
             np.add.at(total, event, np.concatenate(parts)[order])
@@ -1499,6 +1733,8 @@ class _CampaignWork:
     simulations: int
 
     def reserve(self, count: int) -> None:
+        """Count ``count`` more realized members, or refuse them where
+        they would take the simulation over its limit."""
         if count > self.limit - self.realized:
             raise WorkLimitExceeded(
                 "max_campaign_members_per_year",
@@ -1511,21 +1747,26 @@ class _CampaignWork:
 
 
 def _vectorized_incidents(
-    compiled,
-    origin_counts,
-    laws,
-    policies,
-    views,
-    arrays,
+    compiled: CompiledIncidentState,
+    origin_counts: Mapping[str, np.ndarray],
+    laws: Mapping[str, Mapping[int, EventLaw]],
+    policies: Mapping[str, Mapping[int, Any]],
+    views: Sequence[str],
+    arrays: dict[str, np.ndarray],
     *,
-    seed,
-    batch_size,
-    max_members,
+    seed: int,
+    batch_size: int,
+    max_members: int,
     work: _CampaignWork,
-    small=None,
+    small: Mapping[str, _SmallEventPlan] | None = None,
     policy: PolicyReduction | None = None,
-):
+) -> tuple[dict[str | None, np.ndarray], dict[str | None, np.ndarray], int]:
     """Reduce every origin's events as arrays, one origin stream at a time.
+
+    This is the sum ``sum_s sum_i X_{s,i}`` of methodology.md, "The
+    equation", in every linear view at once: each event's components are
+    drawn from its segment's kernel and added to ``arrays`` by their view
+    weights, in place.
 
     Each origin reduces only the linear views and source-status scopes its
     events can make nonzero, since the others would add +0.0 to sums that
@@ -1593,17 +1834,22 @@ def _vectorized_incidents(
         shares = policies.get(incident.origin_id)
 
         def reduce_batch(
-            years,
-            parts,
-            incident=incident,
-            segments=segments,
-            shares=shares,
-            projections=projections,
-            touched=touched,
-            origin_scopes=origin_scopes,
-        ):
+            years: np.ndarray,
+            parts: Sequence[tuple[np.ndarray, int, EventDraws | EpisodeDraws]],
+            incident: CompiledIncident = incident,
+            segments: Mapping[int, Any] = segments,
+            shares: Mapping[int, Any] | None = shares,
+            projections: Mapping[int, Any] = projections,
+            touched: tuple[str, ...] = touched,
+            origin_scopes: tuple[str | None, ...] = origin_scopes,
+        ) -> None:
             """Add one batch of individually drawn events: ``parts`` holds
-            (mask, segment index, draws) for each segment's events."""
+            (mask, segment index, draws) for each segment's events.
+
+            A campaign segment's draws are ``EpisodeDraws``, read with its
+            ``CampaignLaw`` and ``_CampaignProjection``; a single-member
+            segment's are ``EventDraws``, read with its ``LinearProjection``.
+            """
             nonlocal members
             values = {view: np.zeros(len(years)) for view in touched}
             totals = np.empty(len(years))
@@ -1660,7 +1906,7 @@ def _vectorized_incidents(
                     origin=incident.origin_id,
                 )
 
-        stream = {
+        stream: dict[str, Any] = {
             "root_seed": seed,
             "state_id": compiled.state_id,
             "origin_id": incident.origin_id,
@@ -1760,7 +2006,7 @@ def _covered_parts(
     policy: PolicyReduction | None,
     shares: tuple[PolicyShare, ...] | None,
     mask: np.ndarray,
-    draws,
+    draws: EventDraws,
 ) -> CoveredParts:
     """The covered parts of one segment's events in a batch (``mask``), each
     member event's parts at its batch position."""
@@ -1786,7 +2032,10 @@ def _covered_parts(
 
 
 def _small_event_coefficients(
-    gross_per_raw, projection, law, view
+    gross_per_raw: float,
+    projection: LinearProjection,
+    law: SingleMemberLaw,
+    view: str,
 ) -> tuple[float, float]:
     """A view's multiples of the small-event gross and aggregate-lab sums.
 
@@ -1822,13 +2071,20 @@ class _SmallEventPlan:
 CAMPAIGN_REASON = "Its episodes can have several members or campaign terms."
 
 
-def _small_event_splits(compiled, addressed, controls):
+def _small_event_splits(
+    compiled: CompiledIncidentState,
+    addressed: Mapping[str, Mapping[int, EventLaw]],
+    controls: SmallEventControls,
+) -> tuple[dict[str, SmallEventBuckets], dict[str, dict[str, Any]]]:
     """Each event-addressed origin's bucket splits, or why it is drawn event by event.
 
     Deterministic in the compiled law and the frozen controls, so replay
     re-derives it. Each parameter-rank bucket's split uses the lowest expected
     count a year in it can have (``_origin_buckets``); an origin whose every
     bucket lacks a split reports its highest bucket's reason.
+
+    Returns the splits of each origin that has one and every addressed
+    origin's audit row.
     """
     splits, records = {}, {}
     for incident in compiled.incidents:
@@ -1865,7 +2121,13 @@ def _small_event_splits(compiled, addressed, controls):
     return splits, records
 
 
-def small_event_audit(compiled, views, controls, *, cache: dict | None = None):
+def small_event_audit(
+    compiled: CompiledIncidentState,
+    views: Sequence[str],
+    controls: SmallEventControls,
+    *,
+    cache: dict | None = None,
+) -> tuple[dict[str, SmallEventBuckets], dict[str, Any]]:
     """The deterministic part of a state's ``small_events`` record.
 
     Splits, their moments, each view's small-event variance and the envelope's
@@ -1873,6 +2135,9 @@ def small_event_audit(compiled, views, controls, *, cache: dict | None = None):
     simulation adds only the realized event counts. ``cache``, which a caller
     keeps for one compiled state, holds its splits by controls, so a later
     year count reuses them unchanged.
+
+    Returns the splits by origin and the record (methodology.md, "Numerical
+    execution and outputs", Summed small events).
     """
     addressed = _event_laws(compiled)
     if cache is not None and controls in cache:
@@ -1898,15 +2163,15 @@ def small_event_audit(compiled, views, controls, *, cache: dict | None = None):
 
 
 def _small_event_plans(
-    compiled,
-    origin_counts,
-    splits,
-    controls,
+    compiled: CompiledIncidentState,
+    origin_counts: Mapping[str, np.ndarray],
+    splits: Mapping[str, SmallEventBuckets],
+    controls: SmallEventControls,
     *,
-    scores,
-    seed,
-    simulations,
-):
+    scores: Mapping[str, np.ndarray],
+    seed: int,
+    simulations: int,
+) -> tuple[dict[str, _SmallEventPlan], dict[str, dict[str, int]]]:
     """Split each eligible origin-year's events into cells and sum the small ones.
 
     Each year takes its bucket's split from its parameter score alone, before
@@ -1935,10 +2200,15 @@ def _small_event_plans(
         summing = position >= 0
         selected = np.maximum(position, 0)
 
-        def per_year(values, selected=selected):
+        def per_year(
+            values: Sequence[float], selected: np.ndarray = selected
+        ) -> np.ndarray:
+            """Each year's value of a quantity given per split, by the
+            year's bucket."""
             return np.asarray(values, dtype=float)[selected]
 
-        def stream(purpose, origin=origin):
+        def stream(purpose: str, origin: str = origin) -> np.random.Generator:
+            """The origin's generator for one purpose."""
             return incident_stream_generator(
                 root_seed=seed,
                 state_id=compiled.state_id,
@@ -1946,7 +2216,12 @@ def _small_event_plans(
                 purpose=purpose,
             )
 
-        def cell(purpose, trials, probabilities, origin=origin):
+        def cell(
+            purpose: str,
+            trials: np.ndarray,
+            probabilities: np.ndarray,
+            origin: str = origin,
+        ) -> np.ndarray:
             """Each year's binomial cell count, inverted from the year's
             uniform under ``purpose``; a year without trials draws none."""
             years = np.flatnonzero(trials > 0)
@@ -2013,12 +2288,12 @@ def _small_event_plans(
                 summed[years].astype(np.int64), uniforms[years]
             )
             named = split.cells()
-            for cell, cell_counts in (
+            for event_cell, cell_counts in (
                 (named["large_gross"], large_gross),
                 (named["large_lab"], large_lab),
                 (named["small"], drawn_small),
             ):
-                drawn.append((cell, np.where(years, cell_counts, 0)))
+                drawn.append((event_cell, np.where(years, cell_counts, 0)))
         if exact.any():
             drawn.append((None, exact))
         plans[origin] = _SmallEventPlan(
@@ -2037,7 +2312,12 @@ def _small_event_plans(
     return plans, records
 
 
-def _small_event_variances(compiled, splits, addressed, views) -> dict[str, float]:
+def _small_event_variances(
+    compiled: CompiledIncidentState,
+    splits: Mapping[str, SmallEventBuckets],
+    addressed: Mapping[str, Mapping[int, EventLaw]],
+    views: Sequence[str],
+) -> dict[str, float]:
     """Each linear view's variance of the state's small-event sums (analytic).
 
     A year's small-event variance is linear in its expected count, so each
@@ -2054,6 +2334,7 @@ def _small_event_variances(compiled, splits, addressed, views) -> dict[str, floa
             continue
         index = buckets.segment
         law = addressed[incident.origin_id][index]
+        assert isinstance(law, SingleMemberLaw)
         projection = linear_projection(
             law,
             linear,
@@ -2600,9 +2881,17 @@ def _assemble_simulation(
 
 
 def _native_views(
-    compiled, available, arrays, finite_variance, functional
+    compiled: CompiledIncidentState,
+    available: Sequence[str],
+    arrays: Mapping[str, np.ndarray],
+    finite_variance: Mapping[str, bool],
+    functional: dict[str, dict[str, str]],
 ) -> dict[str, ConditionalView]:
     """Each view's draws with the law's moment claims and native analytic mean.
+
+    The native mean is the state's term of the EAL in methodology.md, "The
+    equation" (``analytic_linear_eals``), with its certified integration
+    error bound; a view without one keeps its simulated mean.
 
     A positive mean that rounds to an analytic zero has no native mean: its
     EAL is withheld (``POSITIVE_MEAN_UNDERFLOW_REASON``, added to

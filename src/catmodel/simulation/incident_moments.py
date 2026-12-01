@@ -1,13 +1,30 @@
 """Analytic incident means and support-based zero proofs.
 
-Linear views integrate in closed form. A lab view whose episode cap can bind
-is integrated numerically with a certified error bound.
+This module computes the expected annual loss (EAL) of methodology.md, "The
+equation", for one joint state, from the laws and never from simulated
+years::
+
+    EAL = sum_z w_z sum_s [ Lambda_bar_s * E[X_s | z]
+                            + E_Z[Pr(N_s >= 1)] * E[min(H_s, lab_cap)] ]
+
+``analytic_linear_eals`` evaluates the inner sum over a compiled state's
+origins in every view, and its docstring maps each term to the code.
+``at_least_one_probability`` is ``E_Z[Pr(N_s >= 1)]`` and
+``capped_episode_lab_mean`` the mean of a lab loss whose episode cap can
+bind. ``catmodel.simulation.capability_mixture.native_mixture_mean`` applies
+the state weights ``w_z``.
+
+Linear views integrate in closed form. A lab view whose episode cap can bind,
+and the probability of at least one episode under a count with a parameter
+rank, are integrated numerically with a certified error bound
+(``CERTIFIED_INTEGRATION_RELATIVE_ERROR``; methodology.md, "Numerical
+execution and outputs", Analytic EAL).
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import cast
@@ -15,11 +32,16 @@ from typing import cast
 import numpy as np
 from scipy.special import ndtr, ndtri
 
-from catmodel.contracts.components import AnnualLabLossLaw, ComponentAmountLaw
+from catmodel.contracts.components import (
+    AggregateLabLossLaw,
+    AnnualLabLossLaw,
+    ComponentAmountLaw,
+)
 from catmodel.contracts.incident import (
     CountExperiment,
     IncidentLaw,
     JointMarkOutcome,
+    MarkKernel,
     parse_scenario_view,
 )
 from catmodel.contracts.native_severity import (
@@ -53,8 +75,24 @@ from catmodel.simulation.small_events import SIMULATED_RANK_RANGE
 
 
 def _coefficient(
-    view, components, coefficients, scenario_id, outcome, source_public_status=None
-):
+    view: str,
+    components: Sequence[ComponentAmountLaw],
+    coefficients: Sequence[float],
+    scenario_id: str,
+    outcome: JointMarkOutcome | None,
+    source_public_status: str | None = None,
+) -> float:
+    """The weight of ``components``, each times its coefficient, in a linear
+    view.
+
+    A component's weight in a measure is ``component_view_weight``: one in
+    ``gross``, its welfare weight in ``welfare``, its lab weight in
+    ``lab_loss::<lab>``, and so on (docs/incident-accounting.md). A
+    source-status view counts only marks of that source status, and a
+    scenario view only components reported under that scenario: the
+    component's own report populations, else its member outcome's, else the
+    law's ``scenario_id``.
+    """
     scoped = source_status_view(view)
     if scoped is not None:
         status, view = scoped
@@ -80,7 +118,9 @@ def _coefficient(
     )
 
 
-def _aggregate_lab_views(kernel, source_public_status):
+def _aggregate_lab_views(
+    kernel: MarkKernel, source_public_status: str | None
+) -> dict[str, AggregateLabLossLaw]:
     """Project a whole initiating episode into its original source-status bucket.
 
     The aggregate amount adds to the episode's component lab allocations.
@@ -170,7 +210,8 @@ def at_least_one_probability(
     low, high = SIMULATED_RANK_RANGE
 
     def descending(reflected: np.ndarray) -> np.ndarray:
-        # The integrand at rank 1 - t, non-increasing in t.
+        """The integrand ``Pr(N >= 1 | lambda)`` at rank ``1 - t``,
+        non-increasing in ``t``."""
         ranks = np.clip(1.0 - np.asarray(reflected, dtype=float), low, high)
         counts = stretched_score_quantiles(
             rank.count,
@@ -199,7 +240,15 @@ def analytic_known_zero_views(
     }
     positive = set()
 
-    def inspect(components, scenario_id, source_public_status, outcome=None):
+    def inspect(
+        components: Sequence[ComponentAmountLaw],
+        scenario_id: str,
+        source_public_status: str | None,
+        outcome: JointMarkOutcome | None = None,
+    ) -> None:
+        """Mark the views that a mark with these components can make
+        positive: those in which a component of positive support has positive
+        weight, and gross where the outcome identifies a positive total."""
         if (
             outcome is not None
             and outcome.identified_gross_total is not None
@@ -286,6 +335,9 @@ def analytic_known_zero_views(
 
 
 def _component_upper_support(component: ComponentAmountLaw) -> float:
+    """The largest amount a component law can take: its fixed amount, or
+    its severity law's top quantile through the pre-cap multiplier, the cap
+    and the post-cap multiplier, in that order."""
     pre, post = component.multiplier, component.post_multiplier
     if pre == 0 or post == 0:
         return 0.0
@@ -298,29 +350,39 @@ def _component_upper_support(component: ComponentAmountLaw) -> float:
     return (top if cap is None else min(top, cap)) * post
 
 
-def _max_member_count(kernel) -> float:
+def _max_member_count(kernel: MarkKernel) -> float:
+    """The largest count of potential members of positive probability; zero
+    for a kernel without a cluster count."""
     cluster = kernel.cluster
     if cluster is None:
         return 0.0
     return max(row.count for row in cluster.support if row.probability > 0)
 
 
-def _aggregate_upper_support(law) -> float:
+def _aggregate_upper_support(law: AggregateLabLossLaw) -> float:
+    """The top quantile of a stochastic aggregate lab amount."""
     assert law.severity is not None
     return native_severity_sampler(law.severity).quantile(1)
 
 
-def _episode_lab_upper_support(kernel, lab_id: str) -> float:
-    """The largest uncapped episode lab loss the kernel can produce."""
+def _episode_lab_upper_support(kernel: MarkKernel, lab_id: str) -> float:
+    """The largest uncapped episode lab loss the kernel can produce.
 
-    def allocated(components) -> float:
+    An episode cap at or above it never binds, and the lab view is then
+    linear in the components (``analytic_linear_eals``).
+    """
+
+    def allocated(components: Sequence[ComponentAmountLaw]) -> float:
+        """The most these components can allocate to the lab."""
         return math.fsum(
             _component_upper_support(component) * weight
             for component in components
             if (weight := (component.lab_loss_weights or {}).get(lab_id, 0.0)) > 0
         )
 
-    def members(outcomes, count) -> float:
+    def members(outcomes: Sequence[JointMarkOutcome], count: float) -> float:
+        """The most ``count`` members can allocate to the lab, each taking
+        the outcome that allocates most."""
         tops = [allocated(outcome.components) for outcome in outcomes]
         top = max(tops, default=0.0)
         return 0.0 if top == 0 or count == 0 else top * count
@@ -357,13 +419,17 @@ def _episode_lab_upper_support(kernel, lab_id: str) -> float:
     return episode
 
 
-def _lab_parts(components, lab_id: str):
+def _lab_parts(
+    components: Sequence[ComponentAmountLaw], lab_id: str
+) -> tuple[float, float, str | None] | None:
     """The fixed lab amount and the scale of one shared stochastic total.
 
     Returns ``(fixed, scale, total)``: the lab's episode allocation is
     ``fixed + scale * total`` when every stochastic lab-allocated component
     shares one severity law and rank group with no pre-cap multiplier, as a
-    shared total partitioned by fixed shares is. Otherwise returns None.
+    shared total partitioned by fixed shares is. ``total`` is that severity
+    law's JSON encoding, None when no stochastic component is allocated to the
+    lab. Otherwise returns None.
     """
     fixed, scale, total, rank = 0.0, 0.0, None, None
     for component in components:
@@ -389,8 +455,15 @@ def _lab_parts(components, lab_id: str):
     return fixed, scale, total
 
 
-def capped_episode_lab_mean(kernel, aggregate) -> tuple[float, float] | None:
+def capped_episode_lab_mean(
+    kernel: MarkKernel, aggregate: AggregateLabLossLaw
+) -> tuple[float, float] | None:
     """Mean of one episode's capped lab loss, ``E[min(s*T + k + A, c)]``.
+
+    In methodology.md, "The equation", this is the mean of one incident's
+    ``min(provider-borne_i + eta * other_i, lab_cap)``: ``T`` is the
+    incident's severity draw and ``s`` the sum of its components' shares
+    times their lab weights (one if provider-borne, else ``eta``).
 
     Returns ``(mean, error_bound)``, where ``error_bound`` certifies the
     numerical integration error (``_capped_branch_mean``). ``T`` is the shared
@@ -424,11 +497,11 @@ def capped_episode_lab_mean(kernel, aggregate) -> tuple[float, float] | None:
         * kernel.unit_probability
         * math.fsum(row.probability for row in cluster.support if row.count == 1)
     )
-    other = (
-        repr(aggregate.amount)
-        if aggregate.amount is not None
-        else aggregate.severity.model_dump_json()
-    )
+    if aggregate.amount is not None:
+        other = repr(aggregate.amount)
+    else:
+        assert aggregate.severity is not None
+        other = aggregate.severity.model_dump_json()
     branches = [(1 - member, _capped_branch_mean(other, None, 0.0, base, cap))]
     for outcome in kernel.member_outcomes:
         if outcome.probability == 0 or member == 0:
@@ -498,7 +571,7 @@ def _knots(law: NativeSeverityLaw) -> set[float]:
 
 
 def _monotone_integral(
-    integrand, edges: np.ndarray, base: float
+    integrand: Callable[[np.ndarray], np.ndarray], edges: np.ndarray, base: float
 ) -> tuple[float, float] | None:
     """Integral of a non-increasing integrand over ``edges``, with its error bound.
 
@@ -578,6 +651,7 @@ def _capped_branch_mean(
     )
 
     def conditional(amount: float) -> float:
+        """``g(amount)``: the capped mean given the aggregate amount."""
         if amount >= limit:
             return cap
         if shared is None:
@@ -609,6 +683,7 @@ def _capped_branch_mean(
     )
 
     def integrand(amounts: np.ndarray) -> np.ndarray:
+        """``F_T((L - a)/scale) * S_A(a)`` at each amount ``a``."""
         return shared.cdf((limit - amounts) / scale) * (1.0 - aggregate.cdf(amounts))
 
     base = conditional(0.0)
@@ -619,6 +694,8 @@ def _capped_branch_mean(
 
 
 def _finite_mean(sampler: SeveritySampler) -> float | None:
+    """The law's analytic mean, or None where an uncapped GPD shape of at
+    least 1 leaves it infinite."""
     if any(shape >= 1 for shape in uncapped_infinite_variance_gpd_shapes(sampler)):
         return None
     return sampler.analytic_mean()
@@ -667,14 +744,53 @@ def analytic_linear_eals(
     annual: bool = True,
     episodes: bool = True,
 ) -> AnalyticEals:
-    """Integrate complete native marks without using realized count means.
+    """One state's analytic annual mean in every linear view: the state's
+    term of the EAL in methodology.md, "The equation".
 
-    Episode terms are the annual rate times an episode's mean. An origin's
-    annual lab law adds its mean times the probability of at least one
-    episode in a year (``at_least_one_probability``), whose certified
-    integration error enters the view's bound; ``annual=False`` leaves it
-    out, for a mean that is linear in the expected count, and
-    ``episodes=False`` keeps only it.
+    For a joint state ``z`` the methodology sums over scenarios ``s``::
+
+        Lambda_bar_s * E[X_s | z] + E_Z[Pr(N_s >= 1)] * E[min(H_s, lab_cap)]
+
+    This function returns that sum over the compiled state's origins, by
+    view. Each term is read from the laws:
+
+    - ``Lambda_bar_s`` is ``incident.annual_rate``, the expected annual count
+      integrated along the state's path and, for a law with a parameter rank,
+      over that rank. No realized count enters, so the mean does not depend
+      on the seed.
+    - ``E[X_s | z]`` is one episode's mean loss in the view. Over the
+      origin's segments by mark weight, it adds each component's mean amount
+      (``component_amount_mean``) times the component's weight in the view
+      (``_coefficient``), its outcome's probability and the expected member
+      count. A member outcome with an identified gross total contributes
+      that total to ``gross`` in place of its components.
+    - A lab view whose episode cap can bind is not linear in the components.
+      Its episode mean, ``E[min(provider-borne + eta * other, lab_cap)]``, is
+      integrated as a whole (``capped_episode_lab_mean``), and the components
+      then have weight zero in that view.
+    - ``E_Z[Pr(N_s >= 1)]`` is ``at_least_one_probability``, and
+      ``E[min(H_s, lab_cap)]`` the mean of each annual lab law, whose cap is
+      part of the law. The product enters the lab and gross views only
+      (``annual_views``).
+
+    ``capability_mixture.native_mixture_mean`` weights the states' means by
+    ``w_z``. "Numerical execution and outputs" (Analytic EAL) states the
+    precision: closed form, except that a capped lab mean and an annual
+    term's probability carry a certified integration error, returned per view
+    in ``AnalyticEals.error_bounds``.
+
+    The result omits a view that has no analytic mean here, which leaves its
+    EAL to the simulated years: the policy and occurrence views
+    (``financial``, ``oep_*``, ``risk_unit::``), a view the compiled state
+    withholds, and a view reached by a component whose mean is infinite, by a
+    member outcome whose composition is incomplete or whose overlap is
+    unresolved, by a capped lab mean or an annual term's probability that
+    cannot be certified, by an annual term under a count experiment that
+    changes the count's marginal law, or by a sum beyond the floating-point
+    range.
+
+    ``annual=False`` leaves the annual term out, for a mean that is linear in
+    the expected count, and ``episodes=False`` keeps only it.
     """
     bounds: dict[str, float] = {}
     estimates = {
@@ -771,9 +887,16 @@ def analytic_linear_eals(
                 outcome: JointMarkOutcome,
                 probability: float,
                 *,
-                target=terms,
-                source_public_status=segment.source_public_status,
-            ):
+                target: list[
+                    tuple[ComponentAmountLaw | None, float, JointMarkOutcome | None]
+                ] = terms,
+                source_public_status: str | None = segment.source_public_status,
+            ) -> None:
+                """Add a member outcome's terms at ``probability``, the
+                expected number of members taking it per episode: its
+                identified gross total, if any, and each of its components.
+                An outcome that does not identify every view withholds the
+                views it leaves open."""
                 if probability == 0:
                     return
                 if outcome.identified_gross_total is not None:

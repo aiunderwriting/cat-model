@@ -1,10 +1,33 @@
-"""Scientific incident specifications, independent of evidence origin."""
+"""Scientific incident specifications, independent of evidence origin.
+
+These records are what a setup freezes and the engine reads. They follow
+methodology.md, "The equation":
+
+- ``JointState`` is one joint state ``z`` with its weight ``w_z``: a
+  capability condition (``EntityPath``) and one respondent's laws.
+- ``IncidentLaw`` is one scenario's law in a state. Its count ``N_s`` has the
+  expected annual count ``Lambda_s`` of "Event populations and frequency":
+  a reference rate, a ``LocalResponse`` to capability and one
+  ``IncidentSegment`` per exposure interval. ``ParameterRankLaw`` is the count
+  law ``Q_{r,s}`` that each simulated year reads at its rank.
+- ``MarkKernel`` is the mark of one incident: its members' outcomes
+  (``JointMarkOutcome``), whose components hold the severity ``X_{s,i}``
+  (``catmodel.contracts.components``), and for authored setups the count of
+  members (``ClusterCount``).
+- ``Alternative`` is an arm compared with the reference, with its
+  ``CountExperiment`` where it has one, and ``ExecutionPlan`` freezes what a
+  run simulates.
+
+``Record`` is their common base. The view names the records refer to are
+defined in docs/incident-accounting.md, and IDs in capitals name entries of
+the assumption register, assumptions.md.
+"""
 
 from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Hashable, Mapping, Sequence
 from types import NoneType, UnionType
 from typing import (
     Annotated,
@@ -49,6 +72,8 @@ from catmodel.hashing import canonical_json_sha256
 
 
 def _number(value: object) -> object:
+    """Pass a JSON number through and refuse anything else, a bool
+    included, before pydantic can coerce it to a float."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("quantities must be finite JSON numbers")
     return value
@@ -80,6 +105,7 @@ class Record(SharedFieldsSet):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     def digest(self) -> str:
+        """The SHA-256 of the record's canonical JSON encoding."""
         return canonical_json_sha256(self.model_dump(mode="json"))
 
     @model_validator(mode="wrap")
@@ -87,6 +113,8 @@ class Record(SharedFieldsSet):
     def finite_json_record(
         cls, value: object, handler: ModelWrapValidatorHandler[Self]
     ) -> Self:
+        """Validate the record, then refuse one that JSON cannot encode
+        (the class docstring says which fields are encoded)."""
         record = handler(value)
         # Encoding refuses a number that is not finite; the check needs
         # neither the canonical key order nor a digest.
@@ -145,13 +173,26 @@ def _record_fields(model: type[Record]) -> set[str] | None:
         return _RECORD_FIELDS[model]
 
 
-def require_unique(values, label: str) -> None:
+def require_unique(values: Collection[Hashable], label: str) -> None:
     """Refuse repeated ``values``, naming them by ``label``."""
     if len(set(values)) != len(values):
         raise ValueError(f"{label} must be unique")
 
 
-def _component_relations(components, obligations, payments, memberships) -> None:
+def _component_relations(
+    components: Sequence[ComponentAmountLaw],
+    obligations: Sequence[ComponentObligation],
+    payments: Sequence[ComponentPayment],
+    memberships: Sequence[PolicyMembership],
+) -> None:
+    """Refuse financial relations that do not fit one mark's components.
+
+    Every obligation, payment and policy membership names a component of the
+    mark, and no two share a key (component and entity, or component and
+    contract). A payment is at most its entity's obligation for the
+    component, and a component's payments sum to at most one, so unique harm
+    is recovered once (docs/incident-accounting.md, "Financial routing").
+    """
     identifiers = {row.component_id for row in components}
     if any(
         row.component_id not in identifiers
@@ -187,7 +228,14 @@ def _component_relations(components, obligations, payments, memberships) -> None
             )
 
 
-def _payment_kernel_relations(components, obligations, payments, kernel) -> None:
+def _payment_kernel_relations(
+    components: Sequence[ComponentAmountLaw],
+    obligations: Sequence[ComponentObligation],
+    payments: Sequence[ComponentPayment],
+    kernel: NativePaymentKernel | None,
+) -> None:
+    """Refuse a native payment kernel that names a component the mark lacks,
+    or one that authored obligations or payments already route."""
     if kernel is None:
         return
     kernel_ids = set(kernel.liability_component_ids) | set(kernel.direct_component_ids)
@@ -200,6 +248,14 @@ def _payment_kernel_relations(components, obligations, payments, kernel) -> None
 
 
 class Entity(Record):
+    """A lab, AI model, operator, deployment or population named in a
+    setup's scope.
+
+    ``status`` marks it ``actual`` or ``hypothetical``; both use the same
+    mathematics. The entities named in ``related_entity_ids`` enter a compiled
+    state's identity together with it (``scientific_projection``).
+    """
+
     entity_id: RequiredIdentifier
     kind: Literal["model", "lab", "operator", "deployment", "population"]
     related_entity_ids: tuple[RequiredIdentifier, ...] = ()
@@ -209,10 +265,17 @@ class Entity(Record):
     status: Literal["actual", "hypothetical"]
 
     def scientific_projection(self) -> dict[str, object]:
+        """The entity without its display name and status, which change no
+        result: what a compiled state's conditional key reads."""
         return self.model_dump(mode="json", exclude={"display_name", "status"})
 
 
 class CapabilityScale(Record):
+    """A capability coordinate that entity paths are measured on: the
+    quantity, its unit, the reference that fixes the scale and the protocol
+    that measures it. The main pipeline's scale is general ECI
+    (methodology.md, "Observable capability conditioning")."""
+
     scale_id: RequiredIdentifier
     quantity_definition: RequiredString
     unit: RequiredString
@@ -221,6 +284,9 @@ class CapabilityScale(Record):
 
 
 class DeploymentBinding(Record):
+    """One deployment of a model: who uses it, with which tools and
+    permissions, and under what human oversight."""
+
     deployment_id: RequiredIdentifier
     model_id: RequiredIdentifier
     use_population: RequiredString
@@ -229,6 +295,18 @@ class DeploymentBinding(Record):
 
 
 class Population(Record):
+    """A scenario's declared loss population in one study.
+
+    It fixes what one incident is (``initiating_unit``, ``terminal_unit``),
+    what its loss measures (``severity_unit``, ``monetary_basis``,
+    ``currency``) and whose loss counts (``accounting_standing``).
+    ``threshold`` and ``threshold_comparator``, declared together, are the
+    loss a terminal member's total must reach (``ge``) or exceed (``gt``) to
+    qualify, such as the admission threshold of methodology.md, "Loss
+    taxonomy" (``POP-ADMISSION``). Compilation refuses a law whose member
+    support can fall short of it (``catmodel.simulation.incident``).
+    """
+
     scenario_id: RequiredIdentifier
     definition: RequiredString
     causal_qualification: RequiredString
@@ -246,12 +324,24 @@ class Population(Record):
 
     @model_validator(mode="after")
     def threshold_pair(self) -> Self:
+        """A threshold and its comparison are declared together or not at
+        all."""
         if (self.threshold is None) != (self.threshold_comparator is None):
             raise ValueError("threshold and comparison must be declared together")
         return self
 
 
 class ReportPopulationBinding(Record):
+    """The stated basis on which a law of one scenario reports losses under
+    another scenario's population.
+
+    A component or member outcome can name report populations
+    (``scenario_ids``). Where the target's definition differs from the
+    source's, compilation needs this binding, which asserts that both
+    populations count the same terminal members; it cannot convert a
+    currency, monetary basis, accounting standing or unit.
+    """
+
     source_scenario_id: RequiredIdentifier
     target_scenario_id: RequiredIdentifier
     scope: Literal["same_terminal_members"] = "same_terminal_members"
@@ -259,6 +349,17 @@ class ReportPopulationBinding(Record):
 
 
 class Evidence(Record):
+    """One evidence record behind a law.
+
+    ``origin`` says what it is: an admitted observation, a fitted law, an
+    elicited judgment or a stipulation (methodology.md, "Purpose and scope").
+    The record holds the digests of the original and the selected content,
+    what the evidence targets and is conditioned on, its units, how it was
+    acquired, how it is carried into the laws that use it (``transport``),
+    and its review, reliance and rights statements. Laws name their evidence
+    by ``evidence_id``.
+    """
+
     evidence_id: RequiredIdentifier
     origin: Literal["observation", "fit", "elicitation", "stipulation"]
     original_sha256: Sha256Digest
@@ -275,12 +376,24 @@ class Evidence(Record):
 
 
 class PathKnot(Record):
+    """One point of an entity path: the coordinate ``value`` on the path's
+    scale at ``time``, a fraction of the study period, with the model
+    revision in force there where one is known."""
+
     time: Probability
     value: Coordinate
     model_revision: RequiredString | None = None
 
 
 class EntityPath(Record):
+    """An entity's coordinate on one capability scale through the study
+    period: the capability condition ``c`` of methodology.md, "The equation".
+
+    The knots run from time 0 to time 1 in strictly increasing order and are
+    read linearly or as steps. A law's response curve is integrated along the
+    path of the law's entity (``catmodel.simulation.incident``).
+    """
+
     entity_id: RequiredIdentifier
     scale_id: RequiredIdentifier
     history_status: Literal["stipulated", "captured"]
@@ -290,6 +403,8 @@ class EntityPath(Record):
 
     @model_validator(mode="after")
     def complete_ordered_path(self) -> Self:
+        """The knots cover the whole study period in strictly increasing
+        time."""
         if self.knots[0].time != 0 or self.knots[-1].time != 1:
             raise ValueError("entity paths must cover the complete study period")
         if any(a.time >= b.time for a, b in zip(self.knots, self.knots[1:])):
@@ -314,6 +429,9 @@ def last_slope_cap(coordinates: Sequence[float]) -> float:
 
 
 class ResponsePoint(Record):
+    """One point of a response curve: the rate multiplier at a coordinate
+    ``value``."""
+
     value: Coordinate
     multiplier: Positive
 
@@ -336,6 +454,8 @@ class LocalResponse(Record):
 
     @model_validator(mode="after")
     def ordered_points(self) -> Self:
+        """The coordinates strictly increase, and a conditioned annual
+        kernel's multipliers are all one."""
         if self.domain == "conditional_annual_kernel" and any(
             point.multiplier != 1 for point in self.points
         ):
@@ -348,6 +468,9 @@ class LocalResponse(Record):
 
 
 class UnitCountMass(Record):
+    """One point of a cluster count's support: a count of potential members
+    and its probability."""
+
     count: int = Field(ge=0, strict=True)
     probability: Probability
 
@@ -362,6 +485,8 @@ class ClusterCount(Record):
 
     @model_validator(mode="after")
     def identified_law(self) -> Self:
+        """The support is complete: distinct counts whose probabilities sum
+        to one."""
         if not self.support:
             raise ValueError("finite cluster counts require their complete support")
         require_unique([row.count for row in self.support], "cluster count support")
@@ -372,10 +497,27 @@ class ClusterCount(Record):
         return self
 
     def expected_count(self) -> float:
+        """The mean count of potential members."""
         return math.fsum(row.count * row.probability for row in self.support)
 
 
 class JointMarkOutcome(Record):
+    """One outcome a member of an episode can take, with its probability.
+
+    ``components`` are the member's distinct loss items, whose amount laws
+    hold the severity. ``identified_gross_total`` states the member's unique
+    gross where the components do not add up to it. A composition that is
+    incomplete, or an overlap that is unresolved, leaves every view but gross
+    unavailable, and gross too without an identified total. ``scenario_ids``
+    name the report populations the member's losses fall under, the law's own
+    scenario when empty.
+
+    The policy views read ``obligations``, ``payments`` and ``memberships``,
+    or a ``payment_kernel`` in their place for the components it names, and
+    only where ``financial_mapping_complete`` says the routing is whole
+    (docs/incident-accounting.md, "Financial routing").
+    """
+
     probability: Probability
     components: tuple[ComponentAmountLaw, ...] = ()
     identified_gross_total: Nonnegative | None = None
@@ -390,6 +532,10 @@ class JointMarkOutcome(Record):
 
     @model_validator(mode="after")
     def physical_component_ids(self) -> Self:
+        """Component and report population IDs are distinct, the financial
+        relations fit the components (``_component_relations``,
+        ``_payment_kernel_relations``), and an incomplete composition states
+        its gross total."""
         require_unique(self.scenario_ids, "scenario report population IDs")
         _payment_kernel_relations(
             self.components, self.obligations, self.payments, self.payment_kernel
@@ -409,6 +555,14 @@ class JointMarkOutcome(Record):
 
 
 class JointClusterOutcome(Record):
+    """One branch of an explicit joint cluster.
+
+    With ``probability`` the episode has exactly these ``members``, each of
+    conditional probability one, and these branch-specific campaign
+    components with their financial routing. The branch fixes the member
+    count, so a kernel with branches has no ``ClusterCount``.
+    """
+
     probability: Probability
     members: tuple[JointMarkOutcome, ...]
     campaign_components: tuple[ComponentAmountLaw, ...] = ()
@@ -420,6 +574,9 @@ class JointClusterOutcome(Record):
 
     @model_validator(mode="after")
     def conditional_joint_mark(self) -> Self:
+        """Every member has conditional probability one, the branch's
+        campaign component IDs are distinct and its financial relations fit
+        them."""
         _payment_kernel_relations(
             self.campaign_components,
             self.campaign_obligations,
@@ -444,6 +601,30 @@ class JointClusterOutcome(Record):
 
 
 class MarkKernel(Record):
+    """The mark of one initiating episode: everything about an incident
+    beyond the fact that it began.
+
+    An episode has campaign-level terms and members. The campaign terms are
+    ``campaign_components``, drawn once per episode, and
+    ``campaign_lab_losses``, one aggregate lab amount per lab that adds to the
+    episode's lab loss under its episode cap. The members follow one of two
+    laws, never both:
+
+    - ``cluster`` gives the count of potential members and
+      ``member_outcomes`` each member's outcome law, whose probabilities sum
+      to one;
+    - ``explicit_joint_members`` lists branches, whose probabilities sum to
+      one, each with its own members and campaign components.
+
+    An episode has members only if it passes the shared gate
+    (``shared_probability``, once per episode), and each potential member is
+    realized with ``unit_probability``. In a context-bound setup every
+    incident is one member of probability one, so the kernel is one severity
+    draw ``X_{s,i}`` split into components by shares (methodology.md, "The
+    equation"). ``gate_meaning``, ``selection_assumption`` and
+    ``displacement_assumption`` record what the gates and counts assume.
+    """
+
     cluster: ClusterCount | None = None
     shared_probability: Probability
     unit_probability: Probability
@@ -464,6 +645,10 @@ class MarkKernel(Record):
 
     @model_validator(mode="after")
     def complete_joint_support(self) -> Self:
+        """The kernel has exactly one member law, whose probabilities sum
+        to one; its campaign component IDs and aggregate lab targets are
+        distinct, also across branches; and its financial relations fit its
+        campaign components."""
         require_unique(
             [law.lab_id for law in self.campaign_lab_losses], "aggregate lab targets"
         )
@@ -512,6 +697,8 @@ class MarkKernel(Record):
         return self
 
     def expected_member_count(self) -> float:
+        """The mean count of potential members per episode, before either
+        gate."""
         if self.explicit_joint_members:
             return math.fsum(
                 branch.probability * len(branch.members)
@@ -521,6 +708,8 @@ class MarkKernel(Record):
         return self.cluster.expected_count()
 
     def possible_member_outcomes(self) -> tuple[JointMarkOutcome, ...]:
+        """The member outcomes of positive probability, over every branch
+        of positive probability."""
         if self.explicit_joint_members:
             return tuple(
                 member
@@ -534,6 +723,17 @@ class MarkKernel(Record):
 
 
 class IncidentSegment(Record):
+    """One exposure interval ``T_j`` of an incident law.
+
+    ``start`` and ``end`` are fractions of the study period.
+    ``reference_exposure_share`` is the share ``e_j`` of the reference
+    exposure the interval holds and ``initiation_probability`` its initiation
+    gate ``q_j`` (methodology.md, "Event populations and frequency").
+    ``kernel`` is the mark of an incident that begins in the interval. The
+    source model's identity, revision and public status at initiation are
+    given together or not at all and hold through the interval.
+    """
+
     start: Probability
     end: Probability
     reference_exposure_share: Probability
@@ -553,6 +753,8 @@ class IncidentSegment(Record):
 
     @model_validator(mode="after")
     def interval(self) -> Self:
+        """The interval has positive duration, and the source model's
+        identity, revision and public status come together."""
         if self.start >= self.end:
             raise ValueError("incident segments must have positive duration")
         source = (
@@ -602,6 +804,32 @@ class ParameterRankLaw(Record):
 
 
 class IncidentLaw(Record):
+    """One origin's conditional law in a joint state: the count and marks of
+    a scenario's incidents given the state.
+
+    The expected annual count is that of methodology.md, "Event populations
+    and frequency"::
+
+        Lambda = lambda * sum_j e_j * q_j * (1/|T_j|) * int_{T_j} response(c(t)) dt
+
+    ``reference_annual_rate`` is ``lambda``, ``response`` the capability
+    response curve, read along the path of ``entity_id``, and each of
+    ``segments`` one interval ``T_j`` with its share ``e_j`` and gate ``q_j``
+    (``IncidentSegment``). ``input_stage`` says whether ``lambda`` counts
+    attempts, which the gates thin, or already-qualifying incidents, whose
+    gates are one. In context-bound setups everything but ``lambda`` is one.
+
+    The count ``N_s`` is Poisson at ``Lambda``, or negative binomial with the
+    fixed variance-to-mean ratio ``count_variance_to_mean``. A
+    ``parameter_rank`` makes ``Lambda`` the year's value ``Q(Phi(k * a))`` of
+    "The equation": the reference rate, the count law's mean, times
+    ``Q(u) / E[Q(U)]`` at the year's rank. Each incident takes its mark from
+    its segment's kernel. ``annual_lab_losses`` are the lab's annual business
+    loss ``H_s``, drawn once in a year with at least one incident
+    (``ACC-LAB-ANNUAL-BUSINESS-LOSS``), and ``unavailable_lab_losses`` name
+    the labs whose loss the law does not identify.
+    """
+
     origin_id: RequiredIdentifier
     scenario_id: RequiredIdentifier
     entity_id: RequiredIdentifier
@@ -637,6 +865,11 @@ class IncidentLaw(Record):
 
     @model_validator(mode="after")
     def unique_rate_authority(self) -> Self:
+        """The count family and its variance-to-mean ratio agree, the
+        segments are ordered without overlap and hold at most the whole
+        reference exposure, and only a Poisson count of attempted initiators
+        is thinned by initiation gates. Annual lab targets are distinct and
+        need one source status across the segments."""
         require_unique(
             [law.lab_id for law in self.annual_lab_losses], "annual lab targets"
         )
@@ -683,12 +916,30 @@ class IncidentLaw(Record):
 
 
 class PopulationAbsence(Record):
+    """Why a joint state has no law for a population of the scope.
+
+    ``structural_zero`` is an authored zero. ``unavailable`` is a missing
+    input: the scenario's views and the pooled views are then withheld with
+    ``reason``, never reported as zero.
+    """
+
     scenario_id: RequiredIdentifier
     disposition: Literal["structural_zero", "unavailable"]
     reason: RequiredString
 
 
 class JointState(Record):
+    """One joint state ``z`` of methodology.md, "The equation": a capability
+    condition and one respondent's conditional laws, with its weight ``w_z``.
+
+    ``entity_paths`` give the capability condition and ``laws`` one incident
+    law per origin, each with a path for its entity. A population of the
+    scope has a law or an entry in ``absent_populations``, never both. The
+    reported distribution mixes the states by ``weight``; a state is one point
+    of joint support, so no independence between trajectories, respondents
+    and physical factors is imposed ("Dependence and capability mixture").
+    """
+
     state_id: RequiredIdentifier
     epistemic_group_id: RequiredIdentifier
     sampling_group_id: RequiredIdentifier | None = Field(
@@ -721,6 +972,10 @@ class JointState(Record):
 
     @model_validator(mode="after")
     def unique_bindings(self) -> Self:
+        """Paths, origins, borrowed leaves and population dispositions are
+        distinct; every law has its entity's path; no population has both a
+        law and an absence; and a state left out of the lab-loss views names
+        its sampling group."""
         require_unique(
             [row.entity_id for row in self.entity_paths], "entity path bindings"
         )
@@ -749,11 +1004,25 @@ class JointState(Record):
 
 
 class LawOverride(Record):
+    """A law that an alternative puts in one joint state, in place of the
+    state's reference law of the same origin and scenario."""
+
     state_id: RequiredIdentifier
     law: IncidentLaw
 
 
 class CountExperiment(Record):
+    """A count-dependence experiment of an alternative (methodology.md,
+    "Dependence and capability mixture").
+
+    ``origin_groups`` assigns each origin to a group whose origins share one
+    factor per simulated year. ``fixed_marginal_gaussian`` couples the counts'
+    uniforms through a Gaussian copula with ``correlation`` and keeps each
+    count's marginal law. ``shared_gamma_intensity`` multiplies each rate by
+    the group's gamma factor of mean one and ``coefficient_of_variation``,
+    which changes the marginal law.
+    """
+
     kind: Literal["fixed_marginal_gaussian", "shared_gamma_intensity"]
     origin_groups: Frozen[dict[RequiredIdentifier, RequiredIdentifier]]
     correlation: Probability | None = None
@@ -761,6 +1030,8 @@ class CountExperiment(Record):
 
     @model_validator(mode="after")
     def distinct_mechanisms(self) -> Self:
+        """The experiment declares its origin groups and the one parameter
+        of its kind."""
         if not self.origin_groups:
             raise ValueError("a count experiment must declare its origin groups")
         if self.kind == "fixed_marginal_gaussian":
@@ -792,6 +1063,8 @@ class Alternative(Record):
 
     @model_validator(mode="after")
     def coherent_terms(self) -> Self:
+        """A count experiment names its matched control, and declared
+        state weights sum to one."""
         if self.count_experiment is not None and self.matched_control_id is None:
             raise ValueError("a count experiment must name its matched control")
         if self.state_weights is not None and not math.isclose(
@@ -802,6 +1075,10 @@ class Alternative(Record):
 
 
 class ExecutionRules(Record):
+    """What an execution does when a state's work exceeds its limit. The one
+    rule, ``abort_without_capture``, stops the run with an error and writes no
+    capture."""
+
     work_limit_exceedance: Literal["abort_without_capture"] = "abort_without_capture"
 
 
@@ -860,6 +1137,15 @@ def counts_lab_loss(view: str) -> bool:
 
 
 class ComparisonRequirement(Record):
+    """One frozen requirement to challenge an assumption (methodology.md,
+    "Sensitivity, validation and communication").
+
+    It names a comparison family, the scenarios and optionally the exact
+    views it affects, and what it holds fixed. A ``required`` one names the
+    arm that executes it. An ``unavailable`` or ``inapplicable`` one gives
+    the reason no arm does, so results disclose what was not challenged.
+    """
+
     family_id: RequiredIdentifier
     arm_id: RequiredIdentifier | None = None
     scenario_ids: tuple[RequiredIdentifier, ...]
@@ -874,6 +1160,9 @@ class ComparisonRequirement(Record):
 
     @model_validator(mode="after")
     def explicit_scope(self) -> Self:
+        """The scenario and view scopes are distinct and stated, and the
+        status agrees with the arm and reason: a required comparison has an
+        arm and no reason, any other a reason."""
         require_unique(self.scenario_ids, "comparison scenario scope")
         if self.affected_views is not None:
             require_unique(self.affected_views, "comparison view scope")
@@ -1014,6 +1303,19 @@ def check_numerical_controls(controls: Mapping[str, object]) -> None:
 
 
 class ExecutionPlan(Record):
+    """What a run simulates, frozen in the setup.
+
+    ``required_arms`` are the reference arm and the alternatives to run.
+    ``simulations`` is the simulated years per joint state and ``seed`` the
+    plan seed that keys every random stream; an arm may have its own years
+    (``simulations_by_arm``), numerical controls (``NUMERICAL_CONTROLS``)
+    and required states. ``requested_views`` are the observables computed
+    from every simulated year. ``comparison_requirements`` freeze the
+    comparison families the plan requests, executed or not
+    (methodology.md, "Numerical execution and outputs" and "Sensitivity,
+    validation and communication").
+    """
+
     plan_id: RequiredIdentifier
     required_arms: tuple[RequiredIdentifier, ...]
     reference_arm: RequiredIdentifier = "reference"
@@ -1038,6 +1340,10 @@ class ExecutionPlan(Record):
 
     @model_validator(mode="after")
     def frozen_requirements(self) -> Self:
+        """Arms, views and families are distinct; the reference arm is
+        required; per-arm settings and comparison requirements refer to
+        required arms; numerical controls are supported; and tail-gate views
+        are requested views."""
         require_unique(self.required_arms, "required comparison arms")
         require_unique(self.requested_views, "requested views")
         for view in self.requested_views:
@@ -1099,6 +1405,8 @@ class ExecutionPlan(Record):
         return self
 
     def for_arm(self, arm_id: str) -> ExecutionPlan:
+        """The plan as one required arm runs it: the arm's own simulated
+        years, and its numerical controls laid over the plan-wide ones."""
         if arm_id not in self.required_arms:
             raise ValueError("arm execution requires a frozen required arm")
         return self.model_copy(
@@ -1116,6 +1424,8 @@ class ExecutionPlan(Record):
     def required_states(
         self, arm_id: str, all_state_ids: tuple[str, ...]
     ) -> tuple[str, ...]:
+        """The joint states a required arm simulates: its declared
+        support, or every state when it declares none."""
         if arm_id not in self.required_arms:
             raise ValueError("state support requires a frozen required arm")
         return self.required_state_ids_by_arm.get(arm_id, all_state_ids)
