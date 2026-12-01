@@ -370,6 +370,12 @@ def replay(
 def summary(results_path: Path, output: Path) -> None:
     """Write a readable summary of one results file without recomputing it.
 
+    summary.md opens with the result's evidence basis (stipulated inputs,
+    synthetic answers or LLM-elicited judgments) and repeats it above every
+    table; summary.csv names it on every row. A withheld statistic reads
+    "withheld" in summary.md and keeps its value, status and reason in
+    summary.csv.
+
     summary.md and the long-format summary.csv hold EAL by scenario and by
     risk domain, each domain's expected numbers of large incidents where
     the results hold them, the sensitivity exhibits and every unavailable item

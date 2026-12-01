@@ -359,6 +359,7 @@ A changed law, ownership or occurrence grouping needs a new run.
 
 Before quoting a number, read in the results or the summary:
 
+- the evidence basis, which the summary states under its title and above every table ([readable summary](docs/setup-run-results.md#readable-summary)): a result on synthetic answers or on stipulated inputs is not a risk estimate, and one that records no evidence is not read as one;
 - `status`, `coverage` and `limitations`, and each statistic's status: a `withheld` or `unavailable` statistic is not zero ([frozen workflow](docs/setup-run-results.md#frozen-workflow));
 - `respondent_sampling`: an effect with |z| below 2 is within respondent-sampling noise;
 - `trajectory_quadrature`, before reporting a forecast comparison;

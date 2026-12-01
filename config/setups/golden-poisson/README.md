@@ -99,6 +99,8 @@ The largest occurrence payout is 50 with probability `1 − e^−0.1` and 0 othe
 
 ## Tolerances and statuses
 
+The statuses below are those of the two hand-derived levels, which the replay adds. At the default tail levels (0.9, 0.99, 0.995, 0.996 and 0.999) the run withholds 17 statistics, and the summary of the [README quickstart](../../../README.md#quickstart) prints `withheld` for each. The annual loss lies on a lattice of steps of 10, so a level close to a step of its distribution, such as 0.9 between `F(20) = 0.8977` and `F(30) = 0.9041`, gives a different quantile from batch to batch, and at the deepest levels a batch of 1,250 years holds fewer than the 10 years at or above the VaR that the gate asks for. `summary.csv` gives each statistic's reason.
+
 The analytic gross EAL must equal 14 to floating-point precision, an exceedance probability of exactly 0 must be reproduced exactly, and empirical VaR must equal the hand atom. Each other empirical quantity must lie within five standard errors of its hand value at 20,000 years. For TVaR at a known VaR the standard error is `sd((L − VaR)₊ − b (L − E[L])) / ((1 − α) √n)`, with `b` the exact coefficient (zero without an exact mean). For the gross coefficient it is `√(E[e² (L − E[L])²] / n) / Var(L)`, with `e = (L − VaR)₊ − E[(L − VaR)₊] − b (L − E[L])` the regression residual: about 0.008 at both levels.
 
 The tail convergence gate (`NUM-TAIL-GATE`) works on 16 batches of 1,250 years. A TVaR's expected half-width is `t₁₅,₀.₉₇₅` times its standard error: ±1.7% of the gross TVaR at 0.95 and ±3.4% at 0.98, and ±2.0% and ±4.4% of the payout TVaR, within the gate's 10%. At both levels every statistic is `available`.

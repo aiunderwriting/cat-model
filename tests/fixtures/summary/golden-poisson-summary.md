@@ -89,29 +89,21 @@ _Basis: stipulated inputs, not a risk estimate._
 | View | Level | VaR | VaR interval | TVaR | TVaR interval | Estimator | Years beyond VaR |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `financial` | 0.9 | withheld | withheld | 50.3 | 48.1 to 52.4 | β = 0 (no exact mean) | 1908 |
-| `financial` | 0.95 | 50 | 50 to 50 | 55.1 | 53.8 to 56.5 | β = 0 (no exact mean) | 98 |
-| `financial` | 0.98 | 50 | 50 to 50 | 62.9 | 59.6 to 66.2 | β = 0 (no exact mean) | 98 |
 | `financial` | 0.99 | 50 | 50 to 50 | 75.7 | 69.2 to 82.3 | β = 0 (no exact mean) | 98 |
 | `financial` | 0.995 | withheld | withheld | 101 | 94.6 to 108 | β = 0 (no exact mean) | 98 |
 | `financial` | 0.996 | withheld | withheld | withheld | withheld | β = 0 (no exact mean) | 5 |
 | `financial` | 0.999 | withheld | withheld | withheld | withheld | β = 0 (no exact mean) | 5 |
 | `gross` | 0.9 | withheld | withheld | 105 | 104 to 106 | β = 0.741 (regression) | 1926 |
-| `gross` | 0.95 | 100 | 100 to 100 | 118 | 116 to 120 | β = 0.137 (regression) | 688 |
-| `gross` | 0.98 | 110 | 110 to 110 | 137 | 133 to 142 | β = 0.1 (regression) | 209 |
 | `gross` | 0.99 | withheld | withheld | withheld | withheld | β = 0.0854 (regression) | 118 |
 | `gross` | 0.995 | withheld | withheld | withheld | withheld | β = 0.0752 (regression) | 99 |
 | `gross` | 0.996 | withheld | withheld | withheld | withheld | β = 0.0114 (regression) | 43 |
 | `gross` | 0.999 | withheld | withheld | withheld | withheld | β = 0.0071 (regression) | 13 |
 | `oep_financial` | 0.9 | withheld | withheld | 47.7 | 46 to 49.4 | β = 0 (no exact mean) | 1908 |
-| `oep_financial` | 0.95 | 50 | 50 to 50 | 50 | 50 to 50 | β = 0 (no exact mean) | 0 |
-| `oep_financial` | 0.98 | 50 | 50 to 50 | 50 | 50 to 50 | β = 0 (no exact mean) | 0 |
 | `oep_financial` | 0.99 | 50 | 50 to 50 | 50 | 50 to 50 | β = 0 (no exact mean) | 0 |
 | `oep_financial` | 0.995 | 50 | 50 to 50 | 50 | 50 to 50 | β = 0 (no exact mean) | 0 |
 | `oep_financial` | 0.996 | 50 | 50 to 50 | 50 | 50 to 50 | β = 0 (no exact mean) | 0 |
 | `oep_financial` | 0.999 | 50 | 50 to 50 | 50 | 50 to 50 | β = 0 (no exact mean) | 0 |
 | `oep_gross` | 0.9 | withheld | withheld | 95.9 | 92.8 to 99 | β = 0 (no exact mean) | 1908 |
-| `oep_gross` | 0.95 | 100 | 100 to 100 | 100 | 100 to 100 | β = 0 (no exact mean) | 0 |
-| `oep_gross` | 0.98 | 100 | 100 to 100 | 100 | 100 to 100 | β = 0 (no exact mean) | 0 |
 | `oep_gross` | 0.99 | 100 | 100 to 100 | 100 | 100 to 100 | β = 0 (no exact mean) | 0 |
 | `oep_gross` | 0.995 | 100 | 100 to 100 | 100 | 100 to 100 | β = 0 (no exact mean) | 0 |
 | `oep_gross` | 0.996 | 100 | 100 to 100 | 100 | 100 to 100 | β = 0 (no exact mean) | 0 |
