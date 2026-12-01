@@ -44,6 +44,31 @@ This table maps each line of the [methodology's one-page equation](methodology.m
 
 `setup.contextual_node.compile_contextual_node` compiles one node's answers into its incident law, and `setup.public_frontier` assembles the laws of every node and respondent into joint states.
 
+## Terms in the code and in the documentation
+
+The [glossary](docs/glossary.md) defines the model's terms. Where the code, the scenario files or the commands use another word for one of them, this table gives it.
+
+| In the code and files | In the methodology and glossary |
+| --- | --- |
+| `contextual`, as in `ContextualRiskInstrument` and `contextual-risk.json`; the `capability-risk` commands | The contextual path: questions about one named lab, AI model and deployment. |
+| `ContextualRiskNode`; a `node` in `catmodel.setup.contextual_node` | A scenario as one instrument asks about it, at one capability condition. |
+| `cell`, as in the `scenario-count:cells` markers | A scenario. A `cell_id` in a composition roster is a composition cell instead. |
+| `state`, `JointState`, `state_weights` | A joint state and its weight `w_z`. |
+| `episode`, as in `episode_cap` and `draw_episodes` | A simulated incident. |
+| `CampaignLaw`, `campaign_components` | The loss terms of an incident with several members, in authored setups. A scenario's "campaign" is an attacker's, and is one incident. |
+| `terminal_event_unit`, `terminal_unit`, `qualified_terminal`; "qualified unit" in a question | The counted unit. |
+| `occurrence`, as in `severity_occurrence_scope` and `occurrence_unit_id` | One incident, as the unit of severity. The `oep_*` views use occurrence in the insurance sense. |
+| `event_chain.cohort` | The year's risk set of opportunities. |
+| `origin_regime`, `misuse_role`, `failure_role` | The taxonomy's first two questions: what started it, and what the AI did. |
+| `provider` in a scenario file, as in the `provider` bearer | The lab. In `catmodel.llm` and `catmodel.collection`, a provider is an API provider. |
+| `source_model_status`; `capability_access` | The source status, `public` or `not_yet_public`; the exposure base that goes with it, `public` or `internal`. |
+| `fixed_controls` | The study's safeguards. |
+| `policy_period_start_utc`, `policy_period_end_utc` | The study year. |
+| `epistemic`, as in `epistemic_spread_calibration` and `epistemic_tail_scale`; `ParameterRankLaw` | Parameter uncertainty: a respondent's count law, read at one rank a year. |
+| `alternative`, `Alternative`, `alternative_id` | An arm other than the reference. |
+| `lab_compensation`; `lab_annual_business_loss` | The compensation share `η`; the annual business loss `H_s`. |
+| `welfare` | Societal harm. |
+
 ## Repository layout
 
 | Path | Holds |
