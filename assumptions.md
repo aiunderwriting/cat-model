@@ -656,7 +656,7 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 **Status.** `INITIAL_ESTIMATE`, judgment-dominant
 
-**Required sensitivity.** Catastrophe class: USD 10 trillion (below the IMF's January 2022 projection of USD 13.8 trillion cumulative output loss from COVID-19), USD 500 trillion (about global personal wealth; UBS Global Wealth Report 2025) and uncapped. A scenario-authored finite cap: its authored endpoints, or 75% and 125% of the cap. The enforcement leaf: a USD 50 billion endpoint stress (about the EU AI Act's Article 99(3) maximum).
+**Required sensitivity.** Catastrophe class: USD 10 trillion (below the IMF's January 2022 projection of USD 13.8 trillion cumulative output loss from COVID-19), USD 500 trillion (about global personal wealth; UBS Global Wealth Report 2025) and uncapped. A scenario-authored finite cap: its authored endpoints, or 75% and 125% of the cap. The enforcement leaf: a USD 50 billion endpoint stress (the EU AI Act's Article 99(3) maximum, 7% of turnover, at a turnover of about USD 714 billion).
 
 **Challenge mechanisms.** `uncapped_severity`, `severity_cap`, `severity_endpoint_stress`. Unavailable: A cap or endpoint challenge requires an authored outer cap or finite endpoint and a transform consistent with the retained qualification population; missing lower-threshold count/mark inputs are not inferred.
 

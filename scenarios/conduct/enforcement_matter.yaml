@@ -26,11 +26,16 @@ severity_governance:
   cap_posture: "uncapped"
   uncapped_endpoint_stress: 50000000000
   severity_cap_basis: >-
-    USD 50 billion is about the EU AI Act Article 99(3) maximum, 7% of the largest roster lab's
-    projected turnover of about USD 714 billion, and close to the combined GDPR 4% and Article 101
-    3% maxima on the same turnover. It is a stress, not a cap: one matter can combine several
-    regimes and authorities, US civil penalties accrue per violation, and Article 99(7) does not bar
-    a further fine for the same infringement, so the base severity is uncapped.
+    USD 50 billion is the EU AI Act Article 99(3) maximum, 7% of total worldwide annual turnover,
+    for an undertaking with turnover of about USD 714 billion; the GDPR 4% and AI Act Article 101
+    3% maxima on that turnover add up to the same amount. That turnover is the one at which the 7%
+    maximum equals the stress, not a forecast. It is about 1.8 times the USD 402.8 billion that
+    Alphabet, Google's parent and the largest undertaking among the five roster labs, reported for
+    2025 (Alphabet Inc., fourth quarter and fiscal year 2025 results), which leaves room for
+    turnover to grow before a fine on study-year conduct is set. It is a stress, not a cap: one
+    matter can combine several regimes and authorities, US civil penalties accrue per violation,
+    and Article 99(7) does not bar a further fine for the same infringement, so the base severity
+    is uncapped.
   evidence_refs: ["assumptions.md#severity-and-tails"]
 frequency_semantics:
   counting_identity: >-
