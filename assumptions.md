@@ -8,9 +8,9 @@ This register states each assumption the model makes, the reasoning or evidence 
 
 The Challenge mechanisms field restates the catalog in [`sensitivity_catalog.py`](src/catmodel/setup/sensitivity_catalog.py): the sensitivity families that challenge the entry (`SENSITIVITY_FAMILIES`), the reason a required challenge is unavailable, or the check that stands in for a study alternative. `tests/test_assumption_register_sensitivity.py` keeps the two in step.
 
-A run executes only the arms its frozen plan declares. Public-study import (`catmodel setup import --study`) freezes every catalog family as a comparison requirement. By default it selects `public_forecast`, `model_pooling_leave_one_out`, `tail_shape`, `uncapped_severity`, `exposure_scale` and `safeguard_level` (`DEFAULT_CONTEXT_BOUND_FAMILIES`). The last two stay unavailable until their separately collected variant studies are imported. Select the lab-loss families, `lab_loss_cap` and `lab_loss_provider_only`, whenever lab loss is reported. Fixed-anchor contextual import (`catmodel setup import --run-directory`) executes only its reference arm.
+A run executes only the arms its frozen plan declares. Public-study import (`catmodel setup import --study`) freezes every catalog family as a comparison requirement. By default it selects `public_forecast`, `model_pooling_leave_one_out`, `tail_shape`, `uncapped_severity`, `exposure_scale` and `safeguard_level` (`DEFAULT_CONTEXTUAL_FAMILIES`). The last two stay unavailable until their separately collected variant studies are imported. Select the lab-loss families, `lab_loss_cap` and `lab_loss_provider_only`, whenever lab loss is reported. Fixed-anchor contextual import (`catmodel setup import --run-directory`) executes only its reference arm.
 
-Every context-bound plan also freezes the challenges that no such setup executes (`CONTEXT_BOUND_UNAVAILABLE_CHALLENGES`) as unavailable requirements keyed by register ID, so comparison coverage cannot read complete ([methodology](methodology.md#sensitivity-validation-and-communication)).
+Every contextual plan also freezes the challenges that no such setup executes (`CONTEXTUAL_UNAVAILABLE_CHALLENGES`) as unavailable requirements keyed by register ID, so comparison coverage cannot read complete ([methodology](methodology.md#sensitivity-validation-and-communication)).
 
 ## Population and accounting
 
@@ -276,7 +276,7 @@ Every context-bound plan also freezes the challenges that no such setup executes
 
 **Assumption.** Authored `LocalResponse` curves interpolate in value or log between their points. `last_slope` continues the top segment for one top-anchor spacing above the highest point (`LAST_SLOPE_CAP_SPACINGS`) and is flat beyond; every curve is flat below its lowest point.
 
-**Rationale.** The form is authored and has no empirical validation. Uncapped, an exponential continuation under a heavy-tailed path has no finite mean. Neither context-bound route uses the continuation.
+**Rationale.** The form is authored and has no empirical validation. Uncapped, an exponential continuation under a heavy-tailed path has no finite mean. Neither contextual route uses the continuation.
 
 **Status.** `INITIAL_ESTIMATE`
 
@@ -698,7 +698,7 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 ### DEP-CONDITIONAL-INDEPENDENCE
 
-**Assumption.** Given its capability anchor or public trajectory and the shared respondent identity, a context-bound setup treats distinct nodes and source-status populations as conditionally independent, with explicit physical origin sharing.
+**Assumption.** Given its capability anchor or public trajectory and the shared respondent identity, a contextual setup treats distinct nodes and source-status populations as conditionally independent, with explicit physical origin sharing.
 
 **Rationale.** No empirical evidence establishes residual conditional independence. Each incident belongs wholly to one leaf (`POP-WHOLE-INCIDENT`), so no incident starts events in two nodes.
 

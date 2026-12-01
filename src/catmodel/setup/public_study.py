@@ -1232,7 +1232,7 @@ def import_public_frontier_study(
 
     The forecast is integrated over the study's trajectory nodes with their
     frozen base weights. ``comparison_families=None`` selects the compact
-    context-bound default (``DEFAULT_CONTEXT_BOUND_FAMILIES``). Forecast
+    contextual default (``DEFAULT_CONTEXTUAL_FAMILIES``). Forecast
     alternatives reweight the same nodes by their exact quadrature weights; cap
     stresses come from the repository's severity governance only where it
     matches the frozen node. Each of ``variant_studies`` is a public study of

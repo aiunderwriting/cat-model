@@ -1,4 +1,4 @@
-"""Context-bound questions preserve complete matched economic judgments."""
+"""Contextual questions preserve complete matched economic judgments."""
 
 import copy
 import json

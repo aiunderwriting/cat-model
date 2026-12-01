@@ -20,7 +20,7 @@ The leaf must already exist: a new or changed leaf is a split change, made as [A
 7. **Update the prose that names leaves**, which `--fix` does not rewrite: the forecast leaves and the unestimated leaves in [taxonomy.md](taxonomy.md#which-categories-have-estimates) and the [methodology's tree](../methodology.md#tree); the unestimated leaves in `HIER-REMAINDER` and the [coverage assessment](taxonomy-coverage.md); and the tail classes' members in [`severity_governance_policies.yaml`](../scenarios/severity_governance_policies.yaml), the methodology's [severity section](../methodology.md#conditional-severity) and `SEV-GPD-SHAPE`.
 8. **Run the tests.** Library tests derive their counts from the library. Tests that pin leaves or scenarios by name, such as the taxonomy-export, external-case and taxonomy-parent tests and the pinned lists of normalisation bases and tail-class members, change with them; update them and say why in the pull request.
 
-A new scenario has no answers: a context-bound study must be collected again to include it.
+A new scenario has no answers: a contextual study must be collected again to include it.
 
 ## The scenario file
 

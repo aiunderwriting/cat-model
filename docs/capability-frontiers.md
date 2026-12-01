@@ -1,4 +1,4 @@
-# Capability forecasting and context-bound risk inputs
+# Capability forecasting and contextual risk inputs
 
 The [methodology](../methodology.md#observable-capability-conditioning) defines the public-frontier forecast and its [trajectory quadrature](../methodology.md#trajectory-quadrature). This page covers what an operator needs: how the forecast reads its inputs, its fields and defaults, and how to read its outputs.
 
@@ -38,7 +38,7 @@ The [methodology](../methodology.md#observable-capability-conditioning) defines 
 
 `setup import --study` recomputes the rule frozen in `public-frontier.json` and rejects a study whose rule differs beyond floating-point roundoff. A NumPy or SciPy algorithm change can therefore break replay, so keep the generating software environment with the captured evidence. The reported loss moments are those of the node mixture: they do not establish that expected loss or its variance is finite under the continuous forecast.
 
-Source status is fixed when the incident originates, so a public model used internally stays public. The annual laws are already conditional on the public trajectory and get no second capability adjustment, and the setup mixes complete loss distributions, never an expected capability or averaged conditional quantiles. Shared public paths are the only dependence this conditioning carries ([comparison arms](setup-run-results.md#context-bound-comparisons)).
+Source status is fixed when the incident originates, so a public model used internally stays public. The annual laws are already conditional on the public trajectory and get no second capability adjustment, and the setup mixes complete loss distributions, never an expected capability or averaged conditional quantiles. Shared public paths are the only dependence this conditioning carries ([comparison arms](setup-run-results.md#contextual-comparisons)).
 
 ## Answer format
 

@@ -1,4 +1,4 @@
-"""Comparison arms of context-bound public-trajectory setups."""
+"""Comparison arms of contextual public-trajectory setups."""
 
 import json
 import math
@@ -40,7 +40,7 @@ from catmodel.setup.public_frontier_comparisons import (
 from catmodel.setup.public_study import _cap_stresses
 from catmodel.setup.rank_spread import REFERENCE_SPREAD_TAIL_FORM
 from catmodel.setup.sensitivity_catalog import (
-    DEFAULT_CONTEXT_BOUND_FAMILIES,
+    DEFAULT_CONTEXTUAL_FAMILIES,
     FRONTIER_LAB_VALUE_SENSITIVITY_USD,
     FRONTIER_LAB_VALUE_USD,
     PUBLIC_STUDY_UNAVAILABLE_CHALLENGES,
@@ -355,7 +355,7 @@ def _arm_eal(setup, arm, view="welfare"):
 
 def test_the_route_generates_every_catalog_family():
     assert set(GENERATED_FAMILIES) == CATALOG
-    assert set(DEFAULT_CONTEXT_BOUND_FAMILIES) <= set(GENERATED_FAMILIES)
+    assert set(DEFAULT_CONTEXTUAL_FAMILIES) <= set(GENERATED_FAMILIES)
 
 
 def test_default_selection_freezes_every_family_with_arms_or_reasons():

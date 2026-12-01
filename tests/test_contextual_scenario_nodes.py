@@ -1,4 +1,4 @@
-"""Context-bound nodes follow their repository scenario definitions."""
+"""Contextual nodes follow their repository scenario definitions."""
 
 from typing import cast
 

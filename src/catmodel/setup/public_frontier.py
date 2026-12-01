@@ -967,7 +967,7 @@ def public_frontier_setup_fields(
     evidence or limitations adds them before constructing the setup, so it is
     validated once.
 
-    ``comparison_families=None`` selects ``DEFAULT_CONTEXT_BOUND_FAMILIES``.
+    ``comparison_families=None`` selects ``DEFAULT_CONTEXTUAL_FAMILIES``.
     Every catalog family becomes a frozen comparison requirement: required arms
     for a selected family this route generates, and otherwise unavailable or
     inapplicable rows with their reasons. ``forecast_alternatives`` holds the

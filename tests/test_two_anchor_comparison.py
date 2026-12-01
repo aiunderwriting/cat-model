@@ -34,7 +34,7 @@ from catmodel.setup.contextual_node import (
 from catmodel.setup.contextual_setup import compile_contextual_setup
 from catmodel.setup.public_frontier_comparisons import GENERATED_FAMILIES
 from catmodel.setup.sensitivity_catalog import (
-    DEFAULT_CONTEXT_BOUND_FAMILIES,
+    DEFAULT_CONTEXTUAL_FAMILIES,
     SENSITIVITY_FAMILIES,
 )
 from test_support.contextual_risk import (
@@ -561,7 +561,7 @@ def test_the_simulated_family_is_opt_in_and_reads_the_elicited_share():
     assert family.assumption_ids == ("SEV-LARGE-LOSS-ANCHOR",)
     assert family.kind == "assumption" and family.range_basis == "elicited"
     assert "No reference law reads that share" in family.description
-    assert "very_large_loss_anchor" not in DEFAULT_CONTEXT_BOUND_FAMILIES
+    assert "very_large_loss_anchor" not in DEFAULT_CONTEXTUAL_FAMILIES
     assert "very_large_loss_anchor" in GENERATED_FAMILIES
 
 

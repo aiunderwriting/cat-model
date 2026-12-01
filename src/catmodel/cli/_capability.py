@@ -1,4 +1,4 @@
-"""Commands for public-frontier ECI forecasting and context-bound risk judgments."""
+"""Commands for public-frontier ECI forecasting and contextual risk judgments."""
 
 import json
 from collections.abc import Iterable
@@ -87,7 +87,7 @@ def capability_forecast() -> None:
 
 @click.group("capability-risk")
 def capability_risk() -> None:
-    """Build, collect and validate context-bound risk judgments."""
+    """Build, collect and validate contextual risk judgments."""
 
 
 @capability_risk.command("build-instrument")

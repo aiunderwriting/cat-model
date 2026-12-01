@@ -3,7 +3,7 @@
 A report-only exhibit (``NUM-EAL-PARAMETER-BAND``; methodology.md defines it):
 the distribution of ``A = sum_g EAL_{R,g}(Z_g)``, with one normal score ``Z_g``
 per rank group (one scenario at one source status) held for every year and the
-epistemic group ``R`` (in a context-bound setup, the respondent) drawn by its
+epistemic group ``R`` (in a contextual setup, the respondent) drawn by its
 weight. Each ranked count law's expected count at score ``z`` is the reference
 rate times ``score_multiplier(law)(z)``, the function the simulation uses.
 Every linear view's episode terms are linear in the expected count, and an
@@ -128,7 +128,7 @@ BAND_INTERPRETATION = (
 )
 INCOMPLETE_GROUPS_NOTE = (
     "These epistemic groups hold fewer positive-weight states than the others: "
-    "in a context-bound setup, respondents excluded at some trajectory node "
+    "in a contextual setup, respondents excluded at some trajectory node "
     "because a leaf's direct question exhausted its validation attempts or "
     "its direct answer declared the lab's loss unavailable "
     "(POOL-EXCLUDED-SAMPLES). Each integrates only its own states, so its weight "
