@@ -170,7 +170,7 @@ gaps:
     gap_type: evidence_population_quality
     materiality: medium
     bias_direction: uncertain
-    rationale: "The threat-model register (data/threat_models.yaml) holds no threat model for these scenarios, so their questions quote source cards alone; the four weapons-program scenarios are left out by judgment (docs/threat-models.md). Every other scenario's questions also quote researched actors, pathway steps, severity modes and analogues."
+    rationale: "The threat-model register (data/threat_models.yaml) holds no threat model for these scenarios; the four weapons-program scenarios are left out by judgment (docs/threat-models.md). It holds one for every other scenario. Whether a study's questions quoted a threat model depends on the study: its source bundle must capture the register, and the threat model's research cutoff must lie within the study's information cutoffs."
     sensitivity_treatment: "No quantitative sensitivity range is established for the absence of a threat model."
     remediation_trigger: "A scenario leaves this row when the register holds a threat model for it."
   - gap_id: fraud_individuals_below_admission
