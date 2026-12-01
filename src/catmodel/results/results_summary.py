@@ -38,8 +38,8 @@ from catmodel.results.result_disclosures import (
     LIMITATIONS_DOCUMENT,
     LLM_JUDGMENT_ANCHOR,
     SELECTED_POPULATIONS_ANCHOR,
-    applicable_limitations,
     evidence_basis,
+    grouped_limitations,
 )
 from catmodel.results.results_file import load_results, require_exhibits
 from catmodel.results.scenario_contributions import view_reason
@@ -2849,15 +2849,29 @@ class _Summary:
         self.lines.append("")
 
     def limitations(self) -> None:
-        """The result's limitations that apply to its study
-        (``applicable_limitations``)."""
+        """The result's limitations that apply to its study, the most
+        material group first and numbered through
+        (``grouped_limitations``)."""
         self.lines += ["## Limitations", ""]
-        for index, row in enumerate(applicable_limitations(self.report), start=1):
-            reference = f" See `{row['reference']}`." if row.get("reference") else ""
-            self.lines.append(f"{index}. {row['text']}{reference} _({row['source']})_")
         if not self.report.get("limitations"):
-            self.lines.append("The results file lists no limitations.")
-        self.lines.append("")
+            self.lines += ["The results file lists no limitations.", ""]
+            return
+        self.lines += [
+            "The most material come first. The results file lists the same items with the setup's first.",
+            "",
+        ]
+        index = 0
+        for group in grouped_limitations(self.report):
+            self.lines += [f"### {group.title}", "", group.note, ""]
+            for row in group.rows:
+                index += 1
+                reference = (
+                    f" See `{row['reference']}`." if row.get("reference") else ""
+                )
+                self.lines.append(
+                    f"{index}. {row['text']}{reference} _({row['source']})_"
+                )
+            self.lines.append("")
 
 
 def _captioned(lines: Sequence[str], caption: str) -> list[str]:

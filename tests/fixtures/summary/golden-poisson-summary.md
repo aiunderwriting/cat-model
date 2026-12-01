@@ -146,10 +146,26 @@ _Basis: stipulated inputs, not a risk estimate._
 
 ## Limitations
 
-1. Hand-checkable software example; every number is stipulated, none is an empirical estimate. _(setup)_
-2. No sensitivity arm was requested, so this result is a base case only; report it beside at least one executed perturbation of each material assumption. See `docs/limitations.md#4-the-main-pipeline-challenges-only-some-of-its-assumptions`. _(run)_
-3. Tail shapes, caps, quantile extrapolation and spread factors are judgments. VaR, TVaR and the occurrence statistics depend on them far more than EAL does and are illustrative. The EAL parameter band shows how the count laws' and respondents' uncertainty moves the EAL, with the capability forecast integrated; it is not a range of annual losses and is neither a confidence nor a predictive interval. See `docs/limitations.md#3-tail-shapes-caps-and-spread-factors-are-judgments`. _(model)_
-4. Where a capability forecast conditions the result, it rests on few frontier releases and a judgmental pace shape. See `docs/limitations.md#6-the-capability-forecast-rests-on-few-releases`. _(model)_
-5. Only the setup's populations are quantified; populations outside it are unquantified, not counted as zero. See `docs/limitations.md#7-the-model-quantifies-selected-populations-only`. _(model)_
-6. Numerical standard errors and intervals cover simulation error only; they exclude parameter, elicitation, forecast and model uncertainty. See `docs/limitations.md#9-numerical-precision-at-default-budgets-is-modest`. _(model)_
-7. Results are research estimates, not actuarial work product. See `docs/limitations.md#10-results-are-research-estimates-not-actuarial-work-product`. _(model)_
+The most material come first. The results file lists the same items with the setup's first.
+
+### Model-wide
+
+These apply to every result of the model, in the order of `docs/limitations.md`, the most material first.
+
+1. Tail shapes, caps, quantile extrapolation and spread factors are judgments. VaR, TVaR and the occurrence statistics depend on them far more than EAL does and are illustrative. The EAL parameter band shows how the count laws' and respondents' uncertainty moves the EAL, with the capability forecast integrated; it is not a range of annual losses and is neither a confidence nor a predictive interval. See `docs/limitations.md#3-tail-shapes-caps-and-spread-factors-are-judgments`. _(model)_
+2. Where a capability forecast conditions the result, it rests on few frontier releases and a judgmental pace shape. See `docs/limitations.md#6-the-capability-forecast-rests-on-few-releases`. _(model)_
+3. Only the setup's populations are quantified; populations outside it are unquantified, not counted as zero. See `docs/limitations.md#7-the-model-quantifies-selected-populations-only`. _(model)_
+4. Numerical standard errors and intervals cover simulation error only; they exclude parameter, elicitation, forecast and model uncertainty. See `docs/limitations.md#9-numerical-precision-at-default-budgets-is-modest`. _(model)_
+5. Results are research estimates, not actuarial work product. See `docs/limitations.md#10-results-are-research-estimates-not-actuarial-work-product`. _(model)_
+
+### This run
+
+What this run did not execute or could not report.
+
+6. No sensitivity arm was requested, so this result is a base case only; report it beside at least one executed perturbation of each material assumption. See `docs/limitations.md#4-the-main-pipeline-challenges-only-some-of-its-assumptions`. _(run)_
+
+### Setup notes
+
+The setup's own disclosures, in the order it lists them: its stipulations, the outcome of its collection and pooling, and the data and method notes of its forecast inputs.
+
+7. Hand-checkable software example; every number is stipulated, none is an empirical estimate. _(setup)_

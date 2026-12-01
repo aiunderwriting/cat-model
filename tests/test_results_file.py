@@ -979,20 +979,81 @@ def test_the_summary_prints_the_limitations_that_apply_to_its_study(
     """The summary leaves out the two model-wide limitations that describe a
     collected study where the setup's evidence holds no elicited judgment,
     and the one on the independence of scenarios where the study has one
-    scenario. It keeps every other item in order and numbers what it prints
-    consecutively. The results' own list is not changed."""
+    scenario. It prints every other item, the model-wide ones first, then the
+    run's and then the setup's, each group in the results' order, and numbers
+    them through. The results' own list is not changed."""
     report = _limitations_report(evidence, scenario_ids)
     listed = copy.deepcopy(report["limitations"])
     section = results_summary(report)[0].split("## Limitations")[1]
-    printed = [line for line in section.splitlines() if line]
+    printed = [line for line in section.splitlines() if line[:1].isdigit()]
     applies = [needs not in left_out for _, _, needs in _LIMITATIONS]
-    kept = [row for row, applied in zip(listed, applies, strict=True) if applied]
+    applied_rows = [
+        row for row, applied in zip(listed, applies, strict=True) if applied
+    ]
+    kept = [
+        row
+        for source in ("model", "run", "setup")
+        for row in applied_rows
+        if row["source"] == source
+    ]
     assert len(printed) == len(kept) == printed_count
+    assert [line for line in section.splitlines() if line.startswith("### ")] == [
+        "### Model-wide",
+        "### This run",
+        "### Setup notes",
+    ]
     for number, (line, row) in enumerate(zip(printed, kept, strict=True), start=1):
         assert line.startswith(f"{number}. {row['text']}")
     for row, applied in zip(listed, applies, strict=True):
         assert any(row["text"] in line for line in printed) == applied
     assert report["limitations"] == listed
+
+
+def test_the_llm_caveat_leads_the_limitations_and_coverage_gaps_precede_notes():
+    """A collected study's setup lists dozens of notes. The summary still
+    opens its limitations with the one that the judgments come from LLMs and
+    cannot in general be backtested, and it puts the registered coverage
+    gaps, which state their materiality, ahead of the setup's other notes.
+    No applicable item is dropped."""
+    from catmodel.results.result_disclosures import (
+        applicable_limitations,
+        grouped_limitations,
+    )
+    from catmodel.scenarios.coverage_register import COVERAGE_REGISTER_RELATIVE_PATH
+
+    report = _limitations_report([_collection("preliminary")], ("leak", "spill"))
+    notes = [{"source": "setup", "text": f"Forecast note {n}."} for n in range(40)]
+    gap = {
+        "source": "setup",
+        "text": "Registered coverage gap leak_population of leak (high materiality).",
+        "reference": COVERAGE_REGISTER_RELATIVE_PATH.as_posix(),
+    }
+    # As a setup lists them: the gap after its notes, all before the rest.
+    report["limitations"] = [*notes, gap, *report["limitations"]]
+    groups = grouped_limitations(report)
+    assert [group.title for group in groups] == [
+        "Model-wide",
+        "This run",
+        "Registered coverage gaps",
+        "Setup notes",
+    ]
+    assert groups[2].rows == [gap]
+    assert groups[3].rows[:40] == notes
+    flat = [row for group in groups for row in group.rows]
+    applicable = applicable_limitations(report)
+    assert len(flat) == len(applicable) == 51
+    assert all(row in flat for row in applicable)
+
+    section = results_summary(report)[0].split("## Limitations")[1]
+    numbered = [line for line in section.splitlines() if line[:1].isdigit()]
+    assert [int(line.split(".")[0]) for line in numbered] == list(range(1, 52))
+    assert numbered[0].startswith(
+        "1. Any elicited risk judgment comes from LLM respondents, and the model's "
+        "predictions cannot in general be backtested"
+    )
+    assert numbered.index(next(line for line in numbered if gap["text"] in line)) < (
+        numbered.index(next(line for line in numbered if "Forecast note 0." in line))
+    )
 
 
 def _collection(review: str) -> dict:
