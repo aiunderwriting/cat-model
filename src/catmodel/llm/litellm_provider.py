@@ -40,12 +40,14 @@ LiteLLM's HTTP client itself sends a request again once, on a new connection,
 when its connection fails, so one try may submit twice.
 
 A stream cut once open, a background run the provider ends ``failed`` with a
-code in ``RESENT_FAILURE_CODES`` and a background run at its queue limit or
-deadline, which is cancelled at once, are lost samples: the request is sent
-again at most ``RESENDS`` times in all, and every re-send is recorded as
-``connection_lost`` because answers that take longer are lost more often.
-Background runs still open when a study stops are cancelled by
-``transport.with_open_runs_cancelled``.
+code in ``RESENT_FAILURE_CODES`` or a type in ``RESENT_FAILURE_TYPES`` and a
+background run at its queue limit or deadline, which is cancelled at once, are
+lost samples: the request is sent again at most ``RESENDS`` times in all, and
+every re-send is recorded as ``connection_lost`` because answers that take
+longer are lost more often. A failed run whose error names a ``retry-after``
+wait is submitted again only after that wait, up to
+``_MAX_RESEND_WAIT_SECONDS``. Background runs still open when a study stops
+are cancelled by ``transport.with_open_runs_cancelled``.
 
 A provider that rejects the prompt on content-policy grounds refuses that
 call: the call returns a response with no text and stop reason ``refusal``,
@@ -66,9 +68,12 @@ filter finish reason, which is a refusal like any other.
 
 A call that fails once these retries and re-sends run out, or at its deadline,
 raises a ``ProviderError`` marked ``transient``: collection fails only that
-call's group and sends it again on resume. Any other failure (another client
-error, such as any other 400, a 401, a 403 for a missing permission or model
-access, or a 404, or a run the provider ended ``failed`` with another code,
+call's group and sends it again on resume. So does a background run the
+provider ends ``failed`` for any other reason, with a code this module does
+not name or with none: the provider accepted the request, so the failure is
+that run's and not the study's, and it is not sent again within the call. Any
+other failure (another client error, such as any other 400, a 401, a 403 for
+a missing permission or model access, or a 404, or a run that ends
 ``cancelled`` or otherwise unanswered) is systematic and stops the study.
 """
 
@@ -172,9 +177,15 @@ exponential backoff between them."""
 RESENDS = 2
 """Re-sends of one request after lost samples; one bound shared by every
 cause."""
-RESENT_FAILURE_CODES = frozenset({"server_error", "rate_limit_exceeded"})
+RESENT_FAILURE_CODES = frozenset(
+    {"server_error", "rate_limit_exceeded", "server_is_overloaded"}
+)
 """Error codes of a ``failed`` background run that are transient: the run
 produced no answer, so the request is submitted again as a new run."""
+RESENT_FAILURE_TYPES = frozenset({"service_unavailable_error"})
+"""Error types of a ``failed`` background run that are transient whatever
+its code: OpenAI's type for a run it ended because its servers were
+overloaded, which it sends with the code ``server_is_overloaded``."""
 POLICY_REJECTION_CODES = frozenset({"invalid_prompt", "content_policy_violation"})
 """Provider error codes that reject the prompt on content-policy grounds, in
 a 400's error body or as a ``failed`` background run's error code: OpenAI's
@@ -198,6 +209,9 @@ _CANCEL_SECONDS = 30.0
 """The wait for the cancellation of a background run at its queue limit or
 deadline before the request is sent again; a run whose cancellation is not
 confirmed stays open for ``transport.cancel_open_runs``."""
+_MAX_RESEND_WAIT_SECONDS = 60.0
+"""The longest wait before a failed background run is submitted again, when
+its error names a ``retry-after`` wait; a longer one is cut to this."""
 _PENDING_STATUSES = frozenset({"queued", "in_progress"})
 """A background run's statuses before it ends."""
 
@@ -252,6 +266,33 @@ def _describe(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}"[:500]
 
 
+def _header_retry_after_seconds(headers: object) -> float | None:
+    """The wait that *headers* name in ``Retry-After``, in seconds or as an
+    HTTP date, if they are a mapping that holds one."""
+    mapping = _as_mapping(headers)
+    if mapping is None:
+        return None
+    value = next(
+        (
+            item
+            for key, item in mapping.items()
+            if isinstance(key, str) and key.lower() == "retry-after"
+        ),
+        None,
+    )
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        try:
+            when = parsedate_to_datetime(str(value))
+        except (TypeError, ValueError):
+            return None
+        seconds = (when - datetime.now(UTC)).total_seconds()
+    return max(seconds, 0.0) if math.isfinite(seconds) else None
+
+
 def _retry_after_seconds(error: BaseException) -> float | None:
     """The wait a provider asked for in its ``Retry-After`` header, if any."""
     for headers in (
@@ -259,25 +300,9 @@ def _retry_after_seconds(error: BaseException) -> float | None:
         getattr(getattr(error, "response", None), "headers", None),
         getattr(error, "litellm_response_headers", None),
     ):
-        mapping = _as_mapping(headers)
-        if mapping is None:
-            continue
-        value = next(
-            (item for key, item in mapping.items() if key.lower() == "retry-after"),
-            None,
-        )
-        if value is None:
-            continue
-        try:
-            seconds = float(value)
-        except (TypeError, ValueError):
-            try:
-                when = parsedate_to_datetime(str(value))
-            except (TypeError, ValueError):
-                continue
-            seconds = (when - datetime.now(UTC)).total_seconds()
-        if math.isfinite(seconds):
-            return max(seconds, 0.0)
+        seconds = _header_retry_after_seconds(headers)
+        if seconds is not None:
+            return seconds
     return None
 
 
@@ -521,8 +546,11 @@ def _responses_stop_reason(response: object) -> StopReason:
     ):
         return "refusal"
     if status != "completed":
+        # The provider accepted a run it then ended ``failed``, so the
+        # failure is that run's: it fails its call, not the study.
         raise ProviderError(
-            f"response ended {status}: {_get(response, 'error') or reason}"
+            f"response ended {status}: {_get(response, 'error') or reason}",
+            transient=status == "failed",
         )
     for item in _as_items(_get(response, "output")):
         for part in _as_items(_get(item, "content")):
@@ -532,11 +560,26 @@ def _responses_stop_reason(response: object) -> StopReason:
 
 
 def _resent_failure(response: object) -> str | None:
-    """The error code of a background run that failed transiently, if any."""
-    code = _get(_get(response, "error"), "code")
-    if _get(response, "status") == "failed" and code in RESENT_FAILURE_CODES:
-        return code
+    """Why a background run failed transiently, if it did: its error code if
+    it has one, otherwise its error type. The code is in
+    ``RESENT_FAILURE_CODES`` or the type in ``RESENT_FAILURE_TYPES``; a
+    content-policy rejection is never one."""
+    error = _get(response, "error")
+    code, kind = _get(error, "code"), _get(error, "type")
+    if _get(response, "status") != "failed" or code in POLICY_REJECTION_CODES:
+        return None
+    if code in RESENT_FAILURE_CODES or kind in RESENT_FAILURE_TYPES:
+        return code if isinstance(code, str) else kind
     return None
+
+
+def _resend_wait_seconds(response: object) -> float:
+    """The wait before a failed background run is submitted again: the
+    ``retry-after`` its error object's ``headers`` name, as OpenAI's
+    overloaded error does, up to ``_MAX_RESEND_WAIT_SECONDS``; none if the
+    error names no wait."""
+    asked = _header_retry_after_seconds(_get(_get(response, "error"), "headers"))
+    return min(asked or 0.0, _MAX_RESEND_WAIT_SECONDS)
 
 
 class LiteLLMProvider:
@@ -621,13 +664,14 @@ class LiteLLMProvider:
                 )
                 # Each run enforces its own queue limit and deadline, a run at
                 # either is cancelled within _CANCEL_SECONDS, and a request may
-                # submit RESENDS + 1 runs; this only backs them up.
+                # submit RESENDS + 1 runs, each re-send after a wait of at most
+                # _MAX_RESEND_WAIT_SECONDS; this only backs them up.
                 hard_timeout = (RESENDS + 1) * (
                     2 * timeout_seconds
                     + POLL_SECONDS
                     + _EXCHANGE_TIMEOUT_SECONDS
                     + _CANCEL_SECONDS
-                )
+                ) + RESENDS * _MAX_RESEND_WAIT_SECONDS
             try:
                 return await await_with_hard_timeout(work, hard_timeout)
             except ProviderError as error:
@@ -747,8 +791,8 @@ class LiteLLMProvider:
         queueing under load cannot time out a long answer. Each status's first
         sighting is recorded in milliseconds from the run's submission. A lost
         run is submitted again as a new run with a queue limit and deadline of
-        its own; a submission still unanswered at the queue limit fails the
-        call.
+        its own, after the wait its error names if it failed with one; a
+        submission still unanswered at the queue limit fails the call.
         """
         started = time.monotonic()
         provider = self._spec.litellm_prefix
@@ -892,6 +936,7 @@ class LiteLLMProvider:
             )
             if cause == "rate_limit_exceeded":
                 report_rate_limited()
+            wait = _resend_wait_seconds(final)
             logger.warning(
                 "background run failed; submitting again as a new sample",
                 provider=self._provider_name,
@@ -899,6 +944,7 @@ class LiteLLMProvider:
                 run_id=run_id,
                 cause=cause,
                 connection_lost=len(lost),
+                wait_s=wait,
             )
             if len(lost) > RESENDS:
                 raise ProviderError(
@@ -906,6 +952,8 @@ class LiteLLMProvider:
                     f"{lost[-1]['elapsed_ms']} ms: {lost[-1]['error']}",
                     transient=True,
                 )
+            if wait:
+                await asyncio.sleep(wait)
         return self._responses_result(final, started, evidence)
 
     async def _stream(

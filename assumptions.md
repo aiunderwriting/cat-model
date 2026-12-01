@@ -910,7 +910,7 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 ### NUM-CONNECTION-LOST
 
-**Control.** A request whose stream is cut, or whose background run fails with a transient code (`RESENT_FAILURE_CODES`) or is cancelled at its queue limit or deadline, produced no answer. It is sent again, at most twice (`RESENDS` in [`litellm_provider.py`](src/catmodel/llm/litellm_provider.py)), and each re-send is recorded as `connection_lost` ([runbook](runbook.md#3-collection-settings-and-validation)).
+**Control.** A request whose stream is cut, or whose background run fails with a transient code or type (`RESENT_FAILURE_CODES` and `RESENT_FAILURE_TYPES`, which include the provider's overloaded servers) or is cancelled at its queue limit or deadline, produced no answer. It is sent again, at most twice (`RESENDS` in [`litellm_provider.py`](src/catmodel/llm/litellm_provider.py)), and each re-send is recorded as `connection_lost` ([runbook](runbook.md#3-collection-settings-and-validation)). A failed run whose error names a `retry-after` wait is sent again only after that wait, up to 60 seconds (`_MAX_RESEND_WAIT_SECONDS`).
 
 **Rationale.** A cut is likelier the longer an answer runs, so answers accepted after a re-send lean toward shorter deliberation: under a constant cut hazard λ per minute, an answer of t minutes survives with probability e^(−λt).
 
@@ -920,7 +920,7 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 ### NUM-PROVIDER-FAILURES
 
-**Control.** A call whose request fails at the provider with an error is frozen as an attempt with no response. A transient failure (`is_transient` in [`transport.py`](src/catmodel/llm/transport.py)) fails only its call's (coordinate, respondent) group; any other failure stops the study. A content-policy rejection of the prompt counts as a refusal (`POLICY_REJECTION_CODES` and `POLICY_REJECTION_PHRASES` in [`litellm_provider.py`](src/catmodel/llm/litellm_provider.py)). Rerunning the command sends each failed call again, up to three provider failures per call (`PROVIDER_FAILURES_PER_CALL` in [`frozen_calls.py`](src/catmodel/frozen_calls.py); [runbook](runbook.md#3-collection-settings-and-validation)).
+**Control.** A call whose request fails at the provider with an error is frozen as an attempt with no response. A transient failure (`is_transient` in [`transport.py`](src/catmodel/llm/transport.py)) fails only its call's (coordinate, respondent) group, and so does a background run the provider accepted and then ended `failed` with any other error code; any other failure, such as a 400 or a 401, stops the study. A content-policy rejection of the prompt counts as a refusal (`POLICY_REJECTION_CODES` and `POLICY_REJECTION_PHRASES` in [`litellm_provider.py`](src/catmodel/llm/litellm_provider.py)). Rerunning the command sends each failed call again, up to three provider failures per call (`PROVIDER_FAILURES_PER_CALL` in [`frozen_calls.py`](src/catmodel/frozen_calls.py); [runbook](runbook.md#3-collection-settings-and-validation)).
 
 **Rationale.** The bound of three is an `INITIAL_ESTIMATE` judgment: three transient failures on separate runs point to a request-specific fault.
 

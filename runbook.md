@@ -209,12 +209,13 @@ Collection is blind: the collectors use no web search, so models rely on the evi
 
 **Concurrency.** The profile's `max_concurrency`, or a provider's entry in `max_concurrency_by_provider`, is each model's ceiling of requests in flight, shared by every context of one `collect` run. A rate limit (a 429 or an exhausted token budget) lowers the model's limit by 10%, and later successes raise it back.
 
-**Transport.** Every provider is called through LiteLLM (`PROVIDERS` in `src/catmodel/llm/litellm_provider.py`). OpenAI runs as a background Responses run with `store: true`, so the response is stored under the account's retention terms; the other providers are streamed. A lost background run or a cut stream is sent again and recorded as `connection_lost` (`NUM-CONNECTION-LOST`).
+**Transport.** Every provider is called through LiteLLM (`PROVIDERS` in `src/catmodel/llm/litellm_provider.py`). OpenAI runs as a background Responses run with `store: true`, so the response is stored under the account's retention terms; the other providers are streamed. A lost background run or a cut stream is sent again and recorded as `connection_lost` (`NUM-CONNECTION-LOST`). A background run is lost when it reaches its queue limit or deadline, or when the provider ends it `failed` with a server error, a rate limit or overloaded servers (`server_is_overloaded`, or any error of type `service_unavailable_error`); a failed run whose error names a `retry-after` wait is sent again after that wait, up to 60 seconds.
 
 **Failures.** A request that fails after the transport's retries is frozen as an attempt with no response (`NUM-PROVIDER-FAILURES`):
 
 - A transient failure (a lost connection, a 408, 429 or 5xx, or a deadline) fails only its call's (coordinate, respondent) group. The run goes on and ends nonzero, naming each incomplete context and failed call.
-- A systematic failure (another client error, such as a 401) stops the run at once.
+- A background run the provider accepted and then ended `failed` with any other error code fails only its call's group in the same way, without being sent again in that run.
+- A systematic failure (another client error, such as a 400 or a 401, or a background run that ends `cancelled`) stops the run at once.
 - A content-policy rejection is a `refusal`, which counts as a failed validation attempt.
 
 **Resuming.** Fix the cause and rerun the same command in the same run directories: each failed call is sent again with the same prompt. A context that holds a call with three provider failures needs a new run directory, so wait out a sustained outage before rerunning. To collect one context afresh, move its capture directory (the plan's `capture` path, under `collections/`) aside. A changed profile or profiles file, model, reasoning effort, output ceiling, deadline, output budget, response schema or parsing code needs a new run directory; concurrency caps may change.

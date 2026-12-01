@@ -56,9 +56,10 @@ class ProviderError(Exception):
 
     ``transient`` marks a failure that sending the request again later may
     not repeat: the transport's own retries or re-sends of a transient
-    failure (``is_transient``) ran out. Any other failure, a client error
-    such as 400 or 401 or a run the provider ended for a reason of its own,
-    is systematic. A rejection of the prompt on content-policy grounds is
+    failure (``is_transient``) ran out, or the provider accepted a
+    server-side run and then ended it ``failed``. Any other failure, a
+    client error such as 400 or 401 or a run that ended ``cancelled``, is
+    systematic. A rejection of the prompt on content-policy grounds is
     not a failure but a response with stop reason ``refusal``."""
 
     transient_by_default = False

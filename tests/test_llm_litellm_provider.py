@@ -545,35 +545,66 @@ async def test_a_retry_after_header_reaches_the_backoff(
     assert waits == [45.0]
 
 
-def _run(run_id: str, status: str, code: str | None = None) -> dict[str, Any]:
-    """A background run's response with *run_id*, failed with *code* if given."""
+def _run(
+    run_id: str,
+    status: str,
+    code: str | None = None,
+    **error: Any,
+) -> dict[str, Any]:
+    """A background run's response with *run_id*, failed with *code* if
+    given; *error* adds fields to its error object."""
     response = {**_openai_response(status), "id": run_id}
-    if code is not None:
+    if code is not None or error:
         response.update(
-            output=[], usage=None, error={"code": code, "message": "fixture error"}
+            output=[],
+            usage=None,
+            error={"code": code, "message": "fixture error", **error},
         )
     return response
 
 
+def _overloaded_run(run_id: str, retry_after: str = "6") -> dict[str, Any]:
+    """A run failed with the error object OpenAI sent when it ended
+    background runs because its servers were overloaded."""
+    return {
+        **_run(run_id, "failed"),
+        "output": [],
+        "usage": None,
+        "error": {
+            "code": "server_is_overloaded",
+            "headers": {
+                "retry-after": retry_after,
+                "retry-after-ms": f"{retry_after}000",
+            },
+            "message": "Our servers are currently overloaded. Please try again later.",
+            "param": None,
+            "type": "service_unavailable_error",
+        },
+    }
+
+
 @pytest.mark.parametrize(
-    ("status", "code"),
+    ("status", "code", "transient"),
     [
-        ("failed", "vector_store_timeout"),
-        ("failed", None),
-        # A transient code fails the call unless the run itself failed.
-        ("cancelled", "server_error"),
-        ("expired", "server_error"),
+        # The provider accepted the run and then failed it for a reason the
+        # transport does not name: only its call fails.
+        ("failed", "vector_store_timeout", True),
+        ("failed", None, True),
+        # A transient code fails the study unless the run itself failed.
+        ("cancelled", "server_error", False),
+        ("expired", "server_error", False),
     ],
 )
 async def test_a_background_run_that_ends_otherwise_fails_the_call_at_once(
-    monkeypatch: pytest.MonkeyPatch, status: str, code: str | None
+    monkeypatch: pytest.MonkeyPatch, status: str, code: str | None, transient: bool
 ) -> None:
     ended = {**_openai_response(status), "error": code and {"code": code}}
     api = ScriptedAPI((200, _openai_response("queued")), (200, ended))
     monkeypatch.setattr(litellm_provider, "http_client", api.client_factory())
     with pytest.raises(ProviderError, match=f"response ended {status}") as caught:
         await _complete(_provider("openai"))
-    assert not caught.value.transient
+    assert caught.value.transient == transient
+    assert is_transient(caught.value) == transient
     assert caught.value.evidence is not None
     assert caught.value.evidence["response"] == ended
     assert caught.value.evidence["connection_lost"] == []
@@ -583,12 +614,31 @@ async def test_a_background_run_that_ends_otherwise_fails_the_call_at_once(
 
 
 @pytest.mark.parametrize(
-    ("code", "rate_limited"), [("server_error", 0), ("rate_limit_exceeded", 1)]
+    ("failed", "cause", "rate_limited"),
+    [
+        (_run("resp_1", "failed", "server_error"), "server_error", 0),
+        (_run("resp_1", "failed", "rate_limit_exceeded"), "rate_limit_exceeded", 1),
+        (_run("resp_1", "failed", "server_is_overloaded"), "server_is_overloaded", 0),
+        # The type alone marks a run as lost, under a code not seen before or
+        # under none.
+        (
+            _run("resp_1", "failed", "capacity", type="service_unavailable_error"),
+            "capacity",
+            0,
+        ),
+        (
+            _run("resp_1", "failed", type="service_unavailable_error"),
+            "service_unavailable_error",
+            0,
+        ),
+    ],
 )
 async def test_a_background_run_that_failed_transiently_is_sent_again_and_recorded(
-    monkeypatch: pytest.MonkeyPatch, code: str, rate_limited: int
+    monkeypatch: pytest.MonkeyPatch,
+    failed: dict[str, Any],
+    cause: str,
+    rate_limited: int,
 ) -> None:
-    failed = _run("resp_1", "failed", code)
     api = ScriptedAPI(
         (200, _run("resp_1", "queued")),
         (200, _run("resp_1", "in_progress")),
@@ -634,12 +684,77 @@ async def test_a_background_run_that_failed_transiently_is_sent_again_and_record
     assert evidence["response"] == _run("resp_2", "completed")
     assert list(evidence["status_first_seen_ms"]) == ["queued", "completed"]
     [lost] = evidence["connection_lost"]
-    assert lost["cause"] == code
+    assert lost["cause"] == cause
     assert lost["run_id"] == "resp_1"
     assert lost["error"] == failed["error"]
     assert isinstance(lost["elapsed_ms"], int)
     assert list(lost["status_first_seen_ms"]) == ["queued", "in_progress", "failed"]
     json.dumps(evidence)
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "waited"),
+    [("6", 6.0), ("600", litellm_provider._MAX_RESEND_WAIT_SECONDS)],
+)
+async def test_an_overloaded_background_run_is_sent_again_after_its_retry_after(
+    monkeypatch: pytest.MonkeyPatch, retry_after: str, waited: float
+) -> None:
+    api = ScriptedAPI(
+        (200, _run("resp_1", "queued")),
+        (200, _overloaded_run("resp_1", retry_after)),
+        (200, _run("resp_2", "queued")),
+        (200, _run("resp_2", "completed")),
+    )
+    steps: list[Any] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        steps.append((request.method, request.url.path))
+        return api.handle(request)
+
+    async def sleep(seconds: float) -> None:
+        if seconds:
+            steps.append(seconds)
+
+    handler = InMemoryHandler(httpx.MockTransport(handle))
+    monkeypatch.setattr(litellm_provider, "http_client", lambda _name: handler)
+    monkeypatch.setattr(litellm_provider.asyncio, "sleep", sleep)
+    heard: list[None] = []
+    with listen_for_rate_limits(lambda: heard.append(None)):
+        response = await _complete(_provider("openai"))
+    # The only wait is the one the provider asked for, before the new run.
+    assert steps == [
+        ("POST", "/v1/responses"),
+        ("GET", "/v1/responses/resp_1"),
+        waited,
+        ("POST", "/v1/responses"),
+        ("GET", "/v1/responses/resp_2"),
+    ]
+    assert heard == []
+    assert response.provider_request_id == "resp_2"
+    [lost] = response.evidence["connection_lost"]
+    assert lost["cause"] == "server_is_overloaded"
+    assert lost["error"] == _overloaded_run("resp_1", retry_after)["error"]
+    assert transport._OPEN_RUNS == {}
+
+
+async def test_overloaded_background_runs_fail_only_their_call_once_resends_run_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        if seconds:
+            waits.append(seconds)
+
+    monkeypatch.setattr(litellm_provider.asyncio, "sleep", sleep)
+    api = _Runs(*[["queued", "overloaded"]] * (RESENDS + 2))
+    monkeypatch.setattr(litellm_provider, "http_client", api.client_factory())
+    with pytest.raises(ProviderError, match="3 background runs lost") as caught:
+        await _complete(_provider("openai"))
+    assert caught.value.transient
+    assert len(api.submissions) == RESENDS + 1
+    # No wait follows the last lost run: nothing is submitted after it.
+    assert waits == [6.0] * RESENDS
 
 
 async def test_background_resends_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -717,7 +832,8 @@ type _Status = str | tuple[str, str]
 class _Runs:
     """A provider API whose background run ``resp_<n>``, the nth submitted,
     answers its submission and each poll with the next of the nth scripted
-    statuses, the last repeated: a status, or ``failed`` with an error code.
+    statuses, the last repeated: a status, ``failed`` with an error code, or
+    ``overloaded`` for a run failed as ``_overloaded_run``.
     A cancel is answered with *cancel_status* after *cancel_delay* seconds.
     Each request is recorded with the open runs when it arrived."""
 
@@ -738,7 +854,10 @@ class _Runs:
         statuses = self.runs[run]
         status = statuses.pop(0) if len(statuses) > 1 else statuses[0]
         status, code = status if isinstance(status, tuple) else (status, None)
-        body = _run(f"resp_{run + 1}", status, code)
+        if status == "overloaded":
+            body = _overloaded_run(f"resp_{run + 1}")
+        else:
+            body = _run(f"resp_{run + 1}", status, code)
         return httpx.Response(200, json=body, request=request)
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
