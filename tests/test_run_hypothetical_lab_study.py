@@ -294,8 +294,9 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
         for command in recorded
         if _cli_tail(command)[:2] == ["setup", "import"]
     )
-    # The import names the study, its variant studies and every comparison
-    # family; its numerical controls and seed are the fixed defaults.
+    # The import names the study and its variant studies, and no comparison
+    # family, so it selects its default ones; its numerical controls and seed
+    # are the fixed defaults.
     assert default_import == [
         "setup",
         "import",
@@ -303,8 +304,6 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
         str(output / "public-study" / "public-study.json"),
         "--setup-id",
         "hypothetical-frontier-lab",
-        "--comparison-family",
-        "all",
         *(
             argument
             for name in variant_names
@@ -354,7 +353,6 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
     def options(tail: list[str], name: str) -> list[str]:
         return [tail[index + 1] for index, value in enumerate(tail) if value == name]
 
-    assert options(default_import, "--comparison-family") == ["all"]
     assert options(default_import, "--study") == [
         str(output / "public-study" / "public-study.json")
     ]
@@ -615,16 +613,28 @@ def _replace(arguments: list[str], option: str, value: str) -> list[str]:
             "setup",
             'variants was ["stronger"] and is now []',
         ),
+        (
+            lambda arguments: [*arguments, "--comparison-family", "all"],
+            "setup",
+            'comparison_families was [] and is now ["all"]',
+        ),
     ],
-    ids=["other-nodes", "other-profile", "variant-added", "variant-dropped"],
+    ids=[
+        "other-nodes",
+        "other-profile",
+        "variant-added",
+        "variant-dropped",
+        "other-families",
+    ],
 )
 def test_resume_refuses_a_changed_request_before_any_step_runs(
     completed_run, capsys, change, refused, difference
 ):
     """A completed run does not answer another request: resuming it with
-    other nodes, another profile or other variants names the first output
-    built from the earlier request and what differs, and runs nothing, so no
-    added variant is collected for a setup that cannot take it."""
+    other nodes, another profile, other variants or other comparison families
+    names the first output built from the earlier request and what differs,
+    and runs nothing, so no added variant is collected for a setup that
+    cannot take it."""
     recorded, output, arguments = completed_run
     capsys.readouterr()
 
@@ -635,6 +645,121 @@ def test_resume_refuses_a_changed_request_before_any_step_runs(
         assert difference in captured.err
         assert "new output directory" in captured.err
         assert not recorded and "= complete, skipped: " not in captured.out
+
+
+def _import_families(recorded: list[list[str]]) -> list[list[str]]:
+    """The ``--comparison-family`` values of each recorded setup import."""
+    return [
+        [
+            command[index + 1]
+            for index, value in enumerate(command)
+            if value == "--comparison-family"
+        ]
+        for command in recorded
+        if _cli_tail(command)[:2] == ["setup", "import"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("named", "imported"),
+    [
+        ([], []),
+        (["all"], ["all"]),
+        (["tail_shape", "lab_loss_cap", "tail_shape"], ["lab_loss_cap", "tail_shape"]),
+    ],
+    ids=["default", "all", "named"],
+)
+def test_the_import_executes_the_default_families_unless_others_are_named(
+    tmp_path, monkeypatch, named, imported
+):
+    """Without ``--comparison-family`` the import is given none, so it selects
+    its default families; ``all`` or the named families reach it, and the
+    setup's request record holds the selection."""
+    recorded: list[list[str]] = []
+    monkeypatch.setattr(
+        run_hypothetical_lab_study.subprocess, "run", _stand_in_run(recorded)
+    )
+    monkeypatch.setattr(
+        run_hypothetical_lab_study, "public_study_collections", lambda _path: []
+    )
+    output = tmp_path / "run"
+    assert (
+        main(
+            [
+                str(output),
+                "--source-bundle",
+                str(tmp_path),
+                "--nodes",
+                "3",
+                "--live",
+                *(
+                    argument
+                    for family in named
+                    for argument in ("--comparison-family", family)
+                ),
+            ]
+        )
+        == 0
+    )
+    assert _import_families(recorded) == [imported]
+    record = json.loads((output / "setup.request.json").read_bytes())
+    assert record["comparison_families"] == imported
+
+
+@pytest.mark.parametrize(
+    ("named", "message"),
+    [
+        (["tail_shapes"], "invalid choice: 'tail_shapes'"),
+        (["all", "tail_shape"], "all selects every family; use it alone"),
+    ],
+    ids=["unknown", "all-with-another"],
+)
+def test_a_family_the_import_would_refuse_is_refused_before_any_step(
+    tmp_path, capsys, named, message
+):
+    """The import runs after the collection, so a family it does not have, or
+    ``all`` beside another, is refused when the arguments are read."""
+    output = tmp_path / "run"
+    with pytest.raises(SystemExit) as stopped:
+        main(
+            [
+                str(output),
+                "--source-bundle",
+                str(tmp_path),
+                "--live",
+                *(
+                    argument
+                    for family in named
+                    for argument in ("--comparison-family", family)
+                ),
+            ]
+        )
+    assert stopped.value.code == 2
+    assert message in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_a_collected_study_is_imported_again_with_other_families(
+    completed_run, tmp_path, capsys
+):
+    """With the setup and every output built from it moved aside, a resumed
+    run keeps the plans and collections and imports, runs and reports again
+    with the families now named."""
+    recorded, output, arguments = completed_run
+    capsys.readouterr()
+    aside = tmp_path / "aside"
+    aside.mkdir()
+    for name in RESUMED_OUTPUTS[2:]:
+        (output / name).rename(aside / name)
+
+    assert main([*arguments, "--comparison-family", "all", "--live", "--resume"]) == 0
+    assert capsys.readouterr().out.count("= complete, skipped: ") == 2
+    assert _import_families(recorded) == [["all"]]
+    assert [
+        Path(command[command.index("--output") + 1]).name
+        for command in recorded
+        if "--output" in command
+    ] == list(RESUMED_OUTPUTS[2:])
 
 
 def test_resume_refuses_an_output_whose_inputs_have_changed(

@@ -8,7 +8,10 @@ the script. Exactly one of ``--dry-run`` and ``--live`` is required.
 ``--dry-run`` builds the bundle, the study plans and the collection prompts
 without calling a provider; ``--live`` also collects answers from the
 respondent models, validates captures, imports a setup, simulates it and
-writes summary and export outputs. A live collection of the complete catalog
+writes summary and export outputs. The setup executes the comparison families
+``catmodel setup import`` selects by default; ``--comparison-family`` names
+others, and ``--comparison-family all`` the whole catalog, whose run takes
+more time, memory and disk. A live collection of the complete catalog
 at the default 15 nodes is tens of thousands of billed calls. ``--scenario``
 and ``--nodes 3`` plan a small study: one scenario at three nodes is 16
 questions for each sample of each respondent model, before any follow-up
@@ -56,6 +59,7 @@ from catmodel.setup.public_study import public_study_collections  # noqa: E402
 from catmodel.setup.sensitivity_catalog import (  # noqa: E402
     EXPOSURE_SCALE_VARIANTS,
     SAFEGUARD_LEVELS,
+    SENSITIVITY_FAMILIES,
 )
 from catmodel.setup.store import MANIFEST as SETUP_MANIFEST  # noqa: E402
 from catmodel.setup.store import load_setup  # noqa: E402
@@ -344,6 +348,15 @@ def _parser() -> argparse.ArgumentParser:
         help="also build, collect and import the named variant study (repeatable): half or double, the exposure-scale variants, or weaker or stronger, the safeguard-level variants; the import records a variant that is not named as unavailable",
     )
     parser.add_argument(
+        "--comparison-family",
+        action="append",
+        choices=["all", *(family.family_id for family in SENSITIVITY_FAMILIES)],
+        default=[],
+        dest="comparison_families",
+        metavar="FAMILY",
+        help='comparison family the setup executes (repeatable), in place of the six `catmodel setup import` selects by default; `all`, alone, selects the whole catalog, whose run takes more time, memory and disk (runbook.md, "Choosing the worker count")',
+    )
+    parser.add_argument(
         "--answers",
         type=Path,
         help="answer table directory given to every collection: a request the table already answers is not sent, and every response is added to it (a new path starts a table)",
@@ -453,6 +466,9 @@ def main(argv: list[str] | None = None) -> int:
             "its embedded rule, the variant studies' nodes, has an odd number of "
             "at least 3"
         )
+    families = sorted(set(args.comparison_families))
+    if "all" in families and len(families) > 1:
+        parser.error("--comparison-family all selects every family; use it alone")
     if args.dry_run == args.live:
         print(
             "Error: pass exactly one of --dry-run, which freezes every prompt "
@@ -589,8 +605,12 @@ def main(argv: list[str] | None = None) -> int:
                 study_path,
                 "--setup-id",
                 "hypothetical-frontier-lab",
-                "--comparison-family",
-                "all",
+                # None named: the families the import selects by default.
+                *(
+                    argument
+                    for family in families
+                    for argument in ("--comparison-family", family)
+                ),
                 *(
                     argument
                     for path in variant_studies.values()
@@ -601,7 +621,10 @@ def main(argv: list[str] | None = None) -> int:
             ),
             setup,
             load_setup,
-            {"variants": [variant.value for variant in variants]},
+            {
+                "variants": [variant.value for variant in variants],
+                "comparison_families": families,
+            },
             collected,
         ),
         Step(
