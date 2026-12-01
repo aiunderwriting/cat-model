@@ -6,8 +6,10 @@ scenario populations it includes, and one ordered limitations list built from
 the setup's disclosed limitations and the registered coverage gaps of its
 scenarios, the run's own coverage and the model-wide items of
 ``docs/limitations.md``. ``applicable_limitations`` gives a reader of the
-result the items of that list that apply to its study, and ``evidence_basis``
-says in one phrase what kind of evidence the numbers rest on.
+result the items of that list that apply to its study, ``grouped_limitations``
+puts them in the order a reader needs, the most material first, and
+``evidence_basis`` says in one phrase what kind of evidence the numbers rest
+on.
 """
 
 from collections.abc import Collection, Mapping
@@ -397,6 +399,73 @@ def result_limitations(
             }
         )
     return limitations
+
+
+class LimitationGroup(NamedTuple):
+    """One group of a result's limitations, as a reader is shown them."""
+
+    title: str
+    note: str
+    rows: list[ResultLimitation]
+
+
+def grouped_limitations(report: Mapping[str, Any]) -> list[LimitationGroup]:
+    """The limitations that apply to ``report``'s study, the most material
+    group first; a group without an item is left out.
+
+    The results file lists a setup's limitations first, and a collected study
+    has dozens: its stipulations, the outcome of its collection and the data
+    and method notes of its forecast. A reader who meets the list in that
+    order reaches the limitation that matters most, that the judgments come
+    from LLMs and cannot in general be backtested, after all of them. So:
+
+    1. the model-wide items, in the order of ``docs/limitations.md``;
+    2. what this run did not execute or could not report;
+    3. the registered coverage gaps of the setup's scenarios, each of which
+       states its materiality and the direction of its bias;
+    4. the setup's other disclosures, in the setup's order.
+
+    Within a group the items keep the results file's order, and no item of
+    ``applicable_limitations`` is dropped.
+    """
+    register = COVERAGE_REGISTER_RELATIVE_PATH.as_posix()
+    rows = applicable_limitations(report)
+
+    def gap(row: ResultLimitation) -> bool:
+        return row["source"] == "setup" and row.get("reference") == register
+
+    groups = (
+        LimitationGroup(
+            "Model-wide",
+            "These apply to every result of the model, in the order of "
+            f"`{LIMITATIONS_DOCUMENT}`, the most material first.",
+            [row for row in rows if row["source"] == "model"],
+        ),
+        LimitationGroup(
+            "This run",
+            "What this run did not execute or could not report.",
+            [row for row in rows if row["source"] == "run"],
+        ),
+        LimitationGroup(
+            "Registered coverage gaps",
+            "Gaps that the coverage register records for the setup's "
+            "scenarios, each with its materiality and the direction of its "
+            "bias.",
+            [row for row in rows if gap(row)],
+        ),
+        LimitationGroup(
+            "Setup notes",
+            "The setup's own disclosures, in the order it lists them: its "
+            "stipulations, the outcome of its collection and pooling, and "
+            "the data and method notes of its forecast inputs.",
+            [
+                row
+                for row in rows
+                if row["source"] not in {"model", "run"} and not gap(row)
+            ],
+        ),
+    )
+    return [group for group in groups if group.rows]
 
 
 def applicable_limitations(report: Mapping[str, Any]) -> list[ResultLimitation]:
