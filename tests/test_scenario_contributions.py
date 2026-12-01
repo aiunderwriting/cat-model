@@ -40,7 +40,7 @@ def _fixture(*, drop=None, pooled=True, extra=0.0):
     }
     views["welfare"] = ConditionalView(years["a"] + years["b"] + years["c"] + extra)
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="state", response_sha256="response", seed=1, views=views
+        state_sha256="state", response_sha256="response", seed=1, views=views
     )
     metrics = {
         name: _available(float(view.array.mean())) for name, view in views.items()

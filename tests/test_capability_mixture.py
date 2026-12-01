@@ -28,7 +28,7 @@ def draw(path, values, **kwargs):
         if key in kwargs
     }
     return ConditionalCapabilityDraws(
-        stratum_sha256=path,
+        state_sha256=path,
         response_sha256="r",
         seed=42,
         views={
@@ -42,10 +42,10 @@ def draw(path, values, **kwargs):
 
 
 def mix(draws, weights):
-    return CapabilityMixture({d.stratum_sha256: d for d in draws}, weights)
+    return CapabilityMixture({d.state_sha256: d for d in draws}, weights)
 
 
-def test_unequal_stratum_effort_preserves_exact_probability_mass_and_tail():
+def test_unequal_state_effort_preserves_exact_probability_mass_and_tail():
     zero = draw("zero", {"loss": np.zeros(7)})
     tail = draw("tail", {"loss": (np.arange(10000) + 0.5) / 100})
     result = mix([zero, tail], {"zero": 0.9, "tail": 0.1})
@@ -53,8 +53,8 @@ def test_unequal_stratum_effort_preserves_exact_probability_mass_and_tail():
     assert metrics["normalized_empirical_mean"] == pytest.approx(5)
     assert metrics["tail_metrics"]["0.99"]["var"] == pytest.approx(90, abs=0.01)
     assert metrics["tail_metrics"]["0.99"]["tvar"] == pytest.approx(95)
-    assert metrics["stratum_diagnostics"]["zero"]["sample_mass"] == pytest.approx(0.9)
-    assert metrics["stratum_diagnostics"]["tail"]["sample_mass"] == pytest.approx(0.1)
+    assert metrics["state_diagnostics"]["zero"]["sample_mass"] == pytest.approx(0.9)
+    assert metrics["state_diagnostics"]["tail"]["sample_mass"] == pytest.approx(0.1)
 
 
 def test_atoms_at_caps_use_fractional_tail_mass():
@@ -250,7 +250,7 @@ def test_a_certified_native_mean_is_analytic_with_its_bound():
 
     def state(key, gross, lab):
         return ConditionalCapabilityDraws(
-            stratum_sha256=key,
+            state_sha256=key,
             response_sha256="r",
             seed=42,
             views={
@@ -260,13 +260,13 @@ def test_a_certified_native_mean_is_analytic_with_its_bound():
         )
 
     one, other = state("one", exact, integrated), state("other", integrated, exact)
-    strata = [(one, 0.25), (other, 0.75)]
-    assert analytic_mixture_mean(strata, ("gross",)) == AnalyticMean(
+    states = [(one, 0.25), (other, 0.75)]
+    assert analytic_mixture_mean(states, ("gross",)) == AnalyticMean(
         0.25 * 5.0 + 0.75 * 10.0, 0.75 * 0.01
     )
     assert analytic_mixture_mean([(one, 1.0)], ("gross",)) == AnalyticMean(5.0, 0.0)
     # Summed views add their means and their bounds.
-    total = analytic_mixture_mean(strata, ("gross", "lab"))
+    total = analytic_mixture_mean(states, ("gross", "lab"))
     assert total is not None
     assert (total.value, total.error_bound) == (15.0, pytest.approx(0.01))
     summed = summed_view(one, ("gross", "lab")).native_mean
@@ -315,10 +315,10 @@ def test_separate_eal_estimator_is_not_silently_renormalized():
     assert reweighted.draws["a"] is a
 
 
-def test_zero_weight_unsimulated_strata_cannot_acquire_positive_mass():
+def test_zero_weight_unsimulated_states_cannot_acquire_positive_mass():
     a = draw("a", {"loss": [1, 2]})
     assert mix([a], {"a": 1, "missing": 0}).metrics("loss")[
-        "unsimulated_zero_mass_strata"
+        "unsimulated_zero_mass_states"
     ] == ["missing"]
     with pytest.raises(ValueError, match="stored conditional"):
         mix([a], {"a": 0.9, "missing": 0.1})

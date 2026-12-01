@@ -34,7 +34,7 @@ def draw(state="s", values=(0, 80, 40, 40), **kwargs):
         if key in kwargs
     }
     return ConditionalCapabilityDraws(
-        stratum_sha256=state,
+        state_sha256=state,
         response_sha256="response",
         seed=1,
         views={
@@ -233,7 +233,7 @@ def test_tail_support_counts_independent_years():
     source = draw(values=(0, 2, 10, 12))
     mixture = CapabilityMixture({"s": source}, {"s": 1.0})
     tail = tail_diagnostics(mixture, "gross", levels=(0.5,))["tails"]["0.5"]
-    support = tail["tail_support_by_stratum"]["s"]
+    support = tail["tail_support_by_state"]["s"]
     assert tail["var"] == 2
     assert tail["tail_weight_effective_sample_size"] == 2
     assert support["independent_unit_count"] == 4
@@ -264,13 +264,13 @@ def test_native_eal_and_empirical_mean_keep_separate_estimators_and_precision():
     diagnostics = view_diagnostics(result, "base", "gross")
     assert metric["expected_annual_loss"] == 7
     assert metric["eal_estimator"] == "analytic_full_conditional_law"
-    assert diagnostics["eal_estimator_by_stratum"] == {
+    assert diagnostics["eal_estimator_by_state"] == {
         "s": "analytic_full_conditional_law"
     }
     assert metric["normalized_empirical_mean"] == 40
     assert metric["eal_precision"]["standard_error_upper_bound"] == 0
-    assert "stratum_estimators" not in metric["eal_precision"]
-    assert diagnostics["eal_precision_by_stratum"]["s"]["numerical_standard_error"] == 0
+    assert "state_estimators" not in metric["eal_precision"]
+    assert diagnostics["eal_precision_by_state"]["s"]["numerical_standard_error"] == 0
     mean = diagnostics["mean_diagnostics"]
     # Hand oracle: 16 batches of one year each.
     assert mean["empirical_mean_standard_error"] == pytest.approx(
@@ -302,8 +302,8 @@ def test_common_explicit_defense_component_keeps_transformed_moment_admission(ou
     )
     assert not unavailable
     result = reduce(
-        {"base": {source.stratum_sha256: source}},
-        state_weights={source.stratum_sha256: 1.0},
+        {"base": {source.state_sha256: source}},
+        state_weights={source.state_sha256: 1.0},
         views=("financial",),
     )
     metric = result["arms"]["base"]["metrics"]["financial"]
@@ -444,8 +444,8 @@ def test_public_zero_rate_capture_is_known_zero_and_keeps_mixture_precision():
     assert zero.views["gross"].native_mean is not None
     assert zero.views["gross"].native_mean.value == 0
     zero_result = reduce(
-        {"base": {zero.stratum_sha256: zero}},
-        state_weights={zero.stratum_sha256: 1.0},
+        {"base": {zero.state_sha256: zero}},
+        state_weights={zero.state_sha256: 1.0},
     )
     metrics = zero_result["arms"]["base"]["metrics"]["gross"]
     mean = view_diagnostics(zero_result, "base", "gross")["mean_diagnostics"]
@@ -458,13 +458,13 @@ def test_public_zero_rate_capture_is_known_zero_and_keeps_mixture_precision():
     mixed_result = reduce(
         {
             "base": {
-                zero.stratum_sha256: zero,
+                zero.state_sha256: zero,
                 # Sixty-four years, as the no-progress state has; sorted, so the
                 # batches differ.
                 "positive": draw("positive", sorted((1, 2, 3, 4) * 16)),
             }
         },
-        state_weights={zero.stratum_sha256: 0.5, "positive": 0.5},
+        state_weights={zero.state_sha256: 0.5, "positive": 0.5},
     )
     mixed = view_diagnostics(mixed_result, "base", "gross")
     assert (
@@ -503,7 +503,7 @@ def test_positive_mean_below_numeric_range_cannot_certify_an_exact_zero_law():
     functional = allocation.functional_unavailable_by_view
     reason = functional["gross"]["expected_annual_loss"]
     assert "range" in reason
-    key = source.stratum_sha256
+    key = source.state_sha256
     result = reduce(
         {"base": {key: source}},
         state_weights={key: 1.0},
@@ -632,19 +632,17 @@ def test_mean_existence_survives_capture_and_changed_positive_state_weights(tmp_
     loaded = {}
     for source in (first, second):
         record, data = encode_conditional_draw(source)
-        loaded[source.stratum_sha256] = decode_conditional_draw(
+        loaded[source.state_sha256] = decode_conditional_draw(
             record,
             data,
-            stratum_sha256=source.stratum_sha256,
+            state_sha256=source.state_sha256,
             response_sha256=source.response_sha256,
             seed=source.seed,
         )
-    assert not loaded[second.stratum_sha256].views["gross"].mean_exists
-    finite = CapabilityMixture(
-        loaded, {first.stratum_sha256: 1, second.stratum_sha256: 0}
-    )
+    assert not loaded[second.state_sha256].views["gross"].mean_exists
+    finite = CapabilityMixture(loaded, {first.state_sha256: 1, second.state_sha256: 0})
     heavy = CapabilityMixture(
-        loaded, {first.stratum_sha256: 0.5, second.stratum_sha256: 0.5}
+        loaded, {first.state_sha256: 0.5, second.state_sha256: 0.5}
     )
     assert finite.metrics("gross")["expected_annual_loss"] == 40
     assert heavy.metrics("gross")["expected_annual_loss"] is None
@@ -1109,7 +1107,7 @@ def _lab_draws(lab_years=LAB_YEARS, **options):
     for state, welfare in WELFARE_YEARS.items():
         gross = np.full(2, float(welfare + lab_years.get(state, 0)))
         draws[state] = ConditionalCapabilityDraws(
-            stratum_sha256=state,
+            state_sha256=state,
             response_sha256="response",
             seed=1,
             views={

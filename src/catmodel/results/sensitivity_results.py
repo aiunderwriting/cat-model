@@ -384,7 +384,7 @@ def sensitivity_results(
             },
             mixed,
         )
-        for draw, _ in mixture.positive_strata():
+        for draw, _ in mixture.positive_states():
             total = sum(
                 (draw.annual_losses[name] for name in scenario_views.values()),
                 start=np.zeros(draw.n_simulations),

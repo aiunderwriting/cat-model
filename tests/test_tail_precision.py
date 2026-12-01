@@ -29,9 +29,9 @@ ZERO_LAW = NativeMean(
 )
 
 
-def stratum(values, *, key="s", shape=0.4, **kwargs):
+def state(values, *, key="s", shape=0.4, **kwargs):
     return ConditionalCapabilityDraws(
-        stratum_sha256=key,
+        state_sha256=key,
         response_sha256="response",
         seed=0,
         views={
@@ -46,16 +46,16 @@ def stratum(values, *, key="s", shape=0.4, **kwargs):
 
 
 def mixture(values, *, shape=0.4, **kwargs):
-    return CapabilityMixture({"s": stratum(values, shape=shape, **kwargs)}, {"s": 1.0})
+    return CapabilityMixture({"s": state(values, shape=shape, **kwargs)}, {"s": 1.0})
 
 
 def gpd(rng, n, shape, scale=1.0):
     return scale * np.expm1(-shape * np.log1p(-rng.random(n))) / shape
 
 
-def zero_stratum(key="z"):
+def zero_state(key="z"):
     return ConditionalCapabilityDraws(
-        stratum_sha256=key,
+        state_sha256=key,
         response_sha256="response",
         seed=0,
         views={"gross": ConditionalView(np.zeros(1), native_mean=ZERO_LAW)},
@@ -104,7 +104,7 @@ def test_control_variate_tvar_removes_sample_tail_bias(shape):
         for key, scale in zip(keys, scales, strict=True):
             losses = np.where(rng.random(256) < q, gpd(rng, 256, shape, scale), 0.0)
             draws[key] = ConditionalCapabilityDraws(
-                stratum_sha256=key,
+                state_sha256=key,
                 response_sha256="response",
                 seed=0,
                 views={
@@ -161,7 +161,7 @@ def test_control_variate_tvar_is_unbiased_and_its_interval_covers(shape):
     for _ in range(trials):
         draws = {
             key: ConditionalCapabilityDraws(
-                stratum_sha256=key,
+                state_sha256=key,
                 response_sha256="response",
                 seed=0,
                 views={
@@ -192,7 +192,7 @@ def test_tail_support_distinguishes_weight_and_dollar_concentration():
     values = np.concatenate((np.zeros(100), np.ones(99), [1e300]))
     law = mixture(values)
     tail = tail_diagnostics(law, "gross", levels=(0.5,))["tails"]["0.5"]
-    support = tail["tail_support_by_stratum"]["s"]
+    support = tail["tail_support_by_state"]["s"]
     assert tail["tail_weight_effective_sample_size"] == pytest.approx(100)
     assert support["tail_mass_effective_units"] == pytest.approx(100)
     assert support["tail_excess_effective_units"] == pytest.approx(1)

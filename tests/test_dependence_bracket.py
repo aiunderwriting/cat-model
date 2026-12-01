@@ -22,7 +22,7 @@ def _point(tail):
 
 def _draw(key, x, y, native=None, mean_exists=True):
     return ConditionalCapabilityDraws(
-        stratum_sha256=key,
+        state_sha256=key,
         response_sha256="response",
         seed=1,
         views={
@@ -41,7 +41,7 @@ def _draw(key, x, y, native=None, mean_exists=True):
 def _report(draws, masses, **kwargs):
     kwargs.setdefault("levels", (0.5, 0.9))
     return dependence_bracket(
-        CapabilityMixture({row.stratum_sha256: row for row in draws}, masses),
+        CapabilityMixture({row.state_sha256: row for row in draws}, masses),
         scenario_views={"first": "x", "second": "y"},
         **kwargs,
     )
@@ -92,7 +92,7 @@ def test_exact_native_means_correct_every_reference_tail_by_the_same_excess():
         },
     )
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="one",
+        state_sha256="one",
         response_sha256="response",
         seed=1,
         views={
@@ -138,7 +138,7 @@ def test_a_certified_scenario_mean_keeps_the_control_and_widens_the_half_width()
         10, "native_analytic_mean", {**precision, "integration_error_bound": 0.2}
     )
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="one",
+        state_sha256="one",
         response_sha256="response",
         seed=1,
         views={
@@ -244,7 +244,7 @@ def test_bracket_and_portfolio_metric_choose_the_same_estimator_for_one_sum():
         },
     )
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="one",
+        state_sha256="one",
         response_sha256="response",
         seed=1,
         views={

@@ -40,9 +40,7 @@ def _run(study, *, years=16, views=("gross",)):
         response_sha256=study.scientific_sha256,
     )
     assert not unavailable
-    return draw, CapabilityMixture(
-        {draw.stratum_sha256: draw}, {draw.stratum_sha256: 1}
-    )
+    return draw, CapabilityMixture({draw.state_sha256: draw}, {draw.state_sha256: 1})
 
 
 @pytest.mark.parametrize("zero", ["rate", "coefficient"])

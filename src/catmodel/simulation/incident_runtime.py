@@ -159,7 +159,7 @@ from catmodel.simulation.small_events import (
 
 
 def state_key(state_id: str) -> str:
-    """A joint state's stratum key, the digest of its ID, which keys its
+    """A joint state's key, the digest of its ID, which keys its
     draws in a capture and its target weight."""
     return canonical_json_sha256({"joint_state_id": state_id})
 
@@ -2599,7 +2599,7 @@ def _plan_simulation(
     state_seed = state_stream_seed(plan.seed, compiled.state_id)
     if previous is not None and (
         (
-            previous.draws.stratum_sha256,
+            previous.draws.state_sha256,
             previous.draws.response_sha256,
             previous.draws.seed,
         )
@@ -2834,7 +2834,7 @@ def _assemble_simulation(
                 "compiled_conditional_key": compiled.conditional_key,
             }
         },
-        stratum_sha256=state_key(compiled.state_id),
+        state_sha256=state_key(compiled.state_id),
         response_sha256=response_sha256,
         seed=run.state_seed,
     )
@@ -2864,11 +2864,11 @@ def _assemble_simulation(
     )
     if previous is not None and (
         (
-            previous.draws.stratum_sha256,
+            previous.draws.state_sha256,
             previous.draws.response_sha256,
             previous.draws.seed,
         )
-        != (draw.stratum_sha256, draw.response_sha256, draw.seed)
+        != (draw.state_sha256, draw.response_sha256, draw.seed)
         or previous.draws.evaluator_provenance_by_risk_unit
         != draw.evaluator_provenance_by_risk_unit
         or any(

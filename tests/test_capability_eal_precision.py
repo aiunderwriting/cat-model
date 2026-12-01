@@ -37,7 +37,7 @@ def _precision(standard_error=2.0, *, suppression=None):
 
 def _draw(path="a" * 64, standard_error=2.0):
     return ConditionalCapabilityDraws(
-        stratum_sha256=path,
+        state_sha256=path,
         response_sha256="d" * 64,
         seed=42,
         views={
@@ -55,8 +55,8 @@ def _draw(path="a" * 64, standard_error=2.0):
 
 def _mixture(first, second, first_weight=0.25):
     return CapabilityMixture(
-        {first.stratum_sha256: first, second.stratum_sha256: second},
-        {first.stratum_sha256: first_weight, second.stratum_sha256: 1 - first_weight},
+        {first.state_sha256: first, second.state_sha256: second},
+        {first.state_sha256: first_weight, second.state_sha256: 1 - first_weight},
     )
 
 
@@ -72,7 +72,7 @@ def test_headline_precision_uses_conditional_estimators_and_never_assumes_path_i
         precision["precision_basis"]
         == "sum_of_weighted_standard_error_bounds_no_independence_assumed"
     )
-    assert precision["stratum_estimators"][first.stratum_sha256] == _precision(2)
+    assert precision["state_estimators"][first.state_sha256] == _precision(2)
     assert (
         _mixture(first, second, 0.5).metrics("gross")["eal_precision"][
             "standard_error_upper_bound"
@@ -86,7 +86,7 @@ def test_empirical_mean_without_native_benchmark_claims_no_standard_error():
         _draw(), views={"gross": ConditionalView(np.array([0.0, 1000, 0, 3000]))}
     )
     mixture = CapabilityMixture(
-        {empirical.stratum_sha256: empirical}, {empirical.stratum_sha256: 1}
+        {empirical.state_sha256: empirical}, {empirical.state_sha256: 1}
     )
     precision = cast(dict[str, object], mixture.metrics("gross")["eal_precision"])
     assert precision["numerical_standard_error"] is None
@@ -94,7 +94,7 @@ def test_empirical_mean_without_native_benchmark_claims_no_standard_error():
 
 
 @pytest.mark.parametrize("kind", ["missing", "suppressed"])
-def test_missing_or_suppressed_positive_stratum_precision_is_not_zero(kind):
+def test_missing_or_suppressed_positive_state_precision_is_not_zero(kind):
     first, second = _draw(), _draw("e" * 64)
     second = replace(
         second,
@@ -114,8 +114,8 @@ def test_missing_or_suppressed_positive_stratum_precision_is_not_zero(kind):
     )
     precision = _mixture(first, second).metrics("gross")["eal_precision"]
     assert precision["standard_error_upper_bound"] is None
-    assert second.stratum_sha256 in precision["precision_suppression_reason"]
-    # A zero-mass unresolved stratum does not contaminate the current forecast.
+    assert second.state_sha256 in precision["precision_suppression_reason"]
+    # A zero-mass unresolved state does not contaminate the current forecast.
     assert (
         _mixture(first, second, 1).metrics("gross")["eal_precision"][
             "standard_error_upper_bound"
@@ -161,7 +161,7 @@ def test_numeric_codec_preserves_complete_precision_metadata_and_detects_tamperi
     draw = _draw()
     record, data = encode_conditional_draw(draw)
     arguments = dict(
-        stratum_sha256=draw.stratum_sha256,
+        state_sha256=draw.state_sha256,
         response_sha256=draw.response_sha256,
         seed=draw.seed,
     )

@@ -85,11 +85,11 @@ ZERO_LAW = NativeMean(
 _VECTORIZED = DEFAULT_WORK_ALLOWANCES["max_vectorized_events_per_year"]
 
 
-def _stratum(values, key="s", *, mean=None, bound=0.0, variance=True, **kwargs):
+def _state(values, key="s", *, mean=None, bound=0.0, variance=True, **kwargs):
     """One state's years of ``gross``; ``mean`` is its analytic native mean,
     closed-form unless ``bound`` gives it a certified integration error."""
     return ConditionalCapabilityDraws(
-        stratum_sha256=key,
+        state_sha256=key,
         response_sha256="response",
         seed=0,
         views={
@@ -112,11 +112,11 @@ def _stratum(values, key="s", *, mean=None, bound=0.0, variance=True, **kwargs):
     )
 
 
-def _mixture(*strata, masses=None):
-    keys = [draw.stratum_sha256 for draw in strata]
-    masses = masses or [1 / len(strata)] * len(strata)
+def _mixture(*states, masses=None):
+    keys = [draw.state_sha256 for draw in states]
+    masses = masses or [1 / len(states)] * len(states)
     return CapabilityMixture(
-        dict(zip(keys, strata, strict=True)), dict(zip(keys, masses, strict=True))
+        dict(zip(keys, states, strict=True)), dict(zip(keys, masses, strict=True))
     )
 
 
@@ -190,27 +190,27 @@ def test_controls_validate_and_default_to_headline_drivers():
             TailGateControls.from_controls(bad)
 
 
-def test_batches_split_each_strata_years_contiguously():
-    years = _stratum(np.arange(64), "a")
-    uneven = _stratum(np.arange(40), "b")
-    layout = batch_layout(_mixture(years, uneven).positive_strata(), 16)
+def test_batches_split_each_states_years_contiguously():
+    years = _state(np.arange(64), "a")
+    uneven = _state(np.arange(40), "b")
+    layout = batch_layout(_mixture(years, uneven).positive_states(), 16)
     assert not isinstance(layout, str)
-    batch, stratum = layout
+    batch, state = layout
     np.testing.assert_array_equal(batch[:64], np.arange(64) // 4)
     # Batch sizes differ by one year where the years are not a multiple of 16.
     np.testing.assert_array_equal(
         np.bincount(batch[64:]), [3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2]
     )
     np.testing.assert_array_equal(batch[64:], np.sort(batch[64:]))
-    np.testing.assert_array_equal(stratum, np.repeat([0, 1], [64, 40]))
-    short = _mixture(_stratum(np.arange(15))).positive_strata()
+    np.testing.assert_array_equal(state, np.repeat([0, 1], [64, 40]))
+    short = _mixture(_state(np.arange(15))).positive_states()
     assert "needs at least 16" in batch_layout(short, 16)
 
 
 def test_half_widths_are_the_spread_of_the_batch_statistics():
     rng = np.random.default_rng(3)
     first, second = rng.exponential(1.0, 640), rng.exponential(2.0, 640)
-    mixture = _mixture(_stratum(first, "a"), _stratum(second, "b"), masses=[0.25, 0.75])
+    mixture = _mixture(_state(first, "a"), _state(second, "b"), masses=[0.25, 0.75])
     gate = _gate(mixture, batches=8)
     row = gate["levels"]["0.9"]
     estimate = tail_estimates(mixture, "gross", (0.9,))[0.9]
@@ -242,8 +242,8 @@ def test_states_sharing_a_years_draws_are_not_treated_as_independent():
     """Two states with the same years: the mixture is one state, so its
     standard error must equal one state's, not one state's over sqrt(2)."""
     values = np.random.default_rng(5).exponential(1.0, 1600)
-    shared = _mixture(_stratum(values, "a"), _stratum(values, "b"))
-    single = _mixture(_stratum(values, "a"))
+    shared = _mixture(_state(values, "a"), _state(values, "b"))
+    single = _mixture(_state(values, "a"))
     assert mean_diagnostics(shared, "gross")[
         "empirical_mean_standard_error"
     ] == pytest.approx(
@@ -253,7 +253,7 @@ def test_states_sharing_a_years_draws_are_not_treated_as_independent():
 
 def test_unconverged_and_sparse_levels_are_withheld_with_their_half_width():
     rng = np.random.default_rng(7)
-    law = _mixture(_stratum(rng.pareto(1.5, 1600) + 1))
+    law = _mixture(_state(rng.pareto(1.5, 1600) + 1))
     levels = (0.5, 0.99)
     tails = tail_diagnostics(
         law, "gross", levels=levels, controls=TailGateControls(tolerance=0.02)
@@ -287,7 +287,7 @@ def test_unconverged_and_sparse_levels_are_withheld_with_their_half_width():
 
 
 def test_a_tight_tail_converges_and_stays_available():
-    law = _mixture(_stratum(np.random.default_rng(9).normal(100.0, 1.0, 3200).clip(0)))
+    law = _mixture(_state(np.random.default_rng(9).normal(100.0, 1.0, 3200).clip(0)))
     tails = tail_diagnostics(law, "gross", levels=(0.9,))
     row = tails["tails"]["0.9"]["convergence"]
     assert row["var"]["status"] == row["tvar"]["status"] == "converged"
@@ -302,7 +302,7 @@ def test_the_tvar_half_width_is_the_reported_estimators_own():
     estimate's."""
     rng = np.random.default_rng(11)
     losses = np.where(rng.random(1600) < 0.2, rng.exponential(1.0, 1600), 0.0)
-    mixture = _mixture(_stratum(losses, mean=0.2))
+    mixture = _mixture(_state(losses, mean=0.2))
     estimate = tail_estimates(mixture, "gross", (0.9,))[0.9]
     row = _gate(mixture)["levels"]["0.9"]
     assert estimate.coefficient_basis == "regression"
@@ -329,7 +329,7 @@ def test_a_zero_var_tvar_is_the_exact_mean_over_one_minus_the_level():
     EAL / (1 - level): exact, with a zero half-width."""
     rng = np.random.default_rng(71)
     losses = np.where(rng.random(1600) < 0.2, rng.exponential(1.0, 1600), 0.0)
-    mixture = _mixture(_stratum(losses, mean=0.2))
+    mixture = _mixture(_state(losses, mean=0.2))
     estimate = tail_estimates(mixture, "gross", (0.5,))[0.5]
     row = _gate(mixture, levels=(0.5,))["levels"]["0.5"]
     assert estimate.var == 0
@@ -347,7 +347,7 @@ def test_a_finite_variance_tvar_converges_where_the_exact_mean_estimate_would_no
     only the reported estimator lets it converge at this budget."""
     rng = np.random.default_rng(23)
     losses = 10.0 * rng.poisson(0.4, 16000) + 100.0 * rng.poisson(0.1, 16000)
-    mixture = _mixture(_stratum(losses, mean=14.0))
+    mixture = _mixture(_state(losses, mean=14.0))
     level = 0.98
     estimate = tail_estimates(mixture, "gross", (level,))[level]
     row = _gate(mixture, levels=(level,))["levels"][str(level)]
@@ -369,7 +369,7 @@ def test_a_finite_variance_tvar_converges_where_the_exact_mean_estimate_would_no
 
 def test_structural_zero_laws_keep_exact_intervals():
     zero = ConditionalCapabilityDraws(
-        stratum_sha256="z",
+        state_sha256="z",
         response_sha256="response",
         seed=0,
         views={"gross": ConditionalView(np.zeros(1), native_mean=ZERO_LAW)},
@@ -379,7 +379,7 @@ def test_structural_zero_laws_keep_exact_intervals():
     assert tail["var_numerical_interval_95"] == [0.0, 0.0]
     assert tail["tvar_numerical_interval_95"] == [0.0, 0.0]
     # A level inside the zero atom of a partly zero mixture needs no exceedances.
-    positive = _stratum(np.random.default_rng(1).exponential(1.0, 1600), "p")
+    positive = _state(np.random.default_rng(1).exponential(1.0, 1600), "p")
     row = _gate(_mixture(zero, positive, masses=[0.995, 0.005]), levels=(0.995,))[
         "levels"
     ]["0.995"]
@@ -406,7 +406,7 @@ def test_batch_means_var_intervals_cover_for_twelve_heavy_tailed_states():
     rng = np.random.default_rng(2024)
     covered = dict.fromkeys(levels, 0)
     for _ in range(trials):
-        strata = []
+        states = []
         for index, scale in enumerate(scales):
             uniforms = rng.random(1024)
             losses = np.where(
@@ -414,8 +414,8 @@ def test_batch_means_var_intervals_cover_for_twelve_heavy_tailed_states():
                 scale * np.expm1(-shape * np.log1p(-uniforms)) / shape,
                 0.0,
             )
-            strata.append(_stratum(losses, f"s{index}"))
-        tails = tail_diagnostics(_mixture(*strata), "gross", levels=levels)["tails"]
+            states.append(_state(losses, f"s{index}"))
+        tails = tail_diagnostics(_mixture(*states), "gross", levels=levels)["tails"]
         for level in levels:
             low, high = tails[str(level)]["var_numerical_interval_95"]
             covered[level] += low <= truth[level] <= high
@@ -901,9 +901,7 @@ def test_an_effect_pairs_both_arms_on_their_common_years():
     exactly, whichever arm ran longer."""
     values = np.random.default_rng(71).lognormal(0.0, 1.0, 1600)
     for base, other in ((values, values[:800]), (values[:800], values)):
-        report = _reduced(
-            {"base": {"s": _stratum(base)}, "other": {"s": _stratum(other)}}
-        )
+        report = _reduced({"base": {"s": _state(base)}, "other": {"s": _state(other)}})
         effect = report["comparisons"]["other"]["gross"]["annual_probability_positive"]
         tail = report["comparisons"]["other"]["gross"]["var::0.9"]
         assert effect["years_per_state"] == tail["years_per_state"] == 800
@@ -935,7 +933,7 @@ def test_doubling_limits_read_each_arms_planned_years():
 
 
 def test_a_year_prefix_cannot_exceed_the_simulated_years():
-    draw = _stratum(np.arange(8.0))
+    draw = _state(np.arange(8.0))
     assert year_prefix(draw, 8) is draw
     np.testing.assert_array_equal(
         year_prefix(draw, 4).annual_losses["gross"], np.arange(4.0)
@@ -1077,7 +1075,7 @@ def test_a_tight_half_width_with_sparse_batches_does_not_converge():
     """The same distinct losses in every batch: every batch's VaR is equal, so
     the half-width is zero, but only two years of each lie at or above it."""
     values = np.tile(np.arange(1.0, 101.0), 16)
-    row = _gate(_mixture(_stratum(values)), levels=(0.99,))["levels"]["0.99"]
+    row = _gate(_mixture(_state(values)), levels=(0.99,))["levels"]["0.99"]
     assert row["var"]["half_width"] == 0
     assert row["minimum_batch_exceedances"] == 2
     assert row["var"]["status"] == "unconverged"
@@ -1099,7 +1097,7 @@ def test_a_var_at_the_top_of_a_capped_law_converges_without_years_above_it():
     atom = 0.3 * math.exp(-0.5)
     levels = (0.95, 0.99)
     assert all(1 - level < atom for level in levels)
-    mixture = _mixture(_stratum(values))
+    mixture = _mixture(_state(values))
     tails = tail_diagnostics(mixture, "gross", levels=levels)
     metric = {
         "statistics": {
@@ -1139,7 +1137,7 @@ def test_years_at_an_interior_atom_var_count_as_tail_years():
     level = 0.9
     var = weighted_var_tvar(values, np.full(3200, 1 / 3200), level)[0]
     assert np.mean(values < var) < level < np.mean(values <= var)
-    row = _gate(_mixture(_stratum(values)), levels=(level,))["levels"][str(level)]
+    row = _gate(_mixture(_state(values)), levels=(level,))["levels"][str(level)]
     batch = values.reshape(16, -1)
     at_or_above = int(np.min(np.sum(batch >= var, axis=1)))
     assert row["minimum_batch_exceedances"] == at_or_above
@@ -1148,9 +1146,9 @@ def test_years_at_an_interior_atom_var_count_as_tail_years():
 
 def test_the_tvar_interval_never_falls_below_the_var():
     values = np.random.default_rng(1).pareto(1.2, 1600) + 1
-    tail = tail_diagnostics(_mixture(_stratum(values)), "gross", levels=(0.99,))[
-        "tails"
-    ]["0.99"]
+    tail = tail_diagnostics(_mixture(_state(values)), "gross", levels=(0.99,))["tails"][
+        "0.99"
+    ]
     low, high = tail["tvar_numerical_interval_95"]
     half = tail["convergence"]["tvar"]["half_width"]
     assert tail["tvar"] - half < tail["var"]
@@ -1158,7 +1156,7 @@ def test_the_tvar_interval_never_falls_below_the_var():
 
 
 def test_the_tolerance_decides_convergence_when_every_batch_has_support():
-    law = _mixture(_stratum(np.random.default_rng(21).lognormal(0.0, 2.0, 1600)))
+    law = _mixture(_state(np.random.default_rng(21).lognormal(0.0, 2.0, 1600)))
     tight = _gate(law, levels=(0.5,))["levels"]["0.5"]
     loose = _gate(law, levels=(0.5,), tolerance=0.5)["levels"]["0.5"]
     assert tight["minimum_batch_exceedances"] >= MIN_TAIL_EFFECTIVE_UNITS
@@ -1171,7 +1169,7 @@ def test_an_eal_above_every_simulated_year_leaves_every_tail_unconverged():
     """An exact mean the years cannot reach: they miss the upper ranks or
     severities that carry it, so no tail statistic has converged."""
     values = np.random.default_rng(13).exponential(1.0, 1600)
-    mixture = _mixture(_stratum(values, mean=10 * float(values.max())))
+    mixture = _mixture(_state(values, mean=10 * float(values.max())))
     row = _gate(mixture)["levels"]["0.9"]
     for key in ("var", "tvar"):
         assert row[key]["status"] == "unconverged"
@@ -1186,7 +1184,7 @@ def test_a_certified_eal_above_the_years_within_its_bound_is_coherent():
     in the headline record as in the gate, and its tails converge."""
     values = np.full(1600, 7.0)
     for bound, coherent in ((0.0, False), (7e-5, True)):
-        mixture = _mixture(_stratum(values, mean=7.000007, bound=bound))
+        mixture = _mixture(_state(values, mean=7.000007, bound=bound))
         record = cast(dict, mixture.metrics("gross", levels=(0.9,)))
         assert record["eal_tail_coherence"]["status"] == (
             "coherent" if coherent else "incoherent"
@@ -1233,7 +1231,7 @@ def test_years_that_disagree_with_the_analytic_eal_withhold_every_tail():
     levels = (0.5, 0.9)
     for eal, status in ((14.0, "consistent"), (21.0, "inconsistent")):
         tails = tail_diagnostics(
-            _mixture(_stratum(losses, mean=eal)), "gross", levels=levels
+            _mixture(_state(losses, mean=eal)), "gross", levels=levels
         )
         record = tails["convergence"]["eal_reconciliation"]
         assert (record["statistic"], record["limit"]) == ("mean", None)
@@ -1280,7 +1278,7 @@ def test_a_limited_mean_above_the_analytic_eal_withholds_an_infinite_variance_ta
     exact = 1 / (1 - shape)
     for eal, status in ((exact, "consistent"), (exact / 2, "inconsistent")):
         tails = tail_diagnostics(
-            _mixture(_stratum(losses, mean=eal, variance=False)),
+            _mixture(_state(losses, mean=eal, variance=False)),
             "gross",
             levels=levels,
         )
@@ -1437,7 +1435,7 @@ def test_a_certified_mean_controls_the_tvar_and_its_bound_widens_the_half_width(
     losses = _gpd(shape, years, seed=round(100 * shape) + 3)
     exact = 1 / (1 - shape)
     mean, bound = exact * (1 + 5e-4), exact * 1e-3
-    mixture = _mixture(_stratum(losses, mean=mean, bound=bound, variance=shape < 0.5))
+    mixture = _mixture(_state(losses, mean=mean, bound=bound, variance=shape < 0.5))
     tails = tail_diagnostics(mixture, "gross", levels=(level,))
     tail = tails["tails"][str(level)]
     estimator = tail["tvar_estimator"]
@@ -1505,7 +1503,7 @@ def test_a_tvar_its_certified_bound_alone_withholds_never_drives_doubling():
         requested=("gross",),
     )
     for bound, converged in ((0.2, False), (exact * 1e-3, True)):
-        draw = _stratum(losses, mean=exact, bound=bound, variance=False)
+        draw = _state(losses, mean=exact, bound=bound, variance=False)
         tails = tail_diagnostics(_mixture(draw), "gross", levels=(level,))
         tail = tails["tails"][str(level)]
         row = tail["convergence"]
@@ -1538,7 +1536,7 @@ def test_a_tvar_with_no_half_width_at_any_years_never_drives_doubling():
     never converge it, so its view fails only on a statistic more years
     could converge: not on its converged 0.9 VaR, and on its 0.999 VaR, with
     about one year beyond it in each batch."""
-    draw = _stratum(_gpd(0.65, 16000, seed=68), variance=False)
+    draw = _state(_gpd(0.65, 16000, seed=68), variance=False)
     tails = tail_diagnostics(_mixture(draw), "gross", levels=(0.9,))
     row = tails["tails"]["0.9"]["convergence"]
     assert row["tvar"] == {
@@ -1604,8 +1602,8 @@ def test_a_certified_infinite_variance_gross_reports_its_tvar_like_welfare():
     report = reduce_captures(
         scientific_sha256="0" * 64,
         plan_sha256="0" * 64,
-        draws_by_arm={"reference": {draw.stratum_sha256: draw}},
-        state_weights={draw.stratum_sha256: 1.0},
+        draws_by_arm={"reference": {draw.state_sha256: draw}},
+        state_weights={draw.state_sha256: 1.0},
         required_arms=("reference",),
         reference_arm="reference",
         views=views,
@@ -1724,11 +1722,11 @@ def test_an_arm_stops_doubling_once_its_certified_drivers_converge(tmp_path):
     assert replayed["tail_gate"] == record
 
 
-def test_stratum_masses_that_round_above_one_leave_no_negative_batch_mass():
+def test_state_masses_that_round_above_one_leave_no_negative_batch_mass():
     rng = np.random.default_rng(17)
     mixture = _mixture(
-        _stratum(rng.exponential(1.0, 320), "a"),
-        _stratum(rng.exponential(1.0, 320), "b"),
+        _state(rng.exponential(1.0, 320), "a"),
+        _state(rng.exponential(1.0, 320), "b"),
         masses=[0.5 + 1e-11, 0.5],
     )
     assert _gate(mixture)["unavailable_reason"] is None
@@ -1770,9 +1768,9 @@ def test_arm_effects_pair_the_same_batches_and_withhold_noisy_ones():
     noise = np.random.default_rng(41).lognormal(0.0, 1.0, 1600)
     report = _reduced(
         {
-            "base": {"s": _stratum(values)},
-            "scaled": {"s": _stratum(1.5 * values)},
-            "resampled": {"s": _stratum(noise)},
+            "base": {"s": _state(values)},
+            "scaled": {"s": _state(1.5 * values)},
+            "resampled": {"s": _state(noise)},
         }
     )
     scaled = report["comparisons"]["scaled"]["gross"]["var::0.9"]
@@ -1793,7 +1791,7 @@ def test_arm_effects_pair_the_same_batches_and_withhold_noisy_ones():
 def test_sparse_positive_years_withhold_the_probability_of_a_loss():
     values = np.zeros(1600)
     values[::200] = 5.0
-    tails = tail_diagnostics(_mixture(_stratum(values)), "gross", levels=(0.5,))
+    tails = tail_diagnostics(_mixture(_state(values)), "gross", levels=(0.5,))
     metric = {
         "statistics": {
             "annual_probability_positive": {"status": "available", "reason": None},
@@ -1813,7 +1811,7 @@ def test_dependence_bracket_tails_carry_batch_half_widths():
 
     rng = np.random.default_rng(43)
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="s",
+        state_sha256="s",
         response_sha256="response",
         seed=0,
         views={
@@ -1839,8 +1837,8 @@ def test_dependence_bracket_tails_carry_batch_half_widths():
 
 def test_the_tvar_coefficient_treats_states_sharing_years_as_one():
     values = np.random.default_rng(47).exponential(1.0, 1600)
-    single = _mixture(_stratum(values, "a", mean=1.0))
-    shared = _mixture(_stratum(values, "a", mean=1.0), _stratum(values, "b", mean=1.0))
+    single = _mixture(_state(values, "a", mean=1.0))
+    shared = _mixture(_state(values, "a", mean=1.0), _state(values, "b", mean=1.0))
     (one,) = tail_estimates(single, "gross", (0.9,)).values()
     (two,) = tail_estimates(shared, "gross", (0.9,)).values()
     assert one.coefficient_basis == two.coefficient_basis == "regression"
@@ -1872,7 +1870,7 @@ def test_a_tvar_effect_applies_the_controls_coefficient_to_both_arms():
     alternative = base**1.5
     base_mean, alternative_mean = 0.3, 0.3 * math.gamma(2.5)
     effect, tails = _tvar_effect(
-        _stratum(base, mean=base_mean), _stratum(alternative, mean=alternative_mean)
+        _state(base, mean=base_mean), _state(alternative, mean=alternative_mean)
     )
     coefficient = tails["base"]["tvar_estimator"]["coefficient"]
     own = tails["alternative"]["tvar_estimator"]["coefficient"]
@@ -1914,8 +1912,8 @@ def test_an_infinite_variance_arm_sets_the_effects_coefficient_to_one():
     uncapped = np.expm1(-shape * np.log1p(-rng.random(1600))) / shape
     capped_mean = (1 - (1 + shape * cap) ** (1 - 1 / shape)) / (1 - shape)
     effect, tails = _tvar_effect(
-        _stratum(np.minimum(uncapped, cap), mean=capped_mean),
-        _stratum(uncapped, mean=1 / (1 - shape), variance=False),
+        _state(np.minimum(uncapped, cap), mean=capped_mean),
+        _state(uncapped, mean=1 / (1 - shape), variance=False),
     )
     assert tails["base"]["tvar_estimator"]["coefficient_basis"] == "regression"
     assert tails["alternative"]["tvar_estimator"]["coefficient"] == 1.0
@@ -1936,8 +1934,8 @@ def test_no_effect_coefficient_suits_arms_fixed_at_zero_and_one():
     rng = np.random.default_rng(67)
     uncapped = np.expm1(-0.6 * np.log1p(-rng.random(1600))) / 0.6
     effect, tails = _tvar_effect(
-        _stratum(np.minimum(uncapped, 50.0)),
-        _stratum(uncapped, mean=2.5, variance=False),
+        _state(np.minimum(uncapped, 50.0)),
+        _state(uncapped, mean=2.5, variance=False),
     )
     assert effect["control_variate_coefficient"] is None
     assert effect["reference"] == tails["base"]["tvar"]
@@ -1957,8 +1955,8 @@ def test_a_tvar_effect_adds_both_arms_integration_margins():
     mean = 1 / 0.35
     bound = 1e-3 * mean
     effect, tails = _tvar_effect(
-        _stratum(losses, mean=mean, bound=bound, variance=False),
-        _stratum(1.5 * losses, mean=1.5 * mean, bound=1.5 * bound, variance=False),
+        _state(losses, mean=mean, bound=bound, variance=False),
+        _state(1.5 * losses, mean=1.5 * mean, bound=1.5 * bound, variance=False),
         level,
     )
     assert effect["control_variate_coefficient"] == 1.0
@@ -2011,14 +2009,14 @@ def test_an_effect_on_an_analytic_eal_has_no_simulation_error_to_gate():
 
     for bound in (0.0, 1e-3):
         effect = effect_of(
-            _stratum(first, "a", mean=1.0, bound=bound),
-            _stratum(second, "b", mean=2.0, bound=2 * bound),
+            _state(first, "a", mean=1.0, bound=bound),
+            _state(second, "b", mean=2.0, bound=2 * bound),
         )
         assert effect["reference"] == pytest.approx(1.5, rel=1e-12)
         assert effect["alternative"] == pytest.approx(1.9, rel=1e-12)
         assert effect["absolute_difference"] == pytest.approx(0.4, rel=1e-12)
         assert "half_width" not in effect and "status" not in effect
-    effect = effect_of(_stratum(first, "a"), _stratum(second, "b"))
+    effect = effect_of(_state(first, "a"), _state(second, "b"))
     assert effect["absolute_difference"] == pytest.approx(
         0.4 * (second.mean() - first.mean()), rel=1e-9
     )
@@ -2034,9 +2032,7 @@ def test_an_effect_on_an_analytic_eal_has_no_simulation_error_to_gate():
 
 def test_a_withheld_arm_statistic_withholds_its_effect():
     values = np.random.default_rng(53).exponential(1.0, 1600)
-    report = _reduced(
-        {"base": {"s": _stratum(values)}, "same": {"s": _stratum(values)}}
-    )
+    report = _reduced({"base": {"s": _state(values)}, "same": {"s": _state(values)}})
     effect = report["comparisons"]["same"]["gross"]["var::0.999"]
     # Identical arms: the paired half-width is zero, yet each arm's 1-in-1,000
     # VaR is withheld, so the effect is too.
@@ -2072,9 +2068,7 @@ def _rounds_capture(rounds, *, simulations=800, level=0.9):
 def test_replay_refuses_a_doubling_after_converged_drivers_and_an_early_stop():
     from catmodel.results.execution import _validate_gate_rounds
 
-    tight = {
-        "reference": {"s": _stratum(np.random.default_rng(59).normal(100, 1, 1600))}
-    }
+    tight = {"reference": {"s": _state(np.random.default_rng(59).normal(100, 1, 1600))}}
     converged = {"reference": []}
     with pytest.raises(ValueError, match="doubled an arm whose drivers had converged"):
         _validate_gate_rounds(
@@ -2088,7 +2082,7 @@ def test_replay_refuses_a_doubling_after_converged_drivers_and_an_early_stop():
             {"reference": None},
         )
     sparse = {
-        "reference": {"s": _stratum(np.random.default_rng(61).exponential(1.0, 800))}
+        "reference": {"s": _state(np.random.default_rng(61).exponential(1.0, 800))}
     }
     with pytest.raises(ValueError, match="cap allowed another doubling"):
         _validate_gate_rounds(
@@ -2109,7 +2103,7 @@ def test_comonotone_bracket_batches_sort_each_scenario_within_the_batch():
     a = np.random.default_rng(67).uniform(0.0, 10.0, 1600)
     b = 10.0 - a
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="s",
+        state_sha256="s",
         response_sha256="response",
         seed=0,
         views={"a": ConditionalView(a), "b": ConditionalView(b)},
@@ -2137,7 +2131,7 @@ def test_the_probability_of_a_loss_needs_ten_positive_years_in_every_batch():
     values = np.zeros(1600)
     for k in range(16):
         values[100 * k : 100 * k + 5] = 3.0
-    tails = tail_diagnostics(_mixture(_stratum(values)), "gross", levels=(0.5,))
+    tails = tail_diagnostics(_mixture(_state(values)), "gross", levels=(0.5,))
     row = tails["convergence"]["probability_positive"]
     # Every batch has the same probability, so only the floor fails.
     assert row["half_width"] == 0
@@ -2151,7 +2145,7 @@ def test_an_unconverged_joint_exceedance_is_withheld():
     values = np.zeros(1600)
     values[::400] = 9.0
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="s",
+        state_sha256="s",
         response_sha256="response",
         seed=0,
         views={"gross": ConditionalView(values)},
@@ -2210,7 +2204,7 @@ def test_the_tornado_does_not_rank_a_withheld_effect():
 def test_rankings_never_order_a_withheld_effect():
     values = np.random.default_rng(53).exponential(1.0, 1600)
     report = _reduced(
-        {"base": {"s": _stratum(values)}, "scaled": {"s": _stratum(1.2 * values)}}
+        {"base": {"s": _state(values)}, "scaled": {"s": _state(1.2 * values)}}
     )
     rankings = cast(dict, report["rankings"])["gross"]
     assert rankings["annual_loss_median"]["status"] == "available"
@@ -2225,7 +2219,7 @@ def test_bracket_levels_need_ten_years_at_or_above_the_var_in_every_batch():
     def executed_tail(pattern):
         values = np.tile(pattern, 16)
         draw = ConditionalCapabilityDraws(
-            stratum_sha256="s",
+            state_sha256="s",
             response_sha256="response",
             seed=0,
             views={"a": ConditionalView(values), "b": ConditionalView(values)},

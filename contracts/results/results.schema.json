@@ -57,7 +57,7 @@
     },
     "schema_version": {
       "description": "The layout of results.json and of its diagnostics file; readers accept only the current version.",
-      "const": 1
+      "const": 2
     },
     "study": {
       "$ref": "#/$defs/StudyScope"

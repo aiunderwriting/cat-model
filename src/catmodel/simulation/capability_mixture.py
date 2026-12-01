@@ -1,8 +1,8 @@
 """Stratified integration over complete conditional annual portfolios.
 
-Each stratum is already a complete conditional annual portfolio: ownership,
+Each state is already a complete conditional annual portfolio: ownership,
 allocation and financial terms run before this module combines distributions.
-A stratum's capability conditioning is fixed, while a count law with a
+A state's capability conditioning is fixed, while a count law with a
 parameter rank reads a fresh rank in each of its simulated years.
 """
 
@@ -118,7 +118,7 @@ class ConditionalView:
 class ConditionalCapabilityDraws:
     """Aligned conditional views, reusable under pure reweighting."""
 
-    stratum_sha256: str
+    state_sha256: str
     response_sha256: str
     seed: int
     views: Mapping[str, ConditionalView]
@@ -212,26 +212,26 @@ class ConditionalCapabilityDraws:
 
 @dataclass(frozen=True)
 class CapabilityMixture:
-    """A non-IID annual law; every positive stratum has its declared exact mass."""
+    """A non-IID annual law; every positive state has its declared exact mass."""
 
     draws: Mapping[str, ConditionalCapabilityDraws]
-    stratum_weights: Mapping[str, float]
+    state_weights: Mapping[str, float]
 
     def __post_init__(self) -> None:
         if (
-            not self.stratum_weights
-            or any(not math.isfinite(w) or w < 0 for w in self.stratum_weights.values())
+            not self.state_weights
+            or any(not math.isfinite(w) or w < 0 for w in self.state_weights.values())
             or not math.isclose(
-                math.fsum(self.stratum_weights.values()), 1, abs_tol=1e-10
+                math.fsum(self.state_weights.values()), 1, abs_tol=1e-10
             )
         ):
             raise ValueError(
                 "path probabilities must be finite, nonnegative and sum to one"
             )
-        if not set(self.draws).issubset(self.stratum_weights):
+        if not set(self.draws).issubset(self.state_weights):
             raise ValueError("stored draws contain paths outside the forecast support")
         views = None
-        for path, weight in self.stratum_weights.items():
+        for path, weight in self.state_weights.items():
             draw = self.draws.get(path)
             if draw is None:
                 if weight > 0:
@@ -239,7 +239,7 @@ class CapabilityMixture:
                         "positive reweighting requires stored conditional draws"
                     )
                 continue
-            if draw.stratum_sha256 != path:
+            if draw.state_sha256 != path:
                 raise ValueError(
                     "stored conditional path identity differs from its key"
                 )
@@ -247,12 +247,12 @@ class CapabilityMixture:
                 views = set(draw.annual_losses)
             elif views != set(draw.annual_losses):
                 raise ValueError(
-                    "conditional strata must expose identical annual loss views"
+                    "conditional states must expose identical annual loss views"
                 )
 
-    def positive_strata(self) -> list[tuple[ConditionalCapabilityDraws, float]]:
-        """Stored strata with positive mass, in the order ``samples`` concatenates."""
-        return [(self.draws[p], w) for p, w in self.stratum_weights.items() if w > 0]
+    def positive_states(self) -> list[tuple[ConditionalCapabilityDraws, float]]:
+        """Stored states with positive mass, in the order ``samples`` concatenates."""
+        return [(self.draws[p], w) for p, w in self.state_weights.items() if w > 0]
 
     def derived(self, key: Hashable, compute: Callable[[], T]) -> T:
         """``compute()``, computed once per ``key`` for this immutable mixture,
@@ -264,14 +264,14 @@ class CapabilityMixture:
         return cache[key]
 
     def samples(self, view: str) -> tuple[np.ndarray, np.ndarray]:
-        """Every positive stratum's years of ``view`` and their masses,
+        """Every positive state's years of ``view`` and their masses,
         concatenated (read-only)."""
 
         def concatenate():
-            strata = self.positive_strata()
-            losses = np.concatenate([draw.annual_losses[view] for draw, _ in strata])
+            states = self.positive_states()
+            losses = np.concatenate([draw.annual_losses[view] for draw, _ in states])
             masses = np.concatenate(
-                [mass * draw.normalized_weights() for draw, mass in strata]
+                [mass * draw.normalized_weights() for draw, mass in states]
             )
             losses.flags.writeable = masses.flags.writeable = False
             return losses, masses
@@ -291,7 +291,7 @@ class CapabilityMixture:
     ) -> dict[str, object]:
         losses, masses = self.samples(view)
         empirical_mean = float(np.dot(losses, masses))
-        active = self.positive_strata()
+        active = self.positive_states()
         mean_exists = all(draw.views[view].mean_exists for draw, _ in active)
         mean_reason = (
             None
@@ -370,7 +370,7 @@ class CapabilityMixture:
         }
         estimator: object = (
             {
-                draw.stratum_sha256: native.estimator
+                draw.state_sha256: native.estimator
                 for draw, _ in active
                 if (native := draw.views[view].native_mean) is not None
             }
@@ -413,12 +413,12 @@ class CapabilityMixture:
             "tail_metrics": tail_metrics,
             "statistics": statistics,
             "sampling_method": "stratified_conditional_capability_mixture",
-            "stratum_diagnostics": {
-                path: self._diagnostics(draw, view, self.stratum_weights[path])
+            "state_diagnostics": {
+                path: self._diagnostics(draw, view, self.state_weights[path])
                 for path, draw in self.draws.items()
             },
-            "unsimulated_zero_mass_strata": sorted(
-                set(self.stratum_weights) - set(self.draws)
+            "unsimulated_zero_mass_states": sorted(
+                set(self.state_weights) - set(self.draws)
             ),
         }
 
@@ -435,10 +435,10 @@ class CapabilityMixture:
                 "standard_error_upper_bound": None,
                 "precision_basis": "sampling_design_aware_empirical_mean_precision_required",
                 "precision_suppression_reason": "See the batch-means empirical-mean standard error in mean_diagnostics; conditional benchmark precision does not estimate this mean.",
-                "stratum_estimators": {},
+                "state_estimators": {},
             }
         metadata = {
-            draw.stratum_sha256: dict(native.precision)
+            draw.state_sha256: dict(native.precision)
             if (native := getattr(draw.views[view], field)) is not None
             and native.precision is not None
             else {
@@ -449,9 +449,9 @@ class CapabilityMixture:
         }
         return {
             **aggregate_eal_precision(
-                metadata, {draw.stratum_sha256: weight for draw, weight in active}
+                metadata, {draw.state_sha256: weight for draw, weight in active}
             ),
-            "stratum_estimators": metadata,
+            "state_estimators": metadata,
         }
 
     @staticmethod
@@ -679,18 +679,18 @@ def control_variate_coefficient(
     any law the true coefficient lies in [0, 1]; the estimate is clipped to
     that range, and it is zero when the loss does not vary.
     """
-    strata = [
+    states = [
         (draw, mass)
-        for draw, mass in mixture.positive_strata()
+        for draw, mass in mixture.positive_states()
         if not known_zero_law(draw, view)
     ]
     scale = max(
-        (float(np.max(draw.annual_losses[view])) for draw, _ in strata), default=0.0
+        (float(np.max(draw.annual_losses[view])) for draw, _ in states), default=0.0
     )
     if scale == 0:
         return 0.0
     excess, loss = [], []
-    for draw, mass in strata:
+    for draw, mass in states:
         values = draw.annual_losses[view] / scale
         weights = mass * draw.normalized_weights()
         excess.append(weights * np.maximum(values - var / scale, 0.0))
@@ -735,7 +735,7 @@ def tail_estimates(
     TVaR by at most its ``integration_margin``, which the tail gate adds to
     the TVaR's half-width.
     """
-    active = mixture.positive_strata()
+    active = mixture.positive_states()
     mean = (
         analytic_mixture_mean(active, (view,))
         if all(draw.views[view].mean_exists for draw, _ in active)
@@ -799,10 +799,10 @@ def summed_view(
 
 
 def native_mixture_mean(
-    strata: Iterable[tuple[ConditionalCapabilityDraws, float]],
+    states: Iterable[tuple[ConditionalCapabilityDraws, float]],
     views: Iterable[str],
 ) -> float | None:
-    """Mean of the summed views under the strata masses from the states'
+    """Mean of the summed views under the states' masses from their
     native means, or None when a state has none.
 
     This is the EAL a view reports (``CapabilityMixture.metrics``): with a
@@ -813,7 +813,7 @@ def native_mixture_mean(
     """
     views = tuple(views)
     terms = []
-    for draw, mass in strata:
+    for draw, mass in states:
         for view in views:
             native = draw.views[view].native_mean
             if native is None:
@@ -823,10 +823,10 @@ def native_mixture_mean(
 
 
 def analytic_mixture_mean(
-    strata: Iterable[tuple[ConditionalCapabilityDraws, float]],
+    states: Iterable[tuple[ConditionalCapabilityDraws, float]],
     views: Iterable[str],
 ) -> AnalyticMean | None:
-    """Analytic mean of the summed views under the strata masses, with its
+    """Analytic mean of the summed views under the states' masses, with its
     certified integration error bound, if any.
 
     Every state's native mean must be analytic: deterministic-integration
@@ -843,7 +843,7 @@ def analytic_mixture_mean(
     """
     views = tuple(views)
     values, bounds = [], []
-    for draw, mass in strata:
+    for draw, mass in states:
         for view in views:
             native = draw.views[view].native_mean
             precision = {} if native is None else native.precision or {}
@@ -929,8 +929,8 @@ def useful_support_unavailable_reason(
     A state whose law is a proven zero needs no positive sample: its zeros are
     exact draws of the simulated mixture.
     """
-    strata = mixture.positive_strata()
-    for draw, _ in strata:
+    states = mixture.positive_states()
+    for draw, _ in states:
         if np.any(draw.annual_losses[view] > 0) or known_zero_law(draw, view):
             continue
         return (
@@ -944,7 +944,7 @@ def design_precision_unavailable_reason(
     draws: Iterable[ConditionalCapabilityDraws], *, view: str | None = None
 ) -> str | None:
     """Why no design-based variance over independent years exists for these
-    strata."""
+    states."""
     if any(draw.n_simulations < 2 and not known_zero_law(draw, view) for draw in draws):
         return "Native sampling has fewer than two independent years."
     return None

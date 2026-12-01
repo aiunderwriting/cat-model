@@ -22,7 +22,7 @@ from catmodel.simulation.capability_mixture import (
 
 def _draw(path="e" * 64):
     return ConditionalCapabilityDraws(
-        stratum_sha256=path,
+        state_sha256=path,
         response_sha256="d" * 64,
         seed=7,
         views={
@@ -43,7 +43,7 @@ def _decode(original, record, data):
     return decode_conditional_draw(
         record,
         data,
-        stratum_sha256=original.stratum_sha256,
+        state_sha256=original.state_sha256,
         response_sha256=original.response_sha256,
         seed=original.seed,
     )
@@ -111,9 +111,7 @@ def test_each_native_mean_keeps_its_own_missing_precision_through_storage():
         },
     )
     loaded = _decode(original, *encode_conditional_draw(original))
-    mixture = CapabilityMixture(
-        {loaded.stratum_sha256: loaded}, {loaded.stratum_sha256: 1}
-    )
+    mixture = CapabilityMixture({loaded.state_sha256: loaded}, {loaded.state_sha256: 1})
     financial = cast(dict[str, object], mixture.metrics("financial")["eal_precision"])
     welfare = cast(dict[str, object], mixture.metrics("welfare")["eal_precision"])
     assert financial["standard_error_upper_bound"] == 0
@@ -152,16 +150,16 @@ def test_stored_estimators_reweight_without_repooling_or_simulation():
         ),
     )
     draws = {
-        original.stratum_sha256: _decode(original, *encode_conditional_draw(original))
+        original.state_sha256: _decode(original, *encode_conditional_draw(original))
         for original in (first, second)
     }
     mixture = CapabilityMixture(
         draws,
-        {first.stratum_sha256: 0.9, second.stratum_sha256: 0.1},
+        {first.state_sha256: 0.9, second.state_sha256: 0.1},
     )
     assert mixture.metrics("financial")["expected_annual_loss"] == 3
     reweighted = replace(
-        mixture, stratum_weights={first.stratum_sha256: 0.2, second.stratum_sha256: 0.8}
+        mixture, state_weights={first.state_sha256: 0.2, second.state_sha256: 0.8}
     )
     assert reweighted.metrics("financial")["expected_annual_loss"] == pytest.approx(10)
     assert reweighted.draws is mixture.draws

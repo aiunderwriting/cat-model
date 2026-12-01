@@ -223,7 +223,7 @@ def test_results_and_diagnostics_files_restore_the_report(run, tmp_path):
     assert set(tail) >= {"var_numerical_interval_95", "tvar_numerical_interval_95"}
     views = diagnostics["arms"]["reference"]["views"]
     assert (
-        "tail_support_by_stratum" in views["gross"]["tail_diagnostics"]["tails"]["0.99"]
+        "tail_support_by_state" in views["gross"]["tail_diagnostics"]["tails"]["0.99"]
     )
 
 

@@ -79,16 +79,16 @@ def _runs(study, plan, compiled):
 
 def _mixture(runs, weights):
     return CapabilityMixture(
-        {draw.stratum_sha256: draw for draw in runs.values()},
-        {runs[name].stratum_sha256: weight for name, weight in weights.items()},
+        {draw.state_sha256: draw for draw in runs.values()},
+        {runs[name].state_sha256: weight for name, weight in weights.items()},
     )
 
 
 def _positive_probabilities(mixture):
-    strata = mixture.positive_strata()
+    states = mixture.positive_states()
     marginals = np.zeros(2)
     joint = 0.0
-    for draw, weight in strata:
+    for draw, weight in states:
         one = draw.annual_losses["scenario::one::gross"] > 0
         two = draw.annual_losses["scenario::two::gross"] > 0
         marginals += weight * np.array([one.mean(), two.mean()])

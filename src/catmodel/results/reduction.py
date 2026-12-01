@@ -138,7 +138,7 @@ def _draw_digest(draw: ConditionalCapabilityDraws) -> str:
 
     return canonical_json_sha256(
         {
-            "stratum": draw.stratum_sha256,
+            "state": draw.state_sha256,
             "joint_law_semantics": draw.joint_law_semantics,
             "evaluator_provenance_by_risk_unit": None
             if draw.evaluator_provenance_by_risk_unit is None
@@ -1744,8 +1744,8 @@ def _view_rankings(
 _DIAGNOSTIC_FIELDS = (
     "mean_diagnostics",
     "tail_diagnostics",
-    "stratum_diagnostics",
-    "unsimulated_zero_mass_strata",
+    "state_diagnostics",
+    "unsimulated_zero_mass_states",
 )
 
 
@@ -1757,7 +1757,7 @@ def _split_diagnostics(record: Mapping[str, Any]) -> ArmDiagnostics | None:
     of the years with the analytic EAL, whose inconsistency withholds the
     view's VaR and TVaR. Each state's estimator and precision, the mean and
     tail diagnostics (without the copies of the EAL, its precision and the
-    tail values) and the stratum records go to the view's diagnostics; the
+    tail values) and the state records go to the view's diagnostics; the
     limitations of every view's mean and tail diagnostics, which depend only
     on the arm's controls, are stated once for the arm. None for an arm with
     no available view.
@@ -1788,13 +1788,13 @@ def _split_diagnostics(record: Mapping[str, Any]) -> ArmDiagnostics | None:
             for field in ("var_numerical_interval_95", "tvar_numerical_interval_95"):
                 row[field] = support.pop(field)
         estimator = metric["eal_estimator"]
-        by_stratum = dict(estimator) if isinstance(estimator, Mapping) else {}
-        if by_stratum:
-            metric["eal_estimator"] = "+".join(sorted(set(by_stratum.values())))
+        by_state = dict(estimator) if isinstance(estimator, Mapping) else {}
+        if by_state:
+            metric["eal_estimator"] = "+".join(sorted(set(by_state.values())))
         views[view] = {
-            "eal_estimator_by_stratum": by_stratum,
-            "eal_precision_by_stratum": metric["eal_precision"].pop(
-                "stratum_estimators", {}
+            "eal_estimator_by_state": by_state,
+            "eal_precision_by_state": metric["eal_precision"].pop(
+                "state_estimators", {}
             ),
             **moved,
         }
@@ -1824,7 +1824,7 @@ def mixture_view_metrics(
         estimates,
         controls,
         mean_exists=all(
-            draw.views[view].mean_exists for draw, _ in mixture.positive_strata()
+            draw.views[view].mean_exists for draw, _ in mixture.positive_states()
         ),
     )
     metrics = mixture.metrics(view, levels=levels, estimates=estimates)
@@ -1925,14 +1925,14 @@ def _tail_mass_effective_units(
 ) -> float:
     """Kish ESS of target tail mass over every simulated year of the mixture.
 
-    Year ``i`` of stratum ``h`` carries ``m_h * w_hi 1{x_hi > threshold}``. With
-    one stratum this is the strict exceedance count; unequal stratum masses
+    Year ``i`` of state ``h`` carries ``m_h * w_hi 1{x_hi > threshold}``. With
+    one state this is the strict exceedance count; unequal state masses
     reduce it.
     """
     masses = [
         mass
         * np.where(draw.annual_losses[view] > threshold, draw.normalized_weights(), 0.0)
-        for draw, mass in mixture.positive_strata()
+        for draw, mass in mixture.positive_states()
         if not known_zero_law(draw, view)
     ]
     return effective_sample_size(np.concatenate(masses)) if masses else 0.0
@@ -1962,7 +1962,7 @@ def tail_diagnostics(
         raise ValueError("tail levels must be finite and strictly between zero and one")
     controls = controls or TailGateControls()
     losses, weights = mixture.samples(view)
-    active = mixture.positive_strata()
+    active = mixture.positive_states()
     mean_exists = all(draw.views[view].mean_exists for draw, _ in active)
     deterministic_zero = all(known_zero_law(draw, view) for draw, _ in active)
     if estimates is None:
@@ -2020,9 +2020,8 @@ def tail_diagnostics(
             )
             is None
             else None,
-            "tail_support_by_stratum": {
-                draw.stratum_sha256: _tail_support(draw, view, var)
-                for draw, _ in active
+            "tail_support_by_state": {
+                draw.state_sha256: _tail_support(draw, view, var) for draw, _ in active
             },
             "convergence": row,
             "var_interval_method": method,
@@ -2045,7 +2044,7 @@ def tail_diagnostics(
             "probability_positive": gate.get("probability_positive"),
             "eal_reconciliation": gate.get("eal_reconciliation"),
         },
-        "limitations": f"VaR and TVaR intervals are pointwise batch-means intervals over {controls.batches} contiguous batches of years, not simultaneous across levels, views or arms; a TVaR's half-width adds its control-variate coefficient times the certified integration error bound of a numerically integrated EAL, over one minus the level. A statistic is reported only when its half-width is at most {100 * controls.tolerance:g}% of its value and every batch has at least {MIN_TAIL_EFFECTIVE_UNITS} years at or above the VaR, and a VaR or TVaR only when the years agree with the view's analytic EAL, if it has one, within {EAL_RECONCILIATION_LIMIT} batch-means standard errors (eal_reconciliation); the intervals are asymptotic and treat the TVaR's control-variate coefficient, estimated once on all years, as fixed. Because every year reads fresh parameter ranks, the half-widths include rank as well as count and severity sampling error. A sample that misses the far tail misses it in every batch, so neither the TVaR nor its interval covers what the years do not show. Tail support and ESS are descriptive. All numerical diagnostics condition on captured parameters and stratum masses and exclude model, forecast, elicitation and parameter uncertainty.",
+        "limitations": f"VaR and TVaR intervals are pointwise batch-means intervals over {controls.batches} contiguous batches of years, not simultaneous across levels, views or arms; a TVaR's half-width adds its control-variate coefficient times the certified integration error bound of a numerically integrated EAL, over one minus the level. A statistic is reported only when its half-width is at most {100 * controls.tolerance:g}% of its value and every batch has at least {MIN_TAIL_EFFECTIVE_UNITS} years at or above the VaR, and a VaR or TVaR only when the years agree with the view's analytic EAL, if it has one, within {EAL_RECONCILIATION_LIMIT} batch-means standard errors (eal_reconciliation); the intervals are asymptotic and treat the TVaR's control-variate coefficient, estimated once on all years, as fixed. Because every year reads fresh parameter ranks, the half-widths include rank as well as count and severity sampling error. A sample that misses the far tail misses it in every batch, so neither the TVaR nor its interval covers what the years do not show. Tail support and ESS are descriptive. All numerical diagnostics condition on captured parameters and state masses and exclude model, forecast, elicitation and parameter uncertainty.",
     }
 
 
@@ -2059,7 +2058,7 @@ def mean_diagnostics(
 ) -> dict[str, Any]:
     """Native EAL precision and the batch-means empirical-mean standard error.
 
-    The EAL uses each stratum's native mean estimator when every positive stratum
+    The EAL uses each state's native mean estimator when every positive state
     supplies one, so it can differ from the empirical mean. The batch-means
     standard error is an asymptotic numerical diagnostic, not a confidence
     interval: captures record whether a second moment exists but not the tail
@@ -2069,7 +2068,7 @@ def mean_diagnostics(
     """
     if metrics is None:
         metrics = mixture.metrics(view, levels=())
-    active = mixture.positive_strata()
+    active = mixture.positive_states()
     standard_error = None
     if not all(draw.views[view].mean_exists for draw, _ in active):
         reason = "The transformed conditional loss law has no finite mean."

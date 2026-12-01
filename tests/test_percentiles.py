@@ -99,10 +99,10 @@ def test_capability_metrics_match_hand_calculated_loss_table(
     assert tails["0.995"]["tvar"] == pytest.approx(840.0)
 
 
-def test_annual_median_is_the_mixed_law_left_inverse_not_a_stratum_median() -> None:
-    # Stratum masses 0.3 and 0.7 give atoms 0 (0.225), 5 (0.35), 10 (0.075)
+def test_annual_median_is_the_mixed_law_left_inverse_not_a_state_median() -> None:
+    # State masses 0.3 and 0.7 give atoms 0 (0.225), 5 (0.35), 10 (0.075)
     # and 20 (0.35). The mixed CDF first reaches one half at 5, while the
-    # stratum medians are 0 and 12.5.
+    # state medians are 0 and 12.5.
     draws = {
         "a": ConditionalCapabilityDraws(
             "a",
@@ -196,7 +196,7 @@ def test_equal_weights_beside_zero_weight_values_keep_the_exact_order_statistic(
     """A value of zero weight is no part of the sample, so equal weights
     beside it still count the exact order. The tail gate's batches are such
     samples: their equally weighted years beside the structurally zero
-    strata's atom, whose mass is zero when there are no such strata."""
+    states's atom, whose mass is zero when there are no such states."""
     for count in range(1, 401):
         years = np.arange(count, 0, -1, dtype=float)
         ordered = SortedSample(
