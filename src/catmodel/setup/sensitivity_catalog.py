@@ -310,8 +310,11 @@ SENSITIVITY_FAMILIES: tuple[SensitivityFamily, ...] = (
         "judgment",
         "Every node's five count quantiles and expected annual count multiplied "
         "by the chosen INITIAL_ESTIMATE factors {:g} and {:g}; severity "
-        "laws, branch probabilities, shares and exposure stay fixed. EAL moves "
-        "linearly by the same factors; tail statistics are recomputed. The "
+        "laws, branch probabilities, shares and exposure stay fixed. The EAL "
+        "of a view that adds up per-incident losses, welfare among them, moves "
+        "linearly by the same factors. A view that counts the lab's annual "
+        "business loss, charged once in a year with at least one incident, "
+        "moves less than in proportion. Tail statistics are recomputed. The "
         "respondent-calibration fit reports b_hat, its ranges and log k–log b "
         "correlation, plus marginal b at k_ref, as a diagnostic; the "
         "chosen factors are not set from them. Transfer from known-count "

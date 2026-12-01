@@ -105,6 +105,22 @@ def test_the_demo_takes_a_synthetic_study_from_questions_to_a_summary(
     ]
     assert tables and all(lines[index - 2] == caption for index in tables)
     assert lines[tables[0]].startswith("| Measure | View | EAL |")
+    # The header names the fixture as the one respondent, and what the
+    # headline needs read first stands between its heading and its table.
+    assert (
+        f"- **Respondents:** 1 fixture (`{offline_demo.MODEL_ID}`) in 1 model sample, "
+        "each one sample of one model with its trajectory nodes or coordinates "
+        "integrated. At single nodes they give 4 samples, 0 of them excluded. "
+        "No respondent model was asked."
+    ) in lines
+    headline = lines.index("## Headline")
+    assert lines[headline + 2] == "Read before quoting a number:"
+    assert headline < lines.index(caption) < tables[0]
+    assert [
+        line.split("**")[1]
+        for line in lines[headline : tables[0]]
+        if line.startswith("- **")
+    ] == ["What is counted.", "Hypothetical lab."]
     chart = (output / "model-run" / "tornado.svg").read_text(encoding="utf-8")
     assert "Basis: synthetic answers, not a risk estimate." in chart
     with (output / "summary" / "summary.csv").open(

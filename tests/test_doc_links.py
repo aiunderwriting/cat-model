@@ -64,10 +64,20 @@ def test_lint_detects_broken_anchor_and_moved_file(tmp_path: Path) -> None:
 def test_result_limitation_references_name_limitations_headings():
     from catmodel.results.result_disclosures import (
         BASE_CASE_ANCHOR,
+        HYPOTHETICAL_LAB_ANCHOR,
         LIMITATIONS_DOCUMENT,
+        LLM_JUDGMENT_ANCHOR,
         MODEL_LIMITATIONS,
+        SELECTED_POPULATIONS_ANCHOR,
     )
 
     headings = anchors(_PROJECT_ROOT / LIMITATIONS_DOCUMENT)
-    referenced = [BASE_CASE_ANCHOR, *(anchor for anchor, _ in MODEL_LIMITATIONS)]
+    referenced = [
+        BASE_CASE_ANCHOR,
+        # The summary's evidence basis and headline cite these three.
+        HYPOTHETICAL_LAB_ANCHOR,
+        LLM_JUDGMENT_ANCHOR,
+        SELECTED_POPULATIONS_ANCHOR,
+        *(anchor for anchor, _ in MODEL_LIMITATIONS),
+    ]
     assert [anchor for anchor in referenced if anchor not in headings] == []
