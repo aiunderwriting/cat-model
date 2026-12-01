@@ -1,4 +1,4 @@
-"""Registry of reporting domains.
+"""Registry of risk domains.
 
 Population placement belongs to the loss taxonomy; domains are derived
 reporting views, not routing authority. The hierarchy contract may assign only

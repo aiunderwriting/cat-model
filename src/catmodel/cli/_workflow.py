@@ -371,7 +371,7 @@ def summary(results_path: Path, output: Path) -> None:
     """Write a readable summary of one results file without recomputing it.
 
     summary.md and the long-format summary.csv hold EAL by scenario and by
-    reporting domain, each domain's expected numbers of large incidents where
+    risk domain, each domain's expected numbers of large incidents where
     the results hold them, the sensitivity exhibits and every unavailable item
     with its reason. They also hold aggregate and occurrence losses at
     1-in-10, 1-in-100, 1-in-200 and 1-in-250, VaR and TVaR, which summary.md

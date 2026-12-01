@@ -104,9 +104,9 @@ Code identifiers appear in `code` where a term has a direct counterpart.
 
 **Rank.** A uniform number in (0, 1) that selects a value from a respondent's stated uncertainty: a parameter is read off that respondent's quantile function at the rank. Each simulated year of a joint state reads one rank per scenario and source status, the same in every arm of the state and independent of every other state's.
 
-**Reporting domain.** A label on whole leaves by which results add scenario EALs up (`scenario_groups`); it does not affect classification. Under deliberate misuse the codes are `cyber` (cyber and fraud), `cbrn` (CBRN weapons) and `societal` (influence operations). Under AI failure they are `agent` (agent and physical-control failures), `eo` (erroneous outputs and harm to users), `svc` (service failures) and `ai_rd` (loss of developer control). Provider conduct is `regulatory` (regulatory and legal action). The [taxonomy guide](taxonomy.md#reading-the-taxonomy-by-risk-domain) lists each domain's leaves and scenarios.
-
 **Respondent.** One respondent LLM and one sample index answering an instrument. A *profile* fixes the roster and settings.
+
+**Risk domain.** A reporting label on whole leaves by which results add scenario EALs up (`scenario_groups`); it does not affect classification. Under deliberate misuse the codes are `cyber` (cyber and fraud), `cbrn` (CBRN weapons) and `societal` (influence operations). Under AI failure they are `agent` (agent and physical-control failures), `eo` (erroneous outputs and harm to users), `svc` (service failures) and `ai_rd` (loss of developer control). Provider conduct is `regulatory` (regulatory and legal action). The [taxonomy guide](taxonomy.md#reading-the-taxonomy-by-risk-domain) lists each domain's leaves and scenarios.
 
 **Scenario (cell).** One forecast population in the [scenario library](../scenarios/): authored definitions that fix what counts as one incident, its event chain and the severity population. *Scenario* and *cell* are used interchangeably. A scenario forecasts one leaf or a disjoint union of leaves of the taxonomy; today each owns one.
 

@@ -129,7 +129,7 @@ An incident is dated by its first loss, and an enforcement matter by the first o
 
 ### Scenario contributions
 
-`scenario_contributions` reports each scenario's EAL in one additive measure, chosen from the per-scenario views with societal harm first, and its share of the pooled EAL. An `unallocated` row gives the pooled EAL less the scenario sum. `scenario_groups` adds scenario EALs up by reporting domain and by each facet on which every scenario has one value. A group holds whole scenarios, so it cannot show a threat that is part of a scenario or spread across several, such as ransomware.
+`scenario_contributions` reports each scenario's EAL in one additive measure, chosen from the per-scenario views with societal harm first, and its share of the pooled EAL. An `unallocated` row gives the pooled EAL less the scenario sum. `scenario_groups` adds scenario EALs up by risk domain and by each facet on which every scenario has one value. A group holds whole scenarios, so it cannot show a threat that is part of a scenario or spread across several, such as ransomware.
 
 ## Evidence, setup and execution
 

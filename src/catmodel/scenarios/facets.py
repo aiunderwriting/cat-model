@@ -186,7 +186,7 @@ SCENARIO_GROUP_AXES: tuple[str, ...] = (
     ),
 )
 """The axes a result's scenarios are grouped by: the hierarchy contract's
-reporting domain, then the facet axes on which every scenario has one value.
+risk domain, then the facet axes on which every scenario has one value.
 The groups of such an axis share no scenario, so their EALs add up. An axis on
 which a scenario can have several values, such as its loss bearers, is not
 grouped: a scenario's loss cannot be divided among its values."""

@@ -84,7 +84,7 @@ The diagnostics file holds `schema_version`, the `analysis_sha256` of its result
 - `capability_scenarios`, for public studies ([reading results](research-results.md#capability-conditioned-results));
 - `small_event_aggregation` (`NUM-SMALL-EVENTS`);
 - `tail_gate`: each arm's rounds, years and withheld statistics;
-- `scenario_groups`: the scenario EALs added up by reporting domain and by each facet on which a scenario has one value ([scenario contributions](../methodology.md#scenario-contributions));
+- `scenario_groups`: the scenario EALs added up by risk domain and by each facet on which a scenario has one value ([scenario contributions](../methodology.md#scenario-contributions));
 - `workload`.
 
 Under `arms` it holds each arm's view diagnostics: the mean and tail diagnostics and the per-state records.
@@ -100,8 +100,8 @@ Under `arms` it holds each arm's view diagnostics: the mean and tail diagnostics
 `catmodel results summary --results <results.json> --output <new-directory>` writes `summary.md` and `summary.csv` from one results file and the diagnostics file beside it, without recomputing any statistic; its `--help` lists what they hold. `summary.md` gives, in order:
 
 - The study and a headline table: the EAL of societal harm (`welfare`) and of each named lab's economic loss (`lab_loss::<lab_id>`), with their statuses. Where the plan requests neither view, the table gives the EAL of each of `gross`, `net_resource_cost` and `financial` that it requests.
-- The EAL by scenario and, for scenarios of the library, by reporting domain.
-- Reporting domains by [severity tier](taxonomy.md#severity-tiers): each domain's EAL beside its expected annual numbers of incidents of at least USD 1 billion and of at least USD 100 billion under the run's laws, where the result holds the `large_loss_anchor` exhibit.
+- The EAL by scenario and, for scenarios of the library, by risk domain.
+- Risk domains by [severity tier](taxonomy.md#severity-tiers): each domain's EAL beside its expected annual numbers of incidents of at least USD 1 billion and of at least USD 100 billion under the run's laws, where the result holds the `large_loss_anchor` exhibit.
 - Aggregate (AEP) and occurrence (OEP) losses at 1-in-10, 1-in-100, 1-in-200 and 1-in-250 (levels 0.9, 0.99, 0.995 and 0.996), under headings marked illustrative.
 - Respondent dispersion: the lowest, weighted-median and highest respondent EAL of each pooled headline view, and the share of the pooled EAL that its largest respondent carries.
 - For a contextual setup, each leaf's direct EAL judgment beside the EAL that its count and severity answers imply and its EAL in the run; the EAL effect of each kind of follow-up call and of the taxonomy parents' pools; and the exhausted calls, the excluded samples and each model and scenario that the model does not answer, with the models whose answers stand in.

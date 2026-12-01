@@ -1,6 +1,6 @@
-"""Scenario groups: scenario EALs added up by reporting domain and by the
+"""Scenario groups: scenario EALs added up by risk domain and by the
 facets on which every scenario has one value, and the summary's table of
-reporting domains by severity tier."""
+risk domains by severity tier."""
 
 import csv
 import json
@@ -54,7 +54,7 @@ def _groups(result, axis):
     return {group["value"]: group for group in found}
 
 
-def test_the_axes_are_the_reporting_domain_and_the_single_valued_facets():
+def test_the_axes_are_the_risk_domain_and_the_single_valued_facets():
     assert SCENARIO_GROUP_AXES == (
         "risk_domain",
         "causal_origin",
@@ -103,7 +103,7 @@ def test_every_axis_puts_each_scenario_in_one_group_and_the_groups_add_up():
         assert amounts == sorted(amounts, reverse=True)
 
 
-def test_the_reporting_domains_are_the_catalog_s():
+def test_the_risk_domains_are_the_catalog_s():
     catalog = json.loads(
         (scenarios_path().parent / DEFAULT_CATALOG_RELATIVE_PATH).read_text()
     )
@@ -174,7 +174,7 @@ def test_scenarios_outside_the_library_are_named_and_in_no_group():
     ) == {
         "status": "inapplicable",
         "reason": "No scenario of this setup is a scenario of the library, so "
-        "none has a reporting domain or facets.",
+        "none has a risk domain or facets.",
     }
 
 
@@ -242,11 +242,11 @@ def test_a_run_groups_its_library_scenarios_and_the_summary_tabulates_domains(
     )
     assert result.exit_code == 0, result.output
     markdown = (tmp_path / "summary" / "summary.md").read_text()
-    section = markdown.split("## Expected annual loss by reporting domain")[1].split(
+    section = markdown.split("## Expected annual loss by risk domain")[1].split(
         "\n## "
     )[0]
     lines = section.splitlines()
-    assert "| Reporting domain | Scenarios | EAL | Share of EAL | Note |" in lines
+    assert "| Risk domain | Scenarios | EAL | Share of EAL | Note |" in lines
     assert (
         sum(
             line.startswith(("| `agent` | 1 |", "| `regulatory` | 1 |"))
@@ -265,7 +265,7 @@ def test_a_run_groups_its_library_scenarios_and_the_summary_tabulates_domains(
     # summary also tabulates the domains by severity tier. Each domain here
     # holds one scenario, so its counts are that scenario's, and the domains'
     # counts add up to the exhibit's total.
-    tiers = markdown.split("## Reporting domains by severity tier")[1].split("\n## ")[0]
+    tiers = markdown.split("## Risk domains by severity tier")[1].split("\n## ")[0]
     assert (
         sum(
             line.startswith(
@@ -370,7 +370,7 @@ def test_the_summary_marks_a_lower_bound_and_names_scenarios_outside_the_library
     assert summary.lines == [] and summary.rows == []
 
 
-def test_every_reporting_domain_has_one_display_name():
+def test_every_risk_domain_has_one_display_name():
     assert set(DOMAIN_NAMES) == set(RISK_DOMAIN_ORDER)
     assert len(set(DOMAIN_NAMES.values())) == len(DOMAIN_NAMES)
 
@@ -398,7 +398,7 @@ def _anchor(counts, *, very_large_loss=1e11):
 def _tiers(groups, anchor):
     """The summary of a USD result holding ``groups`` as its scenario groups
     and ``anchor`` as its large-loss anchor exhibit, after its table of
-    reporting domains by severity tier."""
+    risk domains by severity tier."""
     report = {
         "analysis_spec": {"reference_arm": "reference"},
         "arms": {"reference": {"metrics": {}}},
@@ -431,7 +431,7 @@ _TIER_COUNTS = {
 
 
 def test_the_summary_adds_up_each_domain_s_eal_and_large_incident_counts():
-    """The table names each reporting domain and gives the sums over its
+    """The table names each risk domain and gives the sums over its
     scenarios: the EAL of the scenario groups and the counts of the large-loss
     anchor exhibit at both levels. A sum that leaves a scenario out is a
     lower bound and one with nothing to add is a dash, each with its note."""
@@ -439,12 +439,12 @@ def test_the_summary_adds_up_each_domain_s_eal_and_large_incident_counts():
         _contributions(_TIER_EALS, total=15e9), library_classification(_TIER_EALS)
     )
     summary = _tiers(groups, _anchor(_TIER_COUNTS))
-    assert summary.lines[0] == "## Reporting domains by severity tier"
+    assert summary.lines[0] == "## Risk domains by severity tier"
     table = [line for line in summary.lines if line.startswith("|")]
     # By hand: cyber 3B + 5B, 0.02 + 0.03 and 0.001 + 0.002 without the
     # scenario that has neither; CBRN 2B + 4B, 0.25 + 0.5 and 0.05 + 0.1.
     assert table == [
-        "| Reporting domain | EAL | Incidents ≥ 1B USD a year | Incidents ≥ 100B USD a year | Note |",
+        "| Risk domain | EAL | Incidents ≥ 1B USD a year | Incidents ≥ 100B USD a year | Note |",
         "| --- | --- | --- | --- | --- |",
         "| Cyber and fraud (`cyber`) | at least 8B | at least 0.05 | at least 0.003 | "
         "EAL: The sum leaves out the group's scenarios without an EAL. 1B USD and "
@@ -489,7 +489,7 @@ def test_the_tier_table_has_only_the_levels_and_names_the_results_hold():
     # An exhibit without the higher level gives the lower tier alone.
     summary = _tiers(groups, _anchor(counts, very_large_loss=None))
     assert [line for line in summary.lines if line.startswith("|")] == [
-        "| Reporting domain | EAL | Incidents ≥ 1B USD a year | Note |",
+        "| Risk domain | EAL | Incidents ≥ 1B USD a year | Note |",
         "| --- | --- | --- | --- |",
         "| CBRN weapons (`cbrn`) | 2B | 0.25 |  |",
         "| Service failures (`svc`) | 1B | 0.5 |  |",
