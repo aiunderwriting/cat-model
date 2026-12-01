@@ -272,7 +272,7 @@ where the secant is the log difference of p75 and p95 over their normal-score di
 
 - rank spread `k = 1.5` and `0.75` ([`POOL-SPREAD`](assumptions.md#pool-spread)): each law is read at `Q(Φ(k·a))`, which keeps its median, with the tail width capped at `width·k ≤ Φ⁻¹(0.95)` after the stretch (`calibrated_p95_peak`);
 - tail-width factors 0.75 and 1.5 on the capped widths (`epistemic_tail_scale`);
-- frequency-bias factors ×0.5 and ×2 on every count quantile ([`POOL-COMMON-BIAS`](assumptions.md#pool-common-bias)).
+- level-bias factors ×0.5 and ×2 on every count quantile ([`POOL-COMMON-BIAS`](assumptions.md#pool-common-bias)).
 
 For a log-symmetric count law, `k = 1.5` multiplies the count mean by 1.7 at p95/p5 = 20 and by 2.2 at 160 to 400; `k = 2` multiplies it by 2.8 and by 3.3 to 3.4 ([`test_rank_spread.py`](tests/test_rank_spread.py)).
 
@@ -335,7 +335,7 @@ The scale also sets the body's slope at p95, so a larger tail scale lowers the q
 
 The output-reliance leaves and bounded decision errors take 0.7 because their largest incidents are defects relied on at many deployments or by many users. The tail-shape stress moves every shape 0.2 lower and higher, keeping the knots and p99. Stated p999 values are diagnostics.
 
-**Caps.** Every catastrophe-class cell caps one episode at USD 100 trillion, about one year of world output, with USD 10 trillion, USD 500 trillion and uncapped stresses ([`SEV-CAP`](assumptions.md#sev-cap)). The other classes are uncapped apart from authored endpoint stresses. A cap is a valuation convention, not a physical bound, and it bounds one episode only, so annual losses remain unbounded.
+**Caps.** Every catastrophe-class scenario caps one incident at USD 100 trillion, about one year of world output, with USD 10 trillion, USD 500 trillion and uncapped stresses ([`SEV-CAP`](assumptions.md#sev-cap)). The other classes are uncapped apart from authored endpoint stresses. A cap is a valuation convention, not a physical bound, and it bounds one incident only, so annual losses remain unbounded.
 
 **Large-loss anchor.** The direct question also asks two expected annual counts, each as a five-quantile law ([`SEV-LARGE-LOSS-ANCHOR`](assumptions.md#sev-large-loss-anchor)): admitted incidents of at least A = USD 1 billion (`large_loss_count`, the anchor) and of at least A₂ = USD 100 billion (`very_large_loss_count`, which enters no reference law). The anchor's share is the probability that an admitted incident reaches A, held fixed across count ranks:
 

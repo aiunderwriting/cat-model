@@ -650,7 +650,7 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 ### SEV-CAP
 
-**Assumption.** A finite cap applies to one episode's whole loss, after the uncapped law is built, and every cap or endpoint stress records its basis. Every catastrophe-class cell shares one endpoint: a USD 100 trillion cap on one episode's origin-year ultimate loss. The other two classes are uncapped.
+**Assumption.** A finite cap applies to one episode's whole loss, after the uncapped law is built, and every cap or endpoint stress records its basis. Every catastrophe-class scenario shares one endpoint: a USD 100 trillion cap on one episode's origin-year ultimate loss. The other two classes are uncapped.
 
 **Rationale.** USD 100 trillion is somewhat below one year of world output (IMF World Economic Outlook database, read on 2026-11-11: USD 111.9 trillion in 2024). It is a valuation convention, not a physical bound. Caps bound one episode only, so annual losses summed over cells and repeated events can exceed world output.
 
