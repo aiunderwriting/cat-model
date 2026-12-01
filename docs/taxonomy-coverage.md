@@ -1,6 +1,6 @@
 # Taxonomy coverage and external reference points
 
-This page lists the harm the model leaves unquantified and maps the [taxonomy](taxonomy.md) against four external risk inventories. The mappings are this repository's reading of each inventory. Their entries overlap, so mapped rows must not be summed, and a mapped control or capability is not another loss event. The [gap register](../registries/coverage_gaps.yaml) records the known gaps in what individual scenarios estimate.
+This page lists the harm the model leaves unquantified and maps the [taxonomy](taxonomy.md) against four external risk inventories. It also gives the [names other sources use](#names-used-elsewhere) for the taxonomy's terms. The mappings are this repository's reading of each inventory. Their entries overlap, so mapped rows must not be summed, and a mapped control or capability is not another loss event. The [gap register](../registries/coverage_gaps.yaml) records the known gaps in what individual scenarios estimate.
 
 ## Research scope and unquantified harm
 
@@ -92,6 +92,25 @@ The ten entries of the [OWASP 2025 LLM application inventory](https://genai.owas
 - LLM10 resource exhaustion can produce incremental compute bills and service disruption; ordinary beneficial compute is not an incident loss.
 
 Across these comparisons, the largest unquantified populations of societal harm are direct consumer and interpersonal harms, standalone privacy and identity harms, economic transition, environmental footprint and diffuse institutional effects.
+
+## Names used elsewhere
+
+The taxonomy's names are its own. This table gives the nearest term in sources a reader may know, accessed 2026-12-01, and where the two differ. A match of names is not a match of definitions: each leaf's definition is its scenario file.
+
+| Here | Elsewhere | Difference |
+| --- | --- | --- |
+| Lab, provider | "Frontier developer" ([California SB 53](https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202520260SB53)); "provider" of a general-purpose AI model ([EU AI Act](https://eur-lex.europa.eu/eli/reg/2024/1689/oj), Article 3(3)) | None that matters here. |
+| Deployer | "Deployer" (EU AI Act, Article 3(4)) | |
+| Deliberate misuse; AI failure | "Malicious use"; "malfunctions" ([International AI Safety Report 2026](https://internationalaisafetyreport.org/publication/international-ai-safety-report-2026)) | Provider conduct has no counterpart there. Most of the report's third category, systemic risks, is unquantified here. |
+| Material assistance; the `uplift` stage | "Uplift" in published frontier safety frameworks; "meaningful counterfactual assistance" ([OpenAI Preparedness Framework](https://cdn.openai.com/pdf/18a02b5d-6b67-4cec-ab64-68cdfbddebcd/preparedness-framework-v2.pdf)) | The comparison here is with no generative AI model of any developer. OpenAI's is with the tools available in 2021. |
+| Hijacked through its inputs | "Indirect prompt injection" ([NIST AI 100-2](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-2e2025.pdf)) | The leaf counts an AI that another principal operates, turned against that principal. Jailbreaking a model for the attacker's own activity is helping the attacker. |
+| Tampered model, artifact or configuration | "Supply chain attacks"; "data poisoning" and "model poisoning" (NIST AI 100-2) | |
+| Theft or leak of model artifacts | "Exfiltration of the model weights" (California SB 53) | The leaf also counts checkpoints, adapters, training data and model files. Copying a model's behavior through the service belongs to no leaf. |
+| Attack on the AI service | "Availability breakdown" (NIST AI 100-2) | |
+| Loss of developer control | "Loss of control" (International AI Safety Report 2026; [EU General-Purpose AI Code of Practice](https://digital-strategy.ec.europa.eu/en/policies/contents-code-gpai)) | Automated AI research and development, a separate risk in several frameworks, has no leaf. |
+| Influence | "Harmful manipulation" (EU General-Purpose AI Code of Practice); "influence and manipulation" (International AI Safety Report 2026) | The leaf counts admitted campaigns only. |
+| Large incident, at least USD 1 billion | "Catastrophic risk" (California SB 53): more than USD 1 billion of damage to or loss of property from a single incident, or death of or serious injury to more than 50 people | The amount here is gross loss over all parties and loss kinds, and there is no casualty test. |
+| Very large incident, at least USD 100 billion | "Severe harm" (OpenAI Preparedness Framework): "the death or grave injury of thousands of people or hundreds of billions of dollars of economic damage" | As above. |
 
 ## Checks against reported incidents
 

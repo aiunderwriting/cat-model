@@ -79,7 +79,7 @@ The contract defines three levels of an incident's gross loss. Each is summed ov
 | Large | At least USD 1 billion | `large_loss_levels.large_loss` | Each leaf's question asks the expected annual number of large incidents. That count anchors the severity tail above p99. |
 | Very large | At least USD 100 billion | `large_loss_levels.very_large_loss` | Asked the same way. It enters a comparison law only, never the reference. |
 
-Results report each scenario's expected annual number of large incidents, as the respondents stated it and under the run's laws (the `large_loss_anchor` exhibit; [methodology](../methodology.md#conditional-severity)). The [readable summary](setup-run-results.md#readable-summary) adds the counts of both tiers up by risk domain.
+Results report each scenario's expected annual number of large incidents, as the respondents stated it and under the run's laws (the `large_loss_anchor` exhibit; [methodology](../methodology.md#conditional-severity)). The [readable summary](setup-run-results.md#readable-summary) adds the counts of both tiers up by risk domain. The coverage page compares the two large-loss levels with [published thresholds](taxonomy-coverage.md#names-used-elsewhere).
 
 ## Open boundary cases
 
