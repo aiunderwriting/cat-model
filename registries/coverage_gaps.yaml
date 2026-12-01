@@ -5,10 +5,17 @@ schema_version: 1
 # scenarios it qualifies; a result that includes one of them lists the row's
 # rationale and sensitivity treatment among its limitations, and
 # remediation_trigger says what would close the gap. docs/taxonomy-coverage.md
-# records research coverage and unquantified harm. Scenario-library validation
-# requires every row to name live scenarios and every scenario with a
-# normalisation exposure base (basis: normalisation) to have an
-# ungoverned_exposure_denominator row.
+# records research coverage and unquantified harm.
+#
+# No scenario has a dataset of its own incidents. The rows whose gap_id ends in
+# _evidence_population say what kind of evidence each scenario has instead, and
+# every scenario is in exactly one of them. A further evidence_population_quality
+# row records a population that pools unlike incidents, or a missing threat model.
+#
+# Scenario-library validation requires every row to name live scenarios, every
+# scenario with a normalisation exposure base (basis: normalisation) to have an
+# ungoverned_exposure_denominator row, and every scenario to have an
+# evidence_population_quality row.
 gaps:
   - gap_id: component_tampering_denominator
     scenario_ids: [component_tampering]
@@ -70,46 +77,97 @@ gaps:
     rationale: "Attacks on the lab's service are stated per 1 million weekly users and per 1,000 lab staff, normalisations of the service's prominence and of the lab's size; no record gives a rate on either base."
     sensitivity_treatment: "No quantitative sensitivity range is established; the exposure_scale family moves the stipulated scales, not the choice of base."
     remediation_trigger: "The gap closes when a stipulated scale or a cited source counts the population at risk."
-  - gap_id: engagement_harm_evidence_population
-    scenario_ids: [engagement_harm]
+  - gap_id: weapons_program_evidence_population
+    scenario_ids:
+      - cbrn_biological_expert
+      - cbrn_biological_novice
+      - cbrn_chemical
+      - cbrn_radiological_nuclear
     gap_type: evidence_population_quality
     materiality: high
     bias_direction: uncertain
-    rationale: "The engagement-harm population has no incident census or loss dataset. Its source cards give the share of one developer's conversations that its own classifiers flagged and one country's whole-population suicide statistics, neither a count of incidents; public lawsuits allege the mechanism and resolve no amounts."
+    rationale: "The evidence for the weapons-program leaves holds no record of a program that a model assisted. Controlled uplift studies, benchmark results and developers' threshold assessments describe task performance, not how often programs start, are interdicted or cause casualties, and historical attack and plot records are not a sample of AI-assisted programs."
     sensitivity_treatment: "No quantitative sensitivity range is established by the available population evidence."
     remediation_trigger: "The gap closes when published records count this population's incidents and state their losses."
-  - gap_id: input_hijack_evidence_population
-    scenario_ids: [input_hijack]
+  - gap_id: reported_mechanism_evidence_population
+    scenario_ids:
+      - agent_actions_for_deployer
+      - bounded_decision_errors
+      - component_tampering
+      - developer_control_loss
+      - engagement_harm
+      - influence_manipulation
+      - input_hijack
+      - model_asset_compromise
+      - output_reliance_software
+      - physical_equipment_control
     gap_type: evidence_population_quality
     materiality: high
     bias_direction: uncertain
-    rationale: "The hijack population has no matched campaign census or loss dataset. Public prompt-injection evidence reports vulnerabilities and test outcomes, not realized campaign losses."
-    sensitivity_treatment: "This register does not establish a quantitative sensitivity range for evidence or population quality."
+    rationale: "Demonstrations, incident reports, studies, lawsuits and developers' disclosures record these populations' mechanisms and single events. They are not a census and are not stated per unit of exposure, and they rarely state a loss. The conventional failures and attacks shown beside them are context for the mechanism, not experience of these populations."
+    sensitivity_treatment: "No quantitative sensitivity range is established by the available population evidence."
     remediation_trigger: "The gap closes when published records count this population's incidents and state their losses."
-  - gap_id: output_reliance_software_evidence_population
-    scenario_ids: [output_reliance_software]
+  - gap_id: ai_assisted_share_evidence_population
+    scenario_ids:
+      - compromise_critical_infrastructure
+      - compromise_individuals
+      - compromise_organizations
+      - compromise_self_propagating
+      - fraud_individuals
+      - fraud_organizations
     gap_type: evidence_population_quality
-    materiality: high
+    materiality: medium
     bias_direction: uncertain
-    rationale: "The AI-written-code population is new: a few public records tie a production failure to a change a model co-authored, none gives an incident rate, and loss amounts are rarely stated."
-    sensitivity_treatment: "This register does not establish a quantitative sensitivity range for evidence or population quality."
-    remediation_trigger: "The gap closes when published records count this population's incidents and state their losses."
-  - gap_id: enforcement_matter_evidence_population
-    scenario_ids: [enforcement_matter]
+    rationale: "Complaint statistics, samples of disclosed incidents and accounts of past outbreaks give counts and losses for compromise and fraud from every cause; none isolates the incidents a model assisted. Developers', security firms' and prosecutors' accounts of AI-assisted operations are selected by who publishes and mostly state no verified loss, and where complaint data flag a mention of AI, the flag records a reference, not verified use."
+    sensitivity_treatment: "No quantitative sensitivity range is established by the available population evidence."
+    remediation_trigger: "The gap closes when published records identify this population's AI-assisted incidents and state their losses."
+  - gap_id: provider_conduct_evidence_population
+    scenario_ids:
+      - enforcement_matter
+      - government_designation
+      - private_claims_copyright_ip
+      - private_claims_other
+      - private_claims_privacy
+      - private_claims_product_consumer
     gap_type: evidence_population_quality
-    materiality: high
+    materiality: medium
     bias_direction: uncertain
-    rationale: "Public records of regulators' decisions and government suits against AI providers are not a census of matters, and fines and settlements imposed on large technology companies are a severity analog for fines alone; defense, remediation and other non-fine costs have no comparable dataset."
-    sensitivity_treatment: "This register does not establish a quantitative sensitivity range for evidence or population quality."
+    rationale: "Court records, regulators' decisions, official orders and company filings document single matters against AI developers; they are selected and incompletely reported, not a census of matters. Where fines, settlements and verdicts against other technology companies are shown, they are a severity analog for the amounts paid alone: defense, remediation and lost business have no comparable dataset."
+    sensitivity_treatment: "No quantitative sensitivity range is established by the available population evidence."
     remediation_trigger: "The gap closes when published records count this population's incidents and state their losses."
-  - gap_id: agent_actions_for_deployer_evidence_population
-    scenario_ids: [agent_actions_for_deployer]
+  - gap_id: output_reliance_evidence_population
+    scenario_ids:
+      - output_reliance_financial
+      - output_reliance_health
+      - output_reliance_legal
+      - output_reliance_other
     gap_type: evidence_population_quality
-    materiality: high
+    materiality: medium
     bias_direction: uncertain
-    rationale: "The agent population holds cascades and defects repeated across deployments as single incidents; no record measures frontier-agent incidents of either kind."
-    sensitivity_treatment: "This register does not establish a quantitative sensitivity range for evidence or population quality."
+    rationale: "No dataset measures how often reliance on a model's output in health, law, finance or another field causes an admitted loss. Malpractice and other professional-liability claims are analogs for one patient's or client's harm, not for these populations' unit, in which one defect relied on by many is one incident, and court decisions over fabricated citations record errors caught in litigation, not reliance outside court."
+    sensitivity_treatment: "No quantitative sensitivity range is established by the available population evidence."
     remediation_trigger: "The gap closes when published records count this population's incidents and state their losses."
+  - gap_id: provider_service_evidence_population
+    scenario_ids: [ai_service_attack, service_outage_degradation]
+    gap_type: evidence_population_quality
+    materiality: medium
+    bias_direction: uncertain
+    rationale: "Providers' status pages and incident write-ups record many failures of AI services and attribute some to attack traffic; they count posted incidents, not root causes or attacks, and state no customer loss. Loss evidence comes from outages of other online services and attacks on them."
+    sensitivity_treatment: "No quantitative sensitivity range is established by the available population evidence."
+    remediation_trigger: "The gap closes when published records count this population's incidents and state their losses."
+  - gap_id: threat_model_absent
+    scenario_ids:
+      - cbrn_biological_expert
+      - cbrn_biological_novice
+      - cbrn_chemical
+      - cbrn_radiological_nuclear
+      - compromise_individuals
+    gap_type: evidence_population_quality
+    materiality: medium
+    bias_direction: uncertain
+    rationale: "The threat-model register (data/threat_models.yaml) holds no threat model for these scenarios, so their questions quote source cards alone; the four weapons-program scenarios are left out by judgment (docs/threat-models.md). Every other scenario's questions also quote researched actors, pathway steps, severity modes and analogues."
+    sensitivity_treatment: "No quantitative sensitivity range is established for the absence of a threat model."
+    remediation_trigger: "A scenario leaves this row when the register holds a threat model for it."
   - gap_id: fraud_individuals_below_admission
     scenario_ids: [fraud_individuals]
     gap_type: unestimated_loss_layer
