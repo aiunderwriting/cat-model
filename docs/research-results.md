@@ -32,7 +32,7 @@ VaR, TVaR and the occurrence (OEP) statistics are illustrative. They depend on t
 - An occurrence curve (OEP) describes the year's largest single loss, which is zero in a year without an incident. State its occurrence scope with it.
 - Exports use strict exceedance, `P(loss > threshold)`, which differs from inclusive exceedance at atoms such as caps.
 - Keep the evidence basis with every figure and table. `summary.md` states it under its title and above each table, and `summary.csv` names it on every row ([readable summary](setup-run-results.md#readable-summary)). A number from a setup whose answers are synthetic, or whose inputs are stipulated, is never shown as a risk estimate.
-- Carry each statistic's status through plotting and rounding: a `withheld` or `unavailable` value stays so.
+- Carry each statistic's status through plotting and rounding: a `withheld` or `unavailable` value stays so. `summary.md` prints neither a withheld value nor its numerical interval; do not quote one from `summary.csv` or the results file as a result.
 
 ## Capability-conditioned results
 

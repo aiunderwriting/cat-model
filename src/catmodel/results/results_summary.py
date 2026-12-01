@@ -4,7 +4,9 @@ The summary only reads ``results.json`` and the diagnostics file beside it,
 which holds the exhibits; it never recomputes a statistic, and a table that
 adds reported values up says so. Every number keeps its status: an unavailable
 or not-requested value is a dash with its reason, never a zero, and a withheld
-value is shown in parentheses for reference only. The 1-in-N losses, the
+statistic reads ``withheld`` in place of its value and of its numerical
+interval, wherever a table shows it. A withheld value is in ``summary.csv``
+and the results file, with its status and reason. The 1-in-N losses, the
 occurrence statistics, VaR and TVaR are labelled illustrative.
 
 The summary opens with the result's evidence basis
@@ -133,6 +135,9 @@ _AGGREGATE_MEASURES = (
     ("Insured payment", "financial"),
 )
 _DASH = "—"
+# What a table shows for a withheld statistic, in place of its value: the
+# simulation cannot support the value, so the summary does not print it.
+_WITHHELD = "withheld"
 _COEFFICIENT_BASES = {
     "regression": "regression",
     "infinite_variance": "infinite variance",
@@ -191,6 +196,8 @@ def _number(value: object) -> float | None:
 
 
 def _money(value: object, status: str = "available") -> str:
+    if status == "withheld":
+        return _WITHHELD
     number = _number(value)
     if number is None or status in {"unavailable", "not_requested"}:
         return _DASH
@@ -200,7 +207,7 @@ def _money(value: object, status: str = "available") -> str:
             break
     else:
         text = f"{number:,.3g}"
-    return f"({text})" if status == "withheld" else text
+    return text
 
 
 def _share(value: object) -> str:
@@ -305,15 +312,24 @@ _ANCHOR_ALTERNATIVES = (
 
 
 def _probability(value: object, status: str = "available") -> str:
+    if status == "withheld":
+        return _WITHHELD
     number = _number(value)
     if number is None or status in {"unavailable", "not_requested"}:
         return _DASH
-    text = f"{number:.4g}"
-    return f"({text})" if status == "withheld" else text
+    return f"{number:.4g}"
 
 
-def _interval(interval: object) -> str:
-    if not isinstance(interval, Sequence) or len(interval) != 2:
+def _interval(interval: object, status: str = "available") -> str:
+    """A statistic's numerical interval, which shares the statistic's status:
+    the bounds of a withheld statistic are withheld with it."""
+    if status == "withheld":
+        return _WITHHELD
+    if (
+        not isinstance(interval, Sequence)
+        or len(interval) != 2
+        or status in {"unavailable", "not_requested"}
+    ):
         return _DASH
     return f"{_money(interval[0])} to {_money(interval[1])}"
 
@@ -584,7 +600,7 @@ class _Summary:
                     title,
                     f"`{view}`",
                     amount
-                    if amount == _DASH
+                    if amount in {_DASH, _WITHHELD}
                     else f"{amount} {self.unit('expected_annual_loss', view)}",
                     status.replace("_", " ")
                     + ("" if status == "available" else f": {reason}"),
@@ -595,7 +611,7 @@ class _Summary:
             "",
             *_table(("Measure", "View", "EAL", "Status"), table),
             "",
-            "How to read it: EAL is the expected annual loss. P(L > 0) is the probability of any loss in a year. A 1-in-N loss is the annual loss exceeded with probability 1/N in a single year of the predictive law, whose years each read fresh parameter ranks; it is not the loss exceeded once in N years under a persistent but unknown rate. The EAL parameter band shows how uncertain the EAL itself is because the elicited count laws are uncertain. A dash marks a value that is unavailable or not requested; a value in parentheses is withheld because the simulation cannot support it, and is shown only for reference. The last sections give every reason.",
+            "How to read it: EAL is the expected annual loss. P(L > 0) is the probability of any loss in a year. A 1-in-N loss is the annual loss exceeded with probability 1/N in a single year of the predictive law, whose years each read fresh parameter ranks; it is not the loss exceeded once in N years under a persistent but unknown rate. The EAL parameter band shows how uncertain the EAL itself is because the elicited count laws are uncertain. A dash marks a value that is unavailable or not requested. `withheld` marks a statistic the simulation cannot support: its value and its numerical interval are left out of this summary, and summary.csv and the results file keep the value with its status and reason. The last sections say what is missing and why.",
             "",
         ]
 
@@ -1014,7 +1030,7 @@ class _Summary:
         self.lines += [
             "Report only. Count-law and respondent uncertainty, with the capability forecast integrated: the EAL with each rank group's count law (one scenario at one source status) held at one rank for every year instead of integrated over it, each respondent's trajectory nodes integrated by their weights at those ranks, and the respondents mixed by weight. Its mean is the EAL. The base forecast's rate is integrated; the forecast arms show how the EAL moves under alternative forecast laws. *Independent* ranks are the model's assumption; *comonotone* ranks give every rank group the same rank, which gives the larger mean of the worst 1−p share (TVaR_p) and the smaller mean of the best. A quantile under an intermediate dependence need not lie between the two, and negative dependence between ranks is not covered. The band is not a range of annual losses and is neither a confidence nor a predictive interval; the 1-in-N losses above are single-year predictive statistics, whose ranks are redrawn every year.",
             "",
-            f"Independent quantiles are Monte Carlo over ranks alone ({independent['samples_per_epistemic_group']:,} per respondent, seed {independent['seed']}); a value in parentheses has a 95% half-width above {_share(independent['tolerance'])} of it. Comonotone quantiles are exact within their reported error bounds.",
+            f"Independent quantiles are Monte Carlo over ranks alone ({independent['samples_per_epistemic_group']:,} per respondent, seed {independent['seed']}); a quantile whose 95% half-width is above {_share(independent['tolerance'])} of it is withheld. Comonotone quantiles are exact within their reported error bounds.",
             "",
         ]
         if band.get("incomplete_epistemic_groups"):
@@ -1406,18 +1422,17 @@ class _Summary:
                 continue
             for level, tail in metric.get("tail_metrics", {}).items():
                 value, status, reason = self.statistic(view, f"tvar::{level}")
+                var_status = self.statistic(view, f"var::{level}")[1]
                 estimator = tail.get("tvar_estimator")
                 count = tail.get("exceedance_count")
                 table.append(
                     [
                         f"`{view}`",
                         level,
-                        _money(
-                            tail.get("var"), self.statistic(view, f"var::{level}")[1]
-                        ),
-                        _interval(tail.get("var_numerical_interval_95")),
+                        _money(tail.get("var"), var_status),
+                        _interval(tail.get("var_numerical_interval_95"), var_status),
                         _money(value, status),
-                        _interval(tail.get("tvar_numerical_interval_95")),
+                        _interval(tail.get("tvar_numerical_interval_95"), status),
                         _estimator(estimator),
                         str(count) if count is not None else _DASH,
                     ]
@@ -1557,19 +1572,34 @@ class _Summary:
             executed = bracket["references"]["executed"]
             comonotone = bracket["references"]["comonotone"]
             self.lines += [
-                f"Dependence bracket in `{bracket['view']}`. *Executed* is the simulated coupling of the scenarios. *Comonotone* lines up every scenario's bad years within each simulated state, the worst case for TVaR given each scenario's own distribution; it is not a bound on VaR.",
+                f"Dependence bracket in `{bracket['view']}`. *Executed* is the simulated coupling of the scenarios. *Comonotone* lines up every scenario's bad years within each simulated state, the worst case for TVaR given each scenario's own distribution; it is not a bound on VaR. Where the view's VaR or TVaR at a level is withheld, both columns of it are withheld here.",
                 "",
             ]
             table = []
             for level, tail in (executed.get("tail") or {}).items():
                 upper = (comonotone.get("tail") or {}).get(level, {})
+                # The executed column is the view's own VaR and TVaR, and the
+                # comonotone column rearranges the same simulated years. Where
+                # the view's statistic is withheld, both are withheld with it.
+                gate = {
+                    statistic: self.statistic(bracket["view"], f"{statistic}::{level}")
+                    for statistic in ("var", "tvar")
+                }
+                withheld = {
+                    statistic: found[1] == "withheld"
+                    for statistic, found in gate.items()
+                }
+                shown = {
+                    statistic: "withheld" if hidden else "available"
+                    for statistic, hidden in withheld.items()
+                }
                 table.append(
                     [
                         level,
-                        _money(tail.get("var")),
-                        _money(tail.get("tvar")),
-                        _money(upper.get("var")),
-                        _money(upper.get("tvar")),
+                        _money(tail.get("var"), shown["var"]),
+                        _money(tail.get("tvar"), shown["tvar"]),
+                        _money(upper.get("var"), shown["var"]),
+                        _money(upper.get("tvar"), shown["tvar"]),
                     ]
                 )
                 for case, record, values in (
@@ -1585,8 +1615,16 @@ class _Summary:
                             subject=case,
                             level=level,
                             value=values.get(statistic),
-                            status="available" if available else "unavailable",
-                            reason=None if available else record.get("reason"),
+                            status="unavailable"
+                            if not available
+                            else "withheld"
+                            if withheld[statistic]
+                            else "available",
+                            reason=record.get("reason")
+                            if not available
+                            else gate[statistic][2]
+                            if withheld[statistic]
+                            else None,
                         )
             self.lines += _table(
                 (
@@ -2503,6 +2541,9 @@ class _Summary:
     def gaps(self) -> None:
         self.lines += ["## Unavailable, withheld and not requested", ""]
         grouped: dict[tuple[str, str, str], list[str]] = {}
+        # Withheld statistics, one line for each view; summary.csv gives
+        # every statistic's own reason.
+        withheld: dict[str, list[str]] = {}
         if self.arm_reason:
             grouped.setdefault(
                 ("Reference arm", "unavailable", self.arm_reason), []
@@ -2517,7 +2558,9 @@ class _Summary:
                 # Scenario EAL gaps are in the scenario table.
                 continue
             for name, status in sorted(metric.get("statistics", {}).items()):
-                if status["status"] != "available":
+                if status["status"] == "withheld":
+                    withheld.setdefault(view, []).append(name)
+                elif status["status"] != "available":
                     grouped.setdefault(
                         ("Statistic", status["status"], status["reason"]), []
                     ).append(f"{view} {name}")
@@ -2540,6 +2583,15 @@ class _Summary:
         for kind, reason, name in self._large_incident_gaps():
             grouped.setdefault((kind, "unavailable", reason), []).append(name)
         items = [
+            f"Statistic withheld in `{view}` ({len(names)}): {', '.join(f'`{name}`' for name in names)}"
+            for view, names in withheld.items()
+        ]
+        if items:
+            total = sum(len(names) for names in withheld.values())
+            items.append(
+                f"{_counted(total, 'statistic is', 'statistics are')} withheld in all: the simulation did not pin {'it' if total == 1 else 'them'} down, so no value is shown above. summary.csv gives each one's value, status and reason."
+            )
+        items += [
             f"{kind} {status.replace('_', ' ')} ({len(names)}): {', '.join(f'`{name}`' for name in names)} — {reason}"
             for (kind, status, reason), names in grouped.items()
         ]
