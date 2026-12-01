@@ -10,6 +10,7 @@ import pickle
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from catmodel.results import execution
 from catmodel.results.draw_files import (
@@ -112,12 +113,17 @@ def test_a_spilled_draw_stays_on_disk_through_every_copy_a_reduction_makes(tmp_p
     assert not any(_mapped(view.array) for view in sent.views.values())
 
 
-def test_a_writable_map_is_copied_like_any_array_that_could_change(tmp_path):
+@pytest.mark.parametrize(
+    "view", [memoryview, lambda mapped: memoryview(mapped).toreadonly()]
+)
+def test_a_writable_map_is_copied_like_any_array_that_could_change(tmp_path, view):
+    """Only a map that cannot be written is kept: an array over a writable
+    one is copied, through a read-only view of the map as well."""
     path = tmp_path / "values"
     path.write_bytes(np.arange(8.0).tobytes())
     with path.open("r+b") as handle:
         mapped = mmap.mmap(handle.fileno(), 0)
-    values = np.frombuffer(mapped, dtype=float)
+    values = np.frombuffer(view(mapped), dtype=float)
     draw = replace(_draw("a", years=8), views={"gross": ConditionalView(values)})
     mapped[:8] = np.array([99.0]).tobytes()
     assert draw.views["gross"].array[0] == 0.0
