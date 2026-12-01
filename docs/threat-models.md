@@ -9,7 +9,7 @@ Research is a separate stage because respondents answer without search or tools;
 1. **Brief.** `uv run --frozen python scripts/threat_model.py brief SCENARIO_ID --research-through YYYY-MM-DD` prints one scenario's research task.
 2. **Research.** An agent with retrieval answers with a YAML draft that includes `drafting` notes on how it read each source.
 3. **Check.** `scripts/threat_model.py check DRAFT.yaml` checks the draft against the contract and prints it as a question quotes it.
-4. **Verify.** The contract checks form only. Check each finding against its source, check that no step says how it is done, then add the draft to the register without its notes.
+4. **Verify.** The contract checks form only. Check each finding against its source, check that no step says how it is done, then add the draft to the register without its notes and take the scenario out of the `threat_model_absent` row of the [gap register](../registries/coverage_gaps.yaml).
 5. **Use.** A source bundle whose recipe lists the register captures it as `evidence/threat_models.yaml`, and each scenario's direct, chain and cross-check questions quote its threat model after the source excerpts. An answer may cite its ID in `evidence_used`, which `capability-risk validate` counts (`reasoning_use`).
 
 ## What the contract enforces
@@ -26,7 +26,7 @@ Research is a separate stage because respondents answer without search or tools;
 
 ## Limits
 
-- **Five scenarios have none:** `compromise_individuals`, `cbrn_biological_expert`, `cbrn_biological_novice`, `cbrn_chemical` and `cbrn_radiological_nuclear`. Their questions show only source cards. The four CBRN scenarios are left out by judgment, and no such reason applies to `compromise_individuals`:
+- **Five scenarios have none:** `compromise_individuals`, `cbrn_biological_expert`, `cbrn_biological_novice`, `cbrn_chemical` and `cbrn_radiological_nuclear`. Their questions show only source cards, and the gap register's `threat_model_absent` row names them, so a result that includes one lists the absence among its limitations. The four CBRN scenarios are left out by judgment, and no such reason applies to `compromise_individuals`:
   - A step that cannot be described without a material, a technique or a way around a safeguard is only named (step 4), so a CBRN pathway would add little to the source cards.
   - Most public evidence on what a model changes for a weapons program is the developers' own assessments, which the source cards already quote.
   - An account of what limits each step of a weapons program is sensitive as a compilation even where every fact in it is public, most of all for the two biological scenarios, and the manual check of step 4 is the stage's only hazard control.

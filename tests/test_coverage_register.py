@@ -12,6 +12,7 @@ from catmodel.scenarios.coverage_register import (
     load_coverage_register,
 )
 from catmodel.scenarios.loader import load_scenarios
+from catmodel.scenarios.threat_models import load_threat_models
 
 REGISTER_PATH = Path(__file__).parents[1] / "registries" / "coverage_gaps.yaml"
 
@@ -37,6 +38,63 @@ def test_denominator_rows_name_the_scenarios_with_a_normalisation_base():
         scenario.id
         for scenario in load_scenarios(scenarios_path())
         if scenario.normalisation_bases
+    }
+
+
+def test_evidence_rows_name_every_scenario_once():
+    """Library validation requires an evidence row for every scenario; in the
+    repository register the rows that state a scenario's kind of evidence, whose
+    ids end in ``_evidence_population``, name each scenario exactly once."""
+    register = load_coverage_register(REGISTER_PATH)
+    named = [
+        scenario_id
+        for gap in register.gaps
+        if gap.gap_id.endswith("_evidence_population")
+        for scenario_id in gap.scenario_ids
+    ]
+    assert all(
+        gap.gap_type == "evidence_population_quality"
+        for gap in register.gaps
+        if gap.gap_id.endswith("_evidence_population")
+    )
+    assert sorted(named) == sorted(
+        scenario.id for scenario in load_scenarios(scenarios_path())
+    )
+
+
+def test_a_scenario_without_an_evidence_row_is_an_error():
+    scenarios = load_scenarios(scenarios_path())
+    register = load_coverage_register(REGISTER_PATH)
+    without = register.model_copy(
+        update={
+            "gaps": tuple(
+                gap
+                for gap in register.gaps
+                if gap.gap_type != "evidence_population_quality"
+                or "input_hijack" not in gap.scenario_ids
+            )
+        }
+    )
+    assert [
+        error
+        for error in coverage_register_errors(without, scenarios)
+        if error.startswith("input_hijack: no evidence_population_quality row")
+    ]
+
+
+def test_the_threat_model_row_names_the_scenarios_without_one():
+    register = load_coverage_register(REGISTER_PATH)
+    (row,) = [gap for gap in register.gaps if gap.gap_id == "threat_model_absent"]
+    with_one = {
+        model.scenario_id
+        for model in load_threat_models(
+            REGISTER_PATH.parents[1] / "data" / "threat_models.yaml"
+        ).threat_models
+    }
+    assert set(row.scenario_ids) == {
+        scenario.id
+        for scenario in load_scenarios(scenarios_path())
+        if scenario.id not in with_one
     }
 
 

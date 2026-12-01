@@ -6,9 +6,11 @@ that includes one of them lists the row among its limitations. Register entries
 create no comparison requirement or gate. Scenario-library validation requires
 every row to name live scenarios, every scenario with a normalisation exposure
 base to have an ``ungoverned_exposure_denominator`` row, and every scenario to
-be named in exactly one ``unestimated_loss_layer`` row: every leaf leaves its
-incidents below the admission threshold unestimated, and that row's materiality
-records how much of the leaf we judge the threshold to leave out.
+have an ``evidence_population_quality`` row and to be named in exactly one
+``unestimated_loss_layer`` row. No scenario has a dataset of its own incidents,
+and every leaf leaves its incidents below the admission threshold unestimated;
+the loss-layer row's materiality records how much of the leaf we judge the
+threshold to leave out.
 """
 
 from __future__ import annotations
@@ -102,7 +104,8 @@ def coverage_register_errors(
 ) -> list[str]:
     """Rows must name live scenarios, every scenario whose exposure base is
     only a normalisation needs an ``ungoverned_exposure_denominator`` row, and
-    every scenario needs exactly one ``unestimated_loss_layer`` row."""
+    every scenario needs an ``evidence_population_quality`` row and exactly one
+    ``unestimated_loss_layer`` row."""
     live = {scenario.id for scenario in scenarios}
     errors = [
         f"coverage gap {gap.gap_id} names unknown scenarios "
@@ -110,18 +113,24 @@ def coverage_register_errors(
         for gap in register.gaps
         if not set(gap.scenario_ids) <= live
     ]
-    recorded = {
-        scenario_id
-        for gap in register.gaps
-        if gap.gap_type == "ungoverned_exposure_denominator"
-        for scenario_id in gap.scenario_ids
-    }
+    recorded: dict[str, set[str]] = {}
+    for gap in register.gaps:
+        recorded.setdefault(gap.gap_type, set()).update(gap.scenario_ids)
+    denominators = recorded.get("ungoverned_exposure_denominator", set())
     errors.extend(
         f"{scenario.id}: its {' and '.join(scenario.normalisation_bases)} exposure "
         "base is a normalisation; record the gap as an "
         f"ungoverned_exposure_denominator row in {COVERAGE_REGISTER_RELATIVE_PATH}"
         for scenario in scenarios
-        if scenario.normalisation_bases and scenario.id not in recorded
+        if scenario.normalisation_bases and scenario.id not in denominators
+    )
+    evidence = recorded.get("evidence_population_quality", set())
+    errors.extend(
+        f"{scenario.id}: no evidence_population_quality row names it; record the "
+        "kind of evidence its population has in "
+        f"{COVERAGE_REGISTER_RELATIVE_PATH}"
+        for scenario in scenarios
+        if scenario.id not in evidence
     )
     loss_layer_rows = Counter(
         scenario_id
