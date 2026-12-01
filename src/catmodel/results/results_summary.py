@@ -34,6 +34,10 @@ from catmodel.results.plausibility import (
 )
 from catmodel.results.respondent_sampling import NOISE_Z
 from catmodel.results.result_disclosures import (
+    HYPOTHETICAL_LAB_ANCHOR,
+    LIMITATIONS_DOCUMENT,
+    LLM_JUDGMENT_ANCHOR,
+    SELECTED_POPULATIONS_ANCHOR,
     applicable_limitations,
     evidence_basis,
 )
@@ -195,7 +199,15 @@ def _number(value: object) -> float | None:
     return None
 
 
-def _money(value: object, status: str = "available") -> str:
+def _significant(number: float, digits: int) -> str:
+    """``number`` rounded to ``digits`` significant figures and written out:
+    440 at two figures, where the ``g`` format alone would give 4.4e+02."""
+    return f"{float(f'{number:.{digits - 1}e}'):,.15g}"
+
+
+def _money(value: object, status: str = "available", digits: int = 3) -> str:
+    """An amount to ``digits`` significant figures. The tables use three; the
+    headline uses two, which is as much as its figures can bear."""
     if status == "withheld":
         return _WITHHELD
     number = _number(value)
@@ -203,11 +215,8 @@ def _money(value: object, status: str = "available") -> str:
         return _DASH
     for scale, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")):
         if abs(number) >= scale:
-            text = f"{number / scale:,.3g}{suffix}"
-            break
-    else:
-        text = f"{number:,.3g}"
-    return text
+            return f"{_significant(number / scale, digits)}{suffix}"
+    return _significant(number, digits)
 
 
 def _share(value: object) -> str:
@@ -489,11 +498,85 @@ class _Summary:
             return value, "available" if available else "unavailable", None
         return value, status["status"], status["reason"]
 
+    def _respondents(self) -> str | None:
+        """The header's respondents line, which keeps three counts apart: the
+        respondent models, the model samples (one sample of one model with
+        its trajectory nodes or coordinates integrated: an epistemic group
+        with weight) and the samples at single nodes that the
+        excluded-samples exhibit counts. None where the result has no such
+        exhibit, as for a setup without collected answers."""
+        exhibit = (self.report.get("sensitivity_summary") or {}).get(
+            "excluded_samples"
+        ) or {}
+        by_model = exhibit.get("by_model") or {}
+        if not by_model:
+            return None
+        one, many, note = {
+            "synthetic": (
+                "fixture",
+                "fixtures",
+                " No respondent model was asked.",
+            ),
+            "mixed_synthetic": (
+                "respondent",
+                "respondents",
+                " Some of them are fixtures, not respondent models.",
+            ),
+        }.get(self.basis.kind, ("respondent model", "respondent models", ""))
+        spec = self.report["analysis_spec"]
+        groups = spec.get("epistemic_groups") or {}
+        model_samples = len(
+            {
+                groups[state]
+                for state, weight in (spec.get("state_weights") or {}).items()
+                if weight > 0 and state in groups
+            }
+        )
+        return (
+            f"{_counted(len(by_model), one, many)} ("
+            + ", ".join(f"`{model}`" for model in by_model)
+            + f") in {_counted(model_samples, 'model sample', 'model samples')}, "
+            "each one sample of one model with its trajectory nodes or "
+            f"coordinates integrated. At single nodes they give {exhibit['samples']} "
+            f"samples, {exhibit['excluded_samples']} of them excluded.{note}"
+        )
+
+    def _sensitivity_coverage(self) -> str:
+        """How many comparison families ran, counted over the result's
+        ``coverage.sensitivity_families``: a family is complete, partial or
+        not run (its status ``unavailable`` or ``not_requested``), and an
+        inapplicable family is counted apart from the others."""
+        families = self.report.get("coverage", {}).get("sensitivity_families") or []
+        if not families:
+            return "not recorded"
+        statuses = [row["status"] for row in families]
+        inapplicable = statuses.count("inapplicable")
+        complete = statuses.count("complete")
+        partial = statuses.count("partial")
+        applicable = len(statuses) - inapplicable
+        text = (
+            f"{complete} complete, {partial} partial and "
+            f"{applicable - complete - partial} not run, of "
+            + _counted(
+                applicable,
+                "applicable comparison family",
+                "applicable comparison families",
+            )
+        )
+        if inapplicable:
+            text += f"; {inapplicable} more inapplicable"
+        status = self.report["status"]
+        return f"{text}. The results file's `status` is `{status}`" + (
+            ", which describes this coverage and not a failed run."
+            if status == "partial"
+            else "."
+        )
+
     def header(self) -> None:
-        """The study the result describes, its status and its identity."""
+        """The evidence basis, then the study the result describes, its
+        respondents, what ran and its identity."""
         study = self.report["study"]
         coverage = self.report.get("coverage", {})
-        comparisons = coverage.get("comparisons", {}).get("status", "unknown")
         scenarios = study["scenario_ids"]
         lines = [
             ("Setup", f"`{study['setup_id']}` (scope `{study['scope_id']}`)"),
@@ -509,11 +592,12 @@ class _Summary:
             ),
         ]
         # Each deployment binding's model; a binding without a deployment
-        # entity is named by its identifier alone.
+        # entity is named by its identifier alone. A model entity is a model
+        # the study is about, never a respondent.
         runs = {row["deployment_id"]: row["model_id"] for row in study["deployments"]}
         for kind, title in (
             ("lab", "Lab"),
-            ("model", "Model"),
+            ("model", "Studied model"),
             ("operator", "Operator"),
             ("deployment", "Deployment"),
         ):
@@ -534,6 +618,12 @@ class _Summary:
                 lines.append(
                     (title + ("s" if len(named) > 1 else ""), "; ".join(named))
                 )
+        respondents = self._respondents()
+        if respondents is not None:
+            lines.append(("Respondents", respondents))
+        views = coverage.get("views") or []
+        requested = [row for row in views if row["status"] != "not_requested"]
+        available = sum(row["status"] == "available" for row in requested)
         lines += [
             (
                 "Currency and monetary basis",
@@ -542,11 +632,17 @@ class _Summary:
                     for row in study["monetary_bases"]
                 ),
             ),
-            ("Reference arm", f"`{self.reference}`"),
             (
-                "Result status",
-                f"`{self.report['status']}`; comparison coverage `{comparisons}`",
+                "Reference arm",
+                f"`{self.reference}`"
+                + (
+                    f"; {available} of {_counted(len(requested), 'requested view', 'requested views')} available"
+                    if views
+                    else ""
+                )
+                + (f"; unavailable: {self.arm_reason}" if self.arm_reason else ""),
             ),
+            ("Sensitivity coverage", self._sensitivity_coverage()),
             ("Analysis", f"`{self.report['analysis_sha256'][:12]}`"),
         ]
         self.lines += [
@@ -558,12 +654,142 @@ class _Summary:
             "",
         ]
 
+    def _read_first(self) -> list[str]:
+        """What a reader needs before quoting the headline, each item only
+        where it applies to this result: what the numbers count, that the lab
+        is hypothetical, and that elicited answers enter at face value."""
+        study = self.report["study"]
+        scenarios = study["scenario_ids"]
+        labs = [row for row in study["entities"] if row["kind"] == "lab"]
+        unavailable = [
+            row["scenario_id"]
+            for row in self.report.get("coverage", {}).get("scenarios") or []
+            if row["status"] == "unavailable"
+        ]
+        items = [
+            "**What is counted.** The incidents of this setup's "
+            + _counted(len(scenarios), "scenario", "scenarios")
+            + f" in one study year, {_date(study['period_start'])} to {_date(study['period_end'])}"
+            + (
+                ", for " + " and ".join(row["display_name"] for row in labs)
+                if labs
+                else ""
+            )
+            + ". It is not a total for AI, for other labs or for other years: every population outside the setup is unquantified, not counted as zero"
+            + (
+                f", and {_counted(len(unavailable), 'scenario of the setup is', 'scenarios of the setup are')} unavailable in this result"
+                if unavailable
+                else ""
+            )
+            + f". See `{LIMITATIONS_DOCUMENT}#{SELECTED_POPULATIONS_ANCHOR}`."
+        ]
+        if labs and all(row["status"] == "hypothetical" for row in labs):
+            items.append(
+                "**Hypothetical lab.** "
+                + " and ".join(row["display_name"] for row in labs)
+                + (" is" if len(labs) == 1 else " are")
+                + " stipulated, not observed: the deployments, their scales and the safeguards are assumptions of the setup, and the result describes no actual company."
+                + f" See `{LIMITATIONS_DOCUMENT}#{HYPOTHETICAL_LAB_ANCHOR}`."
+            )
+        if self.basis.kind in {"elicited", "mixed_synthetic"}:
+            items.append(
+                "**Judgments at face value.** The respondents' answers enter with no correction for overconfidence or for a bias the respondents share. A shared bias multiplies every count, and so the EAL, by the same factor."
+                + f" See `{LIMITATIONS_DOCUMENT}#{LLM_JUDGMENT_ANCHOR}`."
+            )
+        return items
+
+    def _sample_eals(self) -> dict[str, list[tuple[float, float, str]] | str]:
+        """Each pooled headline view's model-sample EALs, or why it has none.
+
+        A model sample is one epistemic group: one sample of one respondent
+        model, with its trajectory nodes or coordinates integrated. Its EAL
+        comes from the reference arm's ``conditional_eal_by_epistemic_group``
+        and its weight from the analysis's state weights, or for a view that
+        counts the lab's loss from the arm's ``lab_loss_state_weights`` where
+        it has them; nothing is recomputed. A view's entry is its samples'
+        ``(EAL, weight, group)`` in increasing EAL, or a reason: the spread
+        of fewer than two samples, or of samples some of which lack an EAL,
+        is not shown.
+        """
+        spec = self.report["analysis_spec"]
+        groups = spec.get("epistemic_groups") or {}
+        arm = self.report["arms"][self.reference]
+        by_view = arm.get("conditional_eal_by_epistemic_group") or {}
+
+        def by_group(state_weights: Mapping[str, float]) -> dict[str, float]:
+            found: dict[str, float] = {}
+            for state, weight in state_weights.items():
+                if weight > 0 and state in groups:
+                    found[groups[state]] = found.get(groups[state], 0.0) + weight
+            return found
+
+        arm_weights = by_group(spec.get("state_weights") or {})
+        lab_loss_weights = (
+            by_group(arm["lab_loss_state_weights"])
+            if "lab_loss_state_weights" in arm
+            else arm_weights
+        )
+        found: dict[str, list[tuple[float, float, str]] | str] = {}
+        for view, values in by_view.items():
+            if not (view in {"welfare", "gross"} or view.startswith("lab_loss::")):
+                continue
+            weights = lab_loss_weights if counts_lab_loss(view) else arm_weights
+            terms = sorted(
+                (value, weights[group], group)
+                for group, raw in values.items()
+                if group in weights and (value := _number(raw)) is not None
+            )
+            if len(weights) < 2:
+                found[view] = "fewer than two model samples"
+            elif len(terms) != len(weights):
+                found[view] = "a model sample has no EAL in this view"
+            else:
+                found[view] = terms
+        return found
+
+    @staticmethod
+    def _sample_range(terms: list[tuple[float, float, str]] | str | None) -> str:
+        """The headline's model-sample cell: the lowest and highest EAL of a
+        view's samples (``_sample_eals``) and their number, or in words why
+        the view shows no spread."""
+        if terms is None:
+            return "not reported"
+        if isinstance(terms, str):
+            return f"unavailable: {terms}"
+        return (
+            f"{_money(terms[0][0], digits=2)} to {_money(terms[-1][0], digits=2)} "
+            f"({len(terms)} samples)"
+        )
+
+    def _band_range(self, view: str) -> str:
+        """The headline's parameter-band cell: the independent-rank p5 and
+        p95 of ``view``'s EAL, or in words why there is none."""
+        band = (self.report.get("sensitivity_summary") or {}).get(
+            "eal_parameter_band"
+        ) or {}
+        if band.get("status") != "available":
+            return "unavailable"
+        row = (band.get("views") or {}).get(view)
+        if row is None:
+            return "not reported"
+        if row["status"] != "available":
+            return "unavailable"
+        independent = row["independent"]
+        if any(
+            independent["convergence"][level]["status"] != "converged"
+            for level in ("0.05", "0.95")
+        ):
+            return _WITHHELD
+        low, high = (independent["quantiles"][level] for level in ("0.05", "0.95"))
+        return f"{_money(low, digits=2)} to {_money(high, digits=2)}"
+
     def headline(self) -> None:
-        """Societal harm and each named lab's economic loss, the headline's two
-        peer measures, with their statuses. Where the reference arm reports
-        neither, the headline gives instead the pooled annual-loss views it
-        does report (``_AGGREGATE_MEASURES``), and the two peer measures as
-        not requested if it reports none of those."""
+        """What to read before quoting a number, then societal harm and each
+        named lab's economic loss, the headline's two peer measures, each
+        with the ranges the result holds for it and its status. Where the
+        reference arm reports neither, the headline gives instead the pooled
+        annual-loss views it does report (``_AGGREGATE_MEASURES``), and the
+        two peer measures as not requested if it reports none of those."""
         labs = [row for row in self.report["study"]["entities"] if row["kind"] == "lab"]
         measures = [("Societal harm", "welfare", None)] + (
             [
@@ -588,30 +814,63 @@ class _Summary:
                 for title, view in _AGGREGATE_MEASURES
                 if view in self.metrics
             ] or measures
+        summary = self.report.get("sensitivity_summary") or {}
+        # The two range columns appear only where the result can hold them:
+        # the band where it has the exhibit, the samples' spread where the
+        # setup has respondents.
+        banded = "eal_parameter_band" in summary
+        sampled = self.basis.kind in {"elicited", "synthetic", "mixed_synthetic"}
+        samples = self._sample_eals() if sampled else {}
         table = []
         for title, view, absent in measures:
             if absent is not None:
                 value, status, reason = None, "not_requested", absent
             else:
                 value, status, reason = self.statistic(view, "expected_annual_loss")
-            amount = _money(value, status)
-            table.append(
-                [
-                    title,
-                    f"`{view}`",
-                    amount
-                    if amount in {_DASH, _WITHHELD}
-                    else f"{amount} {self.unit('expected_annual_loss', view)}",
-                    status.replace("_", " ")
-                    + ("" if status == "available" else f": {reason}"),
-                ]
+            amount = _money(value, status, digits=2)
+            cells = [
+                title,
+                f"`{view}`",
+                amount
+                if amount in {_DASH, _WITHHELD}
+                else f"{amount} {self.unit('expected_annual_loss', view)}",
+            ]
+            if banded:
+                cells.append(self._band_range(view))
+            if sampled:
+                cells.append(self._sample_range(samples.get(view)))
+            cells.append(
+                status.replace("_", " ")
+                + ("" if status == "available" else f": {reason}")
             )
+            table.append(cells)
+        columns = ["Measure", "View", "EAL"]
+        reading = [
+            "How to read it: EAL is the expected annual loss, the mean under the model's own judgments with no margin for risk; the headline rounds it to two significant figures and the tables below to three."
+        ]
+        if banded:
+            columns.append("Parameter band, independent ranks, p5 to p95")
+            reading.append(
+                "The parameter band gives the 5th and 95th percentiles of the EAL when each count law is held at one rank for every year, with the ranks of different rank groups independent, which is the model's assumption, and the capability forecast integrated. It shows the count laws' and the respondents' stated uncertainty about the EAL only. It is not a range of annual losses and is neither a confidence nor a predictive interval; the EAL parameter band section gives the comonotone case beside it."
+            )
+        if sampled:
+            columns.append("Model-sample EALs, lowest to highest")
+            reading.append(
+                "The model-sample range is the lowest and the highest EAL among the model samples, each one sample of one respondent model with its trajectory nodes or coordinates integrated. It shows how far the samples lie apart, which is dispersion and not an uncertainty bound, and several samples can come from one model."
+            )
+        reading.append(
+            "P(L > 0) is the probability of any loss in a year. A 1-in-N loss is the annual loss exceeded with probability 1/N in a single year of the predictive law, whose years each read fresh parameter ranks; it is not the loss exceeded once in N years under a persistent but unknown rate. A dash marks a value that is unavailable or not requested, and a range that the result does not hold reads `unavailable` or `not reported`. `withheld` marks a statistic the simulation cannot support: its value and its numerical interval are left out of this summary, and summary.csv and the results file keep the value with its status and reason. The last sections say what is missing and why."
+        )
         self.lines += [
             "## Headline",
             "",
-            *_table(("Measure", "View", "EAL", "Status"), table),
+            "Read before quoting a number:",
             "",
-            "How to read it: EAL is the expected annual loss. P(L > 0) is the probability of any loss in a year. A 1-in-N loss is the annual loss exceeded with probability 1/N in a single year of the predictive law, whose years each read fresh parameter ranks; it is not the loss exceeded once in N years under a persistent but unknown rate. The EAL parameter band shows how uncertain the EAL itself is because the elicited count laws are uncertain. A dash marks a value that is unavailable or not requested. `withheld` marks a statistic the simulation cannot support: its value and its numerical interval are left out of this summary, and summary.csv and the results file keep the value with its status and reason. The last sections say what is missing and why.",
+            *(f"- {item}" for item in self._read_first()),
+            "",
+            *_table((*columns, "Status"), table),
+            "",
+            " ".join(reading),
             "",
         ]
 
@@ -1157,42 +1416,12 @@ class _Summary:
         """How far the respondents' own EALs lie apart, and how much of each
         pooled EAL its largest respondent carries.
 
-        Each epistemic group's EAL comes from the reference arm's
-        ``conditional_eal_by_epistemic_group`` and its weight from the
-        analysis's state weights, or for a view that counts the lab's loss
-        from the arm's ``lab_loss_state_weights`` where it has them; nothing
-        is recomputed.
-        A view is shown only where every weighted group has an EAL.
+        The EALs and weights are those of ``_sample_eals``. A view is shown
+        only where it has at least two samples and every one has an EAL.
         """
-        spec = self.report["analysis_spec"]
-        groups = spec.get("epistemic_groups") or {}
-        arm = self.report["arms"][self.reference]
-        by_view = arm.get("conditional_eal_by_epistemic_group") or {}
-
-        def by_group(state_weights: Mapping[str, float]) -> dict[str, float]:
-            found: dict[str, float] = {}
-            for state, weight in state_weights.items():
-                if weight > 0 and state in groups:
-                    found[groups[state]] = found.get(groups[state], 0.0) + weight
-            return found
-
-        arm_weights = by_group(spec.get("state_weights") or {})
-        lab_loss_weights = (
-            by_group(arm["lab_loss_state_weights"])
-            if "lab_loss_state_weights" in arm
-            else arm_weights
-        )
         table = []
-        for view, values in by_view.items():
-            if not (view in {"welfare", "gross"} or view.startswith("lab_loss::")):
-                continue
-            weights = lab_loss_weights if counts_lab_loss(view) else arm_weights
-            terms = sorted(
-                (value, weights[group], group)
-                for group, raw in values.items()
-                if group in weights and (value := _number(raw)) is not None
-            )
-            if len(terms) < 2 or len(terms) != len(weights):
+        for view, terms in self._sample_eals().items():
+            if isinstance(terms, str):
                 continue
             total = math.fsum(weight for _, weight, _ in terms)
             pooled = math.fsum(value * weight for value, weight, _ in terms)

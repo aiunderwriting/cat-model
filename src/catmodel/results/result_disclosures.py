@@ -32,6 +32,8 @@ LIMITATIONS_DOCUMENT = "docs/limitations.md"
 LLM_JUDGMENT_ANCHOR = (
     "1-the-risk-judgments-come-from-llms-and-cannot-be-backtested-in-general"
 )
+HYPOTHETICAL_LAB_ANCHOR = "2-the-study-describes-a-hypothetical-lab"
+SELECTED_POPULATIONS_ANCHOR = "7-the-model-quantifies-selected-populations-only"
 
 # Items of the ranked limitations list that every result lists. Each anchor
 # must name a heading of docs/limitations.md (checked by tests/test_doc_links.py).
@@ -53,7 +55,7 @@ MODEL_LIMITATIONS = (
         "Where a capability forecast conditions the result, it rests on few frontier releases and a judgmental pace shape.",
     ),
     (
-        "7-the-model-quantifies-selected-populations-only",
+        SELECTED_POPULATIONS_ANCHOR,
         "Only the setup's populations are quantified; populations outside it are unquantified, not counted as zero.",
     ),
     (

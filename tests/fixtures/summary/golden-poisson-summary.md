@@ -5,22 +5,26 @@
 - **Setup:** `golden-poisson` (scope `golden-poisson`)
 - **Study period:** 2027-01-01 to 2028-01-01 (forecast as of 2027-01-01; data cutoff 2027-01-01)
 - **Scenarios (1):** `golden`
-- **Model:** Example model (`model`, revision `r1`, hypothetical)
+- **Studied model:** Example model (`model`, revision `r1`, hypothetical)
 - **Currency and monetary basis:** USD (USD at study start before recovery)
-- **Reference arm:** `reference`
-- **Result status:** `partial`; comparison coverage `not_requested`
+- **Reference arm:** `reference`; 4 of 4 requested views available
+- **Sensitivity coverage:** 0 complete, 0 partial and 18 not run, of 18 applicable comparison families. The results file's `status` is `partial`, which describes this coverage and not a failed run.
 - **Analysis:** `<analysis>`
 
 ## Headline
 
+Read before quoting a number:
+
+- **What is counted.** The incidents of this setup's 1 scenario in one study year, 2027-01-01 to 2028-01-01. It is not a total for AI, for other labs or for other years: every population outside the setup is unquantified, not counted as zero. See `docs/limitations.md#7-the-model-quantifies-selected-populations-only`.
+
 _Basis: stipulated inputs, not a risk estimate._
 
-| Measure | View | EAL | Status |
-| --- | --- | --- | --- |
-| Gross component loss | `gross` | 14 USD | available |
-| Insured payment | `financial` | 5.03 USD | available |
+| Measure | View | EAL | Parameter band, independent ranks, p5 to p95 | Status |
+| --- | --- | --- | --- | --- |
+| Gross component loss | `gross` | 14 USD | 14 to 14 | available |
+| Insured payment | `financial` | 5 USD | not reported | available |
 
-How to read it: EAL is the expected annual loss. P(L > 0) is the probability of any loss in a year. A 1-in-N loss is the annual loss exceeded with probability 1/N in a single year of the predictive law, whose years each read fresh parameter ranks; it is not the loss exceeded once in N years under a persistent but unknown rate. The EAL parameter band shows how uncertain the EAL itself is because the elicited count laws are uncertain. A dash marks a value that is unavailable or not requested. `withheld` marks a statistic the simulation cannot support: its value and its numerical interval are left out of this summary, and summary.csv and the results file keep the value with its status and reason. The last sections say what is missing and why.
+How to read it: EAL is the expected annual loss, the mean under the model's own judgments with no margin for risk; the headline rounds it to two significant figures and the tables below to three. The parameter band gives the 5th and 95th percentiles of the EAL when each count law is held at one rank for every year, with the ranks of different rank groups independent, which is the model's assumption, and the capability forecast integrated. It shows the count laws' and the respondents' stated uncertainty about the EAL only. It is not a range of annual losses and is neither a confidence nor a predictive interval; the EAL parameter band section gives the comonotone case beside it. P(L > 0) is the probability of any loss in a year. A 1-in-N loss is the annual loss exceeded with probability 1/N in a single year of the predictive law, whose years each read fresh parameter ranks; it is not the loss exceeded once in N years under a persistent but unknown rate. A dash marks a value that is unavailable or not requested, and a range that the result does not hold reads `unavailable` or `not reported`. `withheld` marks a statistic the simulation cannot support: its value and its numerical interval are left out of this summary, and summary.csv and the results file keep the value with its status and reason. The last sections say what is missing and why.
 
 ## Expected annual loss by scenario
 

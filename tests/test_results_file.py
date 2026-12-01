@@ -597,7 +597,7 @@ def test_the_summary_names_its_study_and_headline_measures():
         "- **Setup:** `lab-study` (scope `frontier-lab`)",
         "- **Study period:** 2027-01-01 to 2028-01-01 (forecast as of 2026-12-01; data cutoff 2026-11-01T12:00:00Z)",
         "- **Lab:** Frontier lab (`lab`, hypothetical)",
-        "- **Model:** Frontier model (`model`, revision `r2`, hypothetical)",
+        "- **Studied model:** Frontier model (`model`, revision `r2`, hypothetical)",
         "- **Deployment:** `api` (runs `model`)",
         "- **Currency and monetary basis:** EUR (EUR, 2027)",
         f"- **Analysis:** `{report['analysis_sha256'][:12]}`",
@@ -1167,6 +1167,200 @@ def test_the_summary_shows_how_far_respondents_lie_apart():
     # A result without respondents has no such section.
     del spec["epistemic_groups"]
     assert "Respondent dispersion" not in results_summary(report)[0]
+
+
+def _band_view(eal, low, high, converged=True):
+    """One view of the EAL parameter band, with its independent p5 and p95."""
+    levels = ("0.05", "0.5", "0.95")
+    quantiles = dict(zip(levels, (low, eal, high), strict=True))
+    return {
+        "status": "available",
+        "expected_annual_loss": eal,
+        "independent": {
+            "quantiles": quantiles,
+            "convergence": {
+                level: {
+                    "status": "converged" if converged else "unconverged",
+                    "half_width": 1.0,
+                }
+                for level in levels
+            },
+        },
+        "comonotone": {
+            "quantiles": quantiles,
+            "error_bounds": dict.fromkeys(levels, 0.0),
+        },
+        "by_rank_group": {},
+    }
+
+
+def _headline_report(evidence):
+    """A two-scenario study of a hypothetical lab with three model samples,
+    a parameter band and three comparison families."""
+    report = _limitations_report(evidence, ("leak", "spill"))
+    spec = report["analysis_spec"]
+    spec["state_weights"] = {"s1": 0.25, "s2": 0.25, "s3": 0.5}
+    spec["epistemic_groups"] = {"s1": "a", "s2": "b", "s3": "c"}
+    arm = report["arms"]["base"]
+    arm["metrics"] = {
+        "welfare": _metric(2.56e9),
+        "lab_loss::lab": _metric(4.44e8),
+        "gross": _metric(3e9),
+    }
+    arm["conditional_eal_by_epistemic_group"] = {
+        "welfare": {"a": 1.04e9, "b": 2.2e9, "c": 3.5e9},
+        # One sample has no lab-loss EAL, so that view shows no spread.
+        "lab_loss::lab": {"a": 4e8, "b": None, "c": 5e8},
+    }
+    report["sensitivity_summary"] = {
+        "eal_parameter_band": {
+            "status": "available",
+            "method": {
+                "independent": {
+                    "samples_per_epistemic_group": 1024,
+                    "seed": 7,
+                    "tolerance": 0.1,
+                }
+            },
+            "views": {
+                "welfare": _band_view(2.56e9, 1.23e9, 4.56e9),
+                "lab_loss::lab": _band_view(4.44e8, 2e8, 9e8, converged=False),
+            },
+        }
+    }
+    report["status"] = "partial"
+    report["coverage"] = {
+        "comparisons": {"status": "partial"},
+        "views": [
+            {"view": "welfare", "status": "available"},
+            {"view": "lab_loss::lab", "status": "available"},
+            {"view": "gross", "status": "unavailable", "reason": "No law."},
+            {"view": "financial", "status": "not_requested"},
+        ],
+        "sensitivity_families": [
+            {"family_id": "tail_shape", "status": "complete"},
+            {"family_id": "public_forecast", "status": "partial", "reason": "r"},
+            {"family_id": "count_family", "status": "unavailable", "reason": "r"},
+            {"family_id": "severity_cap", "status": "not_requested", "reason": "r"},
+            {"family_id": "uncapped", "status": "inapplicable", "reason": "r"},
+        ],
+        "scenarios": [
+            {"scenario_id": "leak", "status": "included", "reason": None},
+            {"scenario_id": "spill", "status": "unavailable", "reason": "No law."},
+        ],
+    }
+    return report
+
+
+def test_the_headline_says_what_to_read_first_and_gives_each_range_its_meaning():
+    """Before its table the headline says what the numbers count, that the
+    lab is hypothetical and that elicited answers enter at face value. Beside
+    each EAL, at two significant figures, it gives the independent-rank p5
+    and p95 of the parameter band and the lowest and highest model-sample
+    EAL, each under a column that names what it is, and it says in words why
+    a range is missing. The header counts what ran instead of printing the
+    results file's status alone."""
+    markdown, _ = results_summary(_headline_report([_collection("preliminary")]))
+    lines = markdown.splitlines()
+    header = markdown.split("## Headline")[0].splitlines()
+    assert "- **Reference arm:** `base`; 2 of 3 requested views available" in header
+    assert (
+        "- **Sensitivity coverage:** 1 complete, 1 partial and 2 not run, of 4 "
+        "applicable comparison families; 1 more inapplicable. The results file's "
+        "`status` is `partial`, which describes this coverage and not a failed run."
+    ) in header
+    assert not any("Result status" in line for line in header)
+
+    start = lines.index("## Headline")
+    table = _tables(markdown)[0]
+    assert lines[start + 2] == "Read before quoting a number:"
+    read_first = [line for line in lines[start:table] if line.startswith("- **")]
+    assert [line.split("**")[1] for line in read_first] == [
+        "What is counted.",
+        "Hypothetical lab.",
+        "Judgments at face value.",
+    ]
+    assert (
+        "The incidents of this setup's 2 scenarios in one study year, 2027-01-01 "
+        "to 2028-01-01, for Frontier lab. It is not a total for AI, for other labs "
+        "or for other years: every population outside the setup is unquantified, "
+        "not counted as zero, and 1 scenario of the setup is unavailable in this "
+        "result."
+    ) in read_first[0]
+    assert all("`docs/limitations.md#" in line for line in read_first)
+
+    assert lines[table : table + 4] == [
+        "| Measure | View | EAL | Parameter band, independent ranks, p5 to p95 | "
+        "Model-sample EALs, lowest to highest | Status |",
+        "| --- | --- | --- | --- | --- | --- |",
+        "| Societal harm | `welfare` | 2.6B EUR | 1.2B to 4.6B | "
+        "1B to 3.5B (3 samples) | available |",
+        "| Lab economic loss, Frontier lab | `lab_loss::lab` | 440M EUR | withheld | "
+        "unavailable: a model sample has no EAL in this view | available |",
+    ]
+    reading = lines[table + 5]
+    for phrase in (
+        "the 5th and 95th percentiles of the EAL",
+        "with the ranks of different rank groups independent",
+        "is neither a confidence nor a predictive interval",
+        "which is dispersion and not an uncertainty bound",
+    ):
+        assert phrase in reading
+
+
+@pytest.mark.parametrize(
+    ("evidence", "hypothetical", "items"),
+    [
+        # Synthetic answers and stipulated inputs are no judgments to read
+        # at face value; a hypothetical lab is one whatever the evidence.
+        ([_collection("fixture")], True, ["What is counted.", "Hypothetical lab."]),
+        ([_evidence("stipulation")], False, ["What is counted."]),
+        (
+            [_collection("fixture"), _collection("reviewed")],
+            False,
+            ["What is counted.", "Judgments at face value."],
+        ),
+    ],
+)
+def test_the_headline_states_only_what_applies_to_its_study(
+    evidence, hypothetical, items
+):
+    report = _headline_report(evidence)
+    if not hypothetical:
+        for row in report["study"]["entities"]:
+            row["status"] = "actual"
+    markdown, _ = results_summary(report)
+    section = markdown.split("## Headline")[1].split("\n## ")[0]
+    assert [
+        line.split("**")[1] for line in section.splitlines() if line.startswith("- **")
+    ] == items
+    # A setup without respondents has no model samples to show the spread of.
+    assert ("Model-sample EALs" in section) == (evidence != [_evidence("stipulation")])
+
+
+def test_a_missing_range_is_named_and_never_blank():
+    """A parameter band that is unavailable, or has no row for a view, reads
+    so in the headline, and so does the spread of a single model sample."""
+    report = _headline_report([_collection("preliminary")])
+    band = report["sensitivity_summary"]["eal_parameter_band"]
+    del band["views"]["lab_loss::lab"]
+    spec = report["analysis_spec"]
+    spec["epistemic_groups"] = dict.fromkeys(spec["state_weights"], "a")
+    rows = _headline_rows(report)
+    assert rows == [
+        "| Societal harm | `welfare` | 2.6B EUR | 1.2B to 4.6B | "
+        "unavailable: fewer than two model samples | available |",
+        "| Lab economic loss, Frontier lab | `lab_loss::lab` | 440M EUR | "
+        "not reported | unavailable: fewer than two model samples | available |",
+    ]
+    report["sensitivity_summary"]["eal_parameter_band"] = {
+        "status": "unavailable",
+        "reason": "A state reads another model's answers.",
+    }
+    assert [row.split(" | ")[3] for row in _headline_rows(report)] == [
+        "unavailable",
+        "unavailable",
+    ]
 
 
 def _contribution(scenario, eal, share):
