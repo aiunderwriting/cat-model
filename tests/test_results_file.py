@@ -628,8 +628,8 @@ def _tail_level(var, tvar):
 def test_a_withheld_statistic_shows_no_value_or_interval_in_any_table():
     """A withheld VaR or TVaR reads ``withheld`` wherever the summary would
     show it: in the 1-in-N table, in the tail table with its numerical
-    interval, and in both columns of the dependence bracket, which repeats
-    the view's own statistic. A statistic at a level the result did not
+    interval, and in the dependence bracket, where the view's own statistic
+    withholds both columns. A statistic at a level the result did not
     reduce stays a dash. summary.csv keeps every withheld value with its
     status and reason, and the last section lists a view's withheld
     statistics on one line."""
@@ -711,6 +711,86 @@ def test_a_withheld_statistic_shows_no_value_or_interval_in_any_table():
     assert kept["dependence_bracket", "comonotone", "var", "0.9"]["status"] == (
         "available"
     )
+
+
+def test_the_dependence_bracket_applies_its_own_gate_and_the_views():
+    """The bracket runs the tail gate on each of its references and records
+    one status for a level's VaR and TVaR. A reference the bracket withholds
+    is withheld in the summary even where the view's own statistic is
+    available, and the other reference is not withheld with it. The view's
+    gate still applies. summary.csv gives each withheld value its gate's
+    reason."""
+    own = "Unconverged: the 95% half-width of its var exceeds 10% of the value."
+    views = "Unconverged at 64 years per state."
+    report = copy.deepcopy(_report())
+    report["study"] = _study()
+    metric = _metric(2.5e9)
+    metric["tail_metrics"] = {
+        "0.9": _tail_level(7e9, 9e9),
+        "0.99": _tail_level(3e10, 5e10),
+    }
+    available = {"status": "available", "reason": None}
+    metric["statistics"] |= {
+        "var::0.9": available,
+        "tvar::0.9": available,
+        "var::0.99": available,
+        # The view's gate withholds this one in both references.
+        "tvar::0.99": {"status": "withheld", "reason": views},
+    }
+    report["arms"]["base"]["metrics"] = {"welfare": metric}
+
+    def level(var, tvar, withheld=False):
+        return {
+            "var": var,
+            "tvar": tvar,
+            "status": "withheld" if withheld else "available",
+            "reason": own if withheld else None,
+        }
+
+    report["sensitivity_summary"] = {
+        "dependence_bracket": {
+            "status": "available",
+            "view": "welfare",
+            "references": {
+                "executed": {
+                    "tail": {"0.9": level(7e9, 9e9), "0.99": level(3e10, 5e10)}
+                },
+                "comonotone": {
+                    "tail": {
+                        # The bracket's own gate withholds the comonotone 0.9.
+                        "0.9": level(8e9, 1.1e10, withheld=True),
+                        "0.99": level(3.2e10, 6e10),
+                    }
+                },
+            },
+        }
+    }
+    markdown, rows = results_summary(report)
+    lines = markdown.splitlines()
+    assert "| 0.9 | 7B | 9B | withheld | withheld |" in lines
+    assert "| 0.99 | 30B | withheld | 32B | withheld |" in lines
+    table = markdown.split("Dependence bracket in `welfare`")[1].split("\n## ")[0]
+    for amount in ("8B", "11B", "50B", "60B"):
+        assert amount not in table
+    found = {
+        (row["subject"], row["statistic"], row["level"]): (
+            row["value"],
+            row["status"],
+            row["reason"],
+        )
+        for row in rows
+        if row["section"] == "dependence_bracket"
+    }
+    assert found == {
+        ("executed", "var", "0.9"): (7e9, "available", None),
+        ("executed", "tvar", "0.9"): (9e9, "available", None),
+        ("comonotone", "var", "0.9"): (8e9, "withheld", own),
+        ("comonotone", "tvar", "0.9"): (1.1e10, "withheld", own),
+        ("executed", "var", "0.99"): (3e10, "available", None),
+        ("executed", "tvar", "0.99"): (5e10, "withheld", views),
+        ("comonotone", "var", "0.99"): (3.2e10, "available", None),
+        ("comonotone", "tvar", "0.99"): (6e10, "withheld", views),
+    }
 
 
 def _headline_rows(report) -> list[str]:

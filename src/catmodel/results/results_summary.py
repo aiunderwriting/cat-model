@@ -1485,6 +1485,26 @@ class _Summary:
         )
         self.lines.append("")
 
+    def _bracket_withheld(
+        self, view: str, level: str, statistic: str, values: Mapping[str, Any]
+    ) -> str | None:
+        """Why one VaR or TVaR of the dependence bracket is withheld, or None.
+
+        Two gates apply, and either withholds the value. The bracket runs the
+        tail gate on each of its references, executed and comonotone, and
+        records one status for a level's VaR and TVaR together
+        (``dependence_bracket``); ``values`` is that level of one reference.
+        The view's own statistic at the level has the tail gate of the main
+        reduction, and the bracket's executed column is the same statistic.
+        The bracket's reason comes first.
+        """
+        if values.get("status") == "withheld":
+            return values.get("reason") or "Withheld by the bracket's tail gate."
+        _, status, reason = self.statistic(view, f"{statistic}::{level}")
+        if status == "withheld":
+            return reason or "The view's statistic is withheld."
+        return None
+
     def sensitivity(self) -> None:
         summary = self.report.get("sensitivity_summary") or {}
         tornado = summary.get("tornado") or {}
@@ -1572,34 +1592,36 @@ class _Summary:
             executed = bracket["references"]["executed"]
             comonotone = bracket["references"]["comonotone"]
             self.lines += [
-                f"Dependence bracket in `{bracket['view']}`. *Executed* is the simulated coupling of the scenarios. *Comonotone* lines up every scenario's bad years within each simulated state, the worst case for TVaR given each scenario's own distribution; it is not a bound on VaR. Where the view's VaR or TVaR at a level is withheld, both columns of it are withheld here.",
+                f"Dependence bracket in `{bracket['view']}`. *Executed* is the simulated coupling of the scenarios. *Comonotone* lines up every scenario's bad years within each simulated state, the worst case for TVaR given each scenario's own distribution; it is not a bound on VaR. A value is withheld where the bracket's own tail gate withholds its reference at that level, or where the view's own VaR or TVaR at that level is withheld.",
                 "",
             ]
             table = []
             for level, tail in (executed.get("tail") or {}).items():
                 upper = (comonotone.get("tail") or {}).get(level, {})
-                # The executed column is the view's own VaR and TVaR, and the
-                # comonotone column rearranges the same simulated years. Where
-                # the view's statistic is withheld, both are withheld with it.
-                gate = {
-                    statistic: self.statistic(bracket["view"], f"{statistic}::{level}")
+                # Two gates decide each cell, and either withholds it.
+                found = {
+                    (case, statistic): self._bracket_withheld(
+                        bracket["view"], level, statistic, values
+                    )
+                    for case, values in (("executed", tail), ("comonotone", upper))
                     for statistic in ("var", "tvar")
-                }
-                withheld = {
-                    statistic: found[1] == "withheld"
-                    for statistic, found in gate.items()
-                }
-                shown = {
-                    statistic: "withheld" if hidden else "available"
-                    for statistic, hidden in withheld.items()
                 }
                 table.append(
                     [
                         level,
-                        _money(tail.get("var"), shown["var"]),
-                        _money(tail.get("tvar"), shown["tvar"]),
-                        _money(upper.get("var"), shown["var"]),
-                        _money(upper.get("tvar"), shown["tvar"]),
+                        *(
+                            _money(
+                                values.get(statistic),
+                                "available"
+                                if found[case, statistic] is None
+                                else "withheld",
+                            )
+                            for case, values in (
+                                ("executed", tail),
+                                ("comonotone", upper),
+                            )
+                            for statistic in ("var", "tvar")
+                        ),
                     ]
                 )
                 for case, record, values in (
@@ -1608,6 +1630,7 @@ class _Summary:
                 ):
                     for statistic in ("var", "tvar"):
                         available = _number(values.get(statistic)) is not None
+                        withheld = found[case, statistic]
                         self.row(
                             "dependence_bracket",
                             bracket["view"],
@@ -1617,14 +1640,10 @@ class _Summary:
                             value=values.get(statistic),
                             status="unavailable"
                             if not available
-                            else "withheld"
-                            if withheld[statistic]
-                            else "available",
-                            reason=record.get("reason")
-                            if not available
-                            else gate[statistic][2]
-                            if withheld[statistic]
-                            else None,
+                            else "available"
+                            if withheld is None
+                            else "withheld",
+                            reason=record.get("reason") if not available else withheld,
                         )
             self.lines += _table(
                 (
