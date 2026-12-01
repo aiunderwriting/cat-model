@@ -125,7 +125,7 @@ The layers follow, top first. Within a package, modules whose names say what the
 - `native_severity`: the stored form of the severity laws.
 - `shared_fields`: the base of the frozen contracts a setup holds in bulk, whose instances share one set of field names to save memory.
 
-**7. `catmodel.probability`.** Laws and numerical kernels that know nothing of scenarios or studies.
+**7. `catmodel.probability`.** Laws and numerical kernels that know nothing of studies or of any scenario's content. Their one import from a lower layer is the tail-shape bound in `scenarios.sensitivity_coverage`, which the severity law and the scenario schema share.
 
 - `distributions`: the severity laws (a quantile-spline body, a GPD tail and caps) and their numerical domain.
 - `percentiles`: the weighted quantiles of a loss sample from one sort, the kernel of every VaR and median.
