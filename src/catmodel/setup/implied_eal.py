@@ -18,10 +18,10 @@ from catmodel.contracts.contextual_risk import (
     ContextualRiskArtifact,
     ContextualRiskInstrument,
     ContextualRiskNode,
+    CrosscheckReconciliation,
     EalCrosscheck,
     EalCrosscheckAnswer,
     EalCrosscheckSeverityRetry,
-    EalReconciliation,
     ImpliedEal,
 )
 from catmodel.contracts.elicitation import Quantiles
@@ -117,7 +117,7 @@ def crosscheck_reconciliation(
     prompt: EalCrosscheckPrompt,
     answer: EalCrosscheckAnswer | None,
     retry: tuple[str, str, EalCrosscheckAnswer | None] | None,
-) -> EalReconciliation:
+) -> CrosscheckReconciliation:
     """The stored record of a cross-check call and its coherence retry.
 
     ``answer`` is None when the call exhausted its validation attempts; every
@@ -127,7 +127,7 @@ def crosscheck_reconciliation(
     retry. The after values are those of the answer that then drives the run.
     """
     if answer is None:
-        return EalReconciliation(
+        return CrosscheckReconciliation(
             prompt_sha256=prompt.prompt_sha256(),
             presentation_order=prompt.presentation_order,
             answer=None,
@@ -156,7 +156,7 @@ def crosscheck_reconciliation(
         if answer.revises
         else None
     )
-    return EalReconciliation(
+    return CrosscheckReconciliation(
         prompt_sha256=prompt.prompt_sha256(),
         presentation_order=prompt.presentation_order,
         answer=answer,

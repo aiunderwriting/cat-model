@@ -1883,7 +1883,7 @@ class EalCrosscheckSeverityRetry(_Record):
         return self
 
 
-class EalReconciliation(_Record):
+class CrosscheckReconciliation(_Record):
     """The cross-check call of a leaf whose stored values fire a cross-check
     trigger (``elicitation.eal_crosscheck.crosscheck_triggers``).
 
@@ -1943,7 +1943,7 @@ class EalCrosscheck(_Record):
     """The direct EAL law's epistemic mean at four significant figures; None
     without a finite mean."""
     implied: ImpliedEal
-    reconciliation: EalReconciliation | None = Field(
+    reconciliation: CrosscheckReconciliation | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 

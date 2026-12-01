@@ -40,9 +40,9 @@ from catmodel.contracts.contextual_risk import (
     ContextualChainAnswer,
     ContextualRiskAnswer,
     ContextualRiskCase,
+    CrosscheckReconciliation,
     DirectSeverityRetry,
     EalCrosscheckAnswer,
-    EalReconciliation,
     ExhaustedCallKind,
     ParentAnswer,
 )
@@ -223,7 +223,7 @@ def direct_path(
 
 
 def crosscheck_path(
-    question: EalCrosscheckPrompt, stored: EalReconciliation | None = None
+    question: EalCrosscheckPrompt, stored: CrosscheckReconciliation | None = None
 ) -> Generator[
     Ask,
     EalCrosscheckAnswer | None,
