@@ -58,16 +58,16 @@ def dependence_bracket(
     ):
         raise ValueError("tail levels must be distinct and strictly inside (0, 1)")
     views = tuple(scenario_views[key] for key in sorted(scenario_views))
-    strata = mixture.positive_strata()
-    for draw, _ in strata:
+    states = mixture.positive_states()
+    for draw, _ in states:
         if not set(views) <= draw.views.keys():
             raise ValueError("every state must expose each selected scenario view")
 
     mean_exists = all(
-        draw.views[view].mean_exists for draw, _ in strata for view in views
+        draw.views[view].mean_exists for draw, _ in states for view in views
     )
     native_available = all(
-        draw.views[view].native_mean is not None for draw, _ in strata for view in views
+        draw.views[view].native_mean is not None for draw, _ in states for view in views
     )
     executed_losses = np.concatenate(
         [
@@ -75,18 +75,18 @@ def dependence_bracket(
                 (draw.annual_losses[view] for view in views),
                 start=np.zeros(draw.n_simulations),
             )
-            for draw, _ in strata
+            for draw, _ in states
         ]
     )
     executed_weights = np.concatenate(
-        [mass * draw.normalized_weights() for draw, mass in strata]
+        [mass * draw.normalized_weights() for draw, mass in states]
     )
     empirical_eal = float(np.dot(executed_losses, executed_weights))
     eal = (
         (
             math.fsum(
                 mass * native.value
-                for draw, mass in strata
+                for draw, mass in states
                 for view in views
                 if (native := draw.views[view].native_mean) is not None
             )
@@ -105,12 +105,12 @@ def dependence_bracket(
     if mean_exists and np.all(np.isfinite(executed_losses)):
         executed = CapabilityMixture(
             {
-                draw.stratum_sha256: replace(
+                draw.state_sha256: replace(
                     draw, views={"sum": summed_view(draw, views)}
                 )
-                for draw, _ in strata
+                for draw, _ in states
             },
-            {draw.stratum_sha256: mass for draw, mass in strata},
+            {draw.state_sha256: mass for draw, mass in states},
         )
         estimates = tail_estimates(executed, "sum", levels)
 
@@ -139,12 +139,12 @@ def dependence_bracket(
         }
 
     controls = controls or TailGateControls()
-    enough_years = all(draw.n_simulations >= controls.batches for draw, _ in strata)
+    enough_years = all(draw.n_simulations >= controls.batches for draw, _ in states)
 
     def batch(k, comonotone):
         """Batch ``k``'s years in every state, summed as executed or sorted."""
         losses, weights = [], []
-        for draw, mass in strata:
+        for draw, mass in states:
             n = draw.n_simulations
             selected = np.arange(n) * controls.batches // n == k
             parts = [draw.annual_losses[view][selected] for view in views]
@@ -211,7 +211,7 @@ def dependence_bracket(
         }
     }
     comonotone_losses, comonotone_weights = [], []
-    for draw, state_mass in strata:
+    for draw, state_mass in states:
         # Equal year weights: the comonotone sum pairs each view's k-th
         # smallest year, exactly and in O(Y log Y). A sum beyond the numeric
         # range makes the reference unavailable (``summarize``).

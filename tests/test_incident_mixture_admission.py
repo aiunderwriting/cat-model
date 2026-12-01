@@ -18,9 +18,9 @@ from test_support.study import _financial_study, _plan, _study
 
 
 def _mixture(rows, weights=None):
-    draws = {draw.stratum_sha256: draw for draw, _ in rows}
+    draws = {draw.state_sha256: draw for draw, _ in rows}
     target = weights or {next(iter(draws)): 1.0}
-    return CapabilityMixture(draws=draws, stratum_weights=target)
+    return CapabilityMixture(draws=draws, state_weights=target)
 
 
 def _run(study, *, state="low", years=64, seed=42):
@@ -75,11 +75,9 @@ def test_zero_weight_infinite_mean_state_is_reassessed_when_positive():
     study = setup_from_payload(payload)
     low, high = _run(study, state="low"), _run(study, state="high")
     before = _mixture(
-        (low, high), {low[0].stratum_sha256: 1.0, high[0].stratum_sha256: 0.0}
+        (low, high), {low[0].state_sha256: 1.0, high[0].state_sha256: 0.0}
     )
-    after = _mixture(
-        (low, high), {low[0].stratum_sha256: 0.5, high[0].stratum_sha256: 0.5}
-    )
+    after = _mixture((low, high), {low[0].state_sha256: 0.5, high[0].state_sha256: 0.5})
     assert before.metrics("gross")["expected_annual_loss"] is not None
     assert after.metrics("gross")["expected_annual_loss"] is None
     assert after.metrics("gross")["tail_metrics"]["0.99"]["var"] is not None

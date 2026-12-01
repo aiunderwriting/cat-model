@@ -6,7 +6,7 @@
   "properties": {
     "schema_version": {
       "description": "The layout of results.json and of its diagnostics file; readers accept only the current version.",
-      "const": 1
+      "const": 2
     },
     "analysis_sha256": {
       "description": "The analysis_sha256 of the results file beside it.",
@@ -3817,7 +3817,7 @@
         "not_yet_public"
       ]
     },
-    "StratumDiagnostics": {
+    "StateDiagnostics": {
       "type": "object",
       "properties": {
         "probability": {
@@ -3845,7 +3845,7 @@
       ],
       "additionalProperties": false
     },
-    "StratumEalPrecision": {
+    "StateEalPrecision": {
       "description": "One state's native EAL estimator precision, as its native mean\nrecords it, or why it has none.",
       "type": "object",
       "properties": {
@@ -3988,7 +3988,7 @@
             "null"
           ]
         },
-        "tail_support_by_stratum": {
+        "tail_support_by_state": {
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/TailSupport"
@@ -4052,7 +4052,7 @@
         "strict_exceedance_probability",
         "tail_weight_effective_sample_size",
         "tail_mass_effective_units",
-        "tail_support_by_stratum",
+        "tail_support_by_state",
         "convergence",
         "var_interval_method",
         "tvar_numerical_standard_error",
@@ -4872,16 +4872,16 @@
       "description": "One available view's precision and support diagnostics, kept out of\nits headline record (`catmodel.results.reduction.tail_diagnostics` and\n`mean_diagnostics` give their fields).",
       "type": "object",
       "properties": {
-        "eal_estimator_by_stratum": {
+        "eal_estimator_by_state": {
           "type": "object",
           "additionalProperties": {
             "type": "string"
           }
         },
-        "eal_precision_by_stratum": {
+        "eal_precision_by_state": {
           "type": "object",
           "additionalProperties": {
-            "$ref": "#/$defs/StratumEalPrecision"
+            "$ref": "#/$defs/StateEalPrecision"
           }
         },
         "mean_diagnostics": {
@@ -4890,13 +4890,13 @@
         "tail_diagnostics": {
           "$ref": "#/$defs/TailDiagnostics"
         },
-        "stratum_diagnostics": {
+        "state_diagnostics": {
           "type": "object",
           "additionalProperties": {
-            "$ref": "#/$defs/StratumDiagnostics"
+            "$ref": "#/$defs/StateDiagnostics"
           }
         },
-        "unsimulated_zero_mass_strata": {
+        "unsimulated_zero_mass_states": {
           "type": "array",
           "items": {
             "type": "string"
@@ -4904,12 +4904,12 @@
         }
       },
       "required": [
-        "eal_estimator_by_stratum",
-        "eal_precision_by_stratum",
+        "eal_estimator_by_state",
+        "eal_precision_by_state",
         "mean_diagnostics",
         "tail_diagnostics",
-        "stratum_diagnostics",
-        "unsimulated_zero_mass_strata"
+        "state_diagnostics",
+        "unsimulated_zero_mass_states"
       ],
       "additionalProperties": false
     },

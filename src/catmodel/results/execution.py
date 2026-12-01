@@ -342,7 +342,7 @@ def _weights(package: RunSetup, weights: Mapping[str, float] | None):
         raise ValueError(
             "target state weights must be finite, nonnegative and sum to one"
         )
-    # Stratum order follows the declared states, not a JSON object's key order.
+    # State order follows the declared states, not a JSON object's key order.
     return {state_key(key): raw[key] for key in states}
 
 
@@ -1464,7 +1464,7 @@ def load_run_capture(directory: Path):
                 decoded[identity] = decode_conditional_draw(
                     row.draw,
                     (directory / row.draw.array_path).read_bytes(),
-                    stratum_sha256=state,
+                    state_sha256=state,
                     response_sha256=response,
                     seed=row.seed,
                 )

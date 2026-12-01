@@ -1,7 +1,7 @@
 """Tail convergence gate: batch means over the simulated years.
 
-Each positive stratum's independent years are split into ``K`` contiguous
-batches, the same fraction of every stratum in each. A year's
+Each positive state's independent years are split into ``K`` contiguous
+batches, the same fraction of every state in each. A year's
 streams depend only on the seed, the state and the year, so batch ``k`` holds
 the same years in every state, and the batches are independent replicates of
 the whole mixture estimator whether or not states share year-level draws. A
@@ -168,64 +168,64 @@ def tail_gate_controls(
 
 
 def batch_layout(
-    strata: Sequence[tuple[ConditionalCapabilityDraws, float]], batches: int
+    states: Sequence[tuple[ConditionalCapabilityDraws, float]], batches: int
 ) -> tuple[np.ndarray, np.ndarray] | str:
-    """Batch and stratum ordinal of every year of ``strata``, concatenated.
+    """Batch and state ordinal of every year of ``states``, concatenated.
 
-    Returns a reason when a stratum has too few years.
+    Returns a reason when a state has too few years.
     """
-    batch, stratum = [], []
-    for ordinal, (draw, _) in enumerate(strata):
+    batch, state = [], []
+    for ordinal, (draw, _) in enumerate(states):
         count = draw.n_simulations
         if count < batches:
-            return f"A stratum has {count} independent years; the {batches}-batch tail gate needs at least {batches}."
+            return f"A state has {count} independent years; the {batches}-batch tail gate needs at least {batches}."
         batch.append(np.arange(count) * batches // count)
-        stratum.append(np.full(count, ordinal))
+        state.append(np.full(count, ordinal))
     if not batch:
-        return "No stratum with possible loss has positive weight."
-    return np.concatenate(batch), np.concatenate(stratum)
+        return "No state with possible loss has positive weight."
+    return np.concatenate(batch), np.concatenate(state)
 
 
 def batch_masses(
     masses: np.ndarray, layout: tuple[np.ndarray, np.ndarray], batches: int
 ) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Each batch's sample selector and masses, renormalized within each stratum."""
-    batch, stratum = layout
-    strata = int(stratum.max()) + 1
-    target = np.bincount(stratum, weights=masses, minlength=strata)
+    """Each batch's sample selector and masses, renormalized within each state."""
+    batch, state = layout
+    states = int(state.max()) + 1
+    target = np.bincount(state, weights=masses, minlength=states)
     result = []
     for k in range(batches):
         selected = batch == k
         within = masses[selected]
-        totals = np.bincount(stratum[selected], weights=within, minlength=strata)
-        scale = np.divide(target, totals, out=np.zeros(strata), where=totals > 0)
-        result.append((selected, within * scale[stratum[selected]]))
+        totals = np.bincount(state[selected], weights=within, minlength=states)
+        scale = np.divide(target, totals, out=np.zeros(states), where=totals > 0)
+        result.append((selected, within * scale[state[selected]]))
     return result
 
 
 def _batched(
     mixture: CapabilityMixture, view: str, batches: int
 ) -> tuple[np.ndarray, np.ndarray, list[tuple[np.ndarray, np.ndarray]]] | str:
-    """The strata of ``view`` that can carry a loss, batched: their years and
+    """The states of ``view`` that can carry a loss, batched: their years and
     masses concatenated and each batch's selector and masses
     (``batch_masses``), or why they cannot be batched. Computed once per
     mixture, view and batch count, so every gated statistic shares it."""
 
     def compute():
-        active = mixture.positive_strata()
-        strata = [
+        active = mixture.positive_states()
+        states = [
             (draw, mass) for draw, mass in active if not known_zero_law(draw, view)
         ]
         layout = design_precision_unavailable_reason(
             (draw for draw, _ in active), view=view
         ) or useful_support_unavailable_reason(mixture, view)
         if layout is None:
-            layout = batch_layout(strata, batches)
+            layout = batch_layout(states, batches)
         if isinstance(layout, str):
             return layout
-        losses = np.concatenate([draw.annual_losses[view] for draw, _ in strata])
+        losses = np.concatenate([draw.annual_losses[view] for draw, _ in states])
         masses = np.concatenate(
-            [mass * draw.normalized_weights() for draw, mass in strata]
+            [mass * draw.normalized_weights() for draw, mass in states]
         )
         parts = batch_masses(masses, layout, batches)
         # Read-only, so the shared batching cannot be changed under its users.
@@ -399,7 +399,7 @@ def view_gate(
 ) -> dict[str, Any]:
     """Batch-means half-widths and convergence of one view's tail statistics.
 
-    Structurally zero strata are an exact zero atom in every batch. Each
+    Structurally zero states are an exact zero atom in every batch. Each
     batch's TVaR is the reported control-variate estimate with the coefficient
     set on all years, and its ``tail_parts`` are kept under ``tvar_parts`` so
     that an arm effect can apply one coefficient to both arms; its half-width
@@ -413,11 +413,11 @@ def view_gate(
     arm effect on a native EAL, which has no sampling error, is not gated on
     them.
     """
-    active = mixture.positive_strata()
-    strata = [(draw, mass) for draw, mass in active if not known_zero_law(draw, view)]
+    active = mixture.positive_states()
+    states = [(draw, mass) for draw, mass in active if not known_zero_law(draw, view)]
     years = max(draw.n_simulations for draw, _ in active)
     base: dict[str, Any] = {"batches": controls.batches, "years_per_state": years}
-    if not strata:
+    if not states:
         exact_zero = _status(0.0, 0.0, controls.tolerance)
         return {
             **base,
@@ -461,10 +461,10 @@ def view_gate(
     losses, masses, batches = batched
     analytic = analytic_mixture_mean(active, (view,)) if mean_exists else None
     finite_variance = all(draw.views[view].variance_exists for draw, _ in active)
-    # A level inside the exact zero atom of structurally zero strata has VaR
+    # A level inside the exact zero atom of structurally zero states has VaR
     # exactly zero whatever the sample.
-    positive_mass = math.fsum(mass for _, mass in strata)
-    # The structurally zero strata's own masses, never a difference from one
+    positive_mass = math.fsum(mass for _, mass in states)
+    # The structurally zero states' own masses, never a difference from one
     # that rounding could make negative.
     zero_mass = math.fsum(mass for draw, mass in active if known_zero_law(draw, view))
     # Each batch's simulated years, which alone support a statistic, and its
@@ -513,7 +513,7 @@ def view_gate(
         )
         var_k = [parts.var for parts in parts_k]
         batch_values[f"var::{level}"] = var_k
-        # A level inside the exact zero atom of structurally zero strata has
+        # A level inside the exact zero atom of structurally zero states has
         # VaR exactly zero and needs no support.
         minimum = (
             None
@@ -702,7 +702,7 @@ def unconverged_drivers(
             },
             of,
         )
-        active = mixture.positive_strata()
+        active = mixture.positive_states()
         if all(known_zero_law(draw, view) for draw, _ in active):
             continue
         mean_exists = all(draw.views[view].mean_exists for draw, _ in active)

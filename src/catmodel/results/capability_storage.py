@@ -120,7 +120,7 @@ def decode_conditional_draw(
     record: StoredDraw,
     data: bytes,
     *,
-    stratum_sha256: str,
+    state_sha256: str,
     response_sha256: str,
     seed: int,
 ) -> ConditionalCapabilityDraws:
@@ -136,7 +136,7 @@ def decode_conditional_draw(
     for array in arrays.values():
         array.flags.writeable = False
     return ConditionalCapabilityDraws(
-        stratum_sha256=stratum_sha256,
+        state_sha256=state_sha256,
         response_sha256=response_sha256,
         seed=seed,
         views={

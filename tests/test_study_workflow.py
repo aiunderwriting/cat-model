@@ -453,7 +453,7 @@ def test_capture_has_one_manifest_and_shared_support_with_derived_masses(tmp_pat
                 {"view_bases", "functional_unavailable_by_view", "stream_seed"}
             )
             assert set(row.draw.model_dump()).isdisjoint(
-                {"stratum_sha256", "response_sha256", "seed", "normalized_masses"}
+                {"state_sha256", "response_sha256", "seed", "normalized_masses"}
             )
             np.testing.assert_array_equal(
                 draws[arm][state].normalized_weights(),

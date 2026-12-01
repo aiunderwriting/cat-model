@@ -27,7 +27,7 @@ from catmodel.worktree import CodeTreeState
 # The layout of results.json and of its diagnostics file. It increases with
 # every change to either file's fields, their types or their meaning
 # (docs/setup-run-results.md#results-file-versions).
-RESULTS_SCHEMA_VERSION = 1
+RESULTS_SCHEMA_VERSION = 2
 
 # Hexadecimal digits of the SHA-256 of a reason's text that form its code.
 REASON_CODE_LENGTH = 12
@@ -404,7 +404,7 @@ class EalPrecision(TypedDict):
     precision_suppression_reason: str | None
 
 
-class StratumEalPrecision(TypedDict):
+class StateEalPrecision(TypedDict):
     """One state's native EAL estimator precision, as its native mean
     records it, or why it has none."""
 
@@ -520,7 +520,7 @@ class TailDiagnostic(TypedDict):
     strict_exceedance_probability: float
     tail_weight_effective_sample_size: float
     tail_mass_effective_units: float | None
-    tail_support_by_stratum: dict[str, TailSupport]
+    tail_support_by_state: dict[str, TailSupport]
     convergence: GateLevel | None
     var_interval_method: Literal["known_zero_law", "batch_means"] | None
     tvar_numerical_standard_error: float | None
@@ -542,7 +542,7 @@ class TailDiagnostics(TypedDict):
     convergence: TailConvergence
 
 
-class StratumDiagnostics(TypedDict):
+class StateDiagnostics(TypedDict):
     probability: float
     sample_mass: float
     n_simulations: int
@@ -555,17 +555,17 @@ class ViewDiagnostics(TypedDict):
     its headline record (``catmodel.results.reduction.tail_diagnostics`` and
     ``mean_diagnostics`` give their fields)."""
 
-    # Each positive-weight state's EAL estimator and precision, by stratum
+    # Each positive-weight state's EAL estimator and precision, by state key
     # digest; the estimators are empty when the EAL is the empirical mean.
-    eal_estimator_by_stratum: dict[str, str]
-    eal_precision_by_stratum: dict[str, StratumEalPrecision]
+    eal_estimator_by_state: dict[str, str]
+    eal_precision_by_state: dict[str, StateEalPrecision]
     # The empirical mean's batch-means standard error.
     mean_diagnostics: MeanDiagnostics
     # The tail gate's view record and, by level, tail support, each state's
     # tail support, convergence and the intervals' method and reasons.
     tail_diagnostics: TailDiagnostics
-    stratum_diagnostics: dict[str, StratumDiagnostics]
-    unsimulated_zero_mass_strata: list[str]
+    state_diagnostics: dict[str, StateDiagnostics]
+    unsimulated_zero_mass_states: list[str]
 
 
 class DiagnosticLimitations(TypedDict):

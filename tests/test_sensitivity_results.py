@@ -95,7 +95,7 @@ def test_dependence_references_run_when_the_portfolio_mean_is_infinite():
         np.asarray(losses["a"]) + np.asarray(losses["b"]), mean_exists=False
     )
     draw = ConditionalCapabilityDraws(
-        stratum_sha256="state", response_sha256="response", seed=1, views=views
+        state_sha256="state", response_sha256="response", seed=1, views=views
     )
     infinite = {
         "status": "available",
@@ -165,7 +165,7 @@ def test_reweighted_targets_do_not_inherit_setup_weight_exhibits():
     means = {"a": 10.0, "b": 30.0}
     draws = {
         state_key(key): ConditionalCapabilityDraws(
-            stratum_sha256=key,
+            state_sha256=key,
             response_sha256="response",
             seed=1,
             views={
@@ -307,7 +307,7 @@ def _two_node_quadrature(borrowed_leaves=None):
     node = {state: "n1" if state.startswith("a") else "n2" for state in values}
     draws = {
         state_key(state): ConditionalCapabilityDraws(
-            stratum_sha256=state,
+            state_sha256=state,
             response_sha256="response",
             seed=1,
             views={

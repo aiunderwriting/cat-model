@@ -106,7 +106,7 @@ def test_missing_zero_prior_interior_peer_withholds_whole_supported_context(tmp_
 def test_tiny_positive_tail_retains_support_and_strict_exceedance():
     def draw(key, values):
         return ConditionalCapabilityDraws(
-            stratum_sha256=key,
+            state_sha256=key,
             response_sha256="response",
             seed=1,
             views={"welfare": ConditionalView(np.array(values, dtype=float))},

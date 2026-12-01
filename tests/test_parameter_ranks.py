@@ -567,7 +567,7 @@ def test_loss_probability_has_the_precision_of_all_state_years():
                 {
                     str(index): replace(
                         draw,
-                        stratum_sha256=str(index),
+                        state_sha256=str(index),
                         views={
                             "welfare": replace(
                                 draw.views["welfare"],
@@ -648,7 +648,7 @@ def test_one_in_ten_loss_has_the_precision_of_all_state_years():
             mixture = CapabilityMixture(
                 {
                     str(index): ConditionalCapabilityDraws(
-                        stratum_sha256=str(index),
+                        state_sha256=str(index),
                         response_sha256="fixture",
                         seed=0,
                         views={"welfare": ConditionalView(100.0 * drawn[window])},

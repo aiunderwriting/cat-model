@@ -51,13 +51,13 @@ def _assert_same(actual, expected):
             other.native_mean,
         ), view
     assert (
-        draw.stratum_sha256,
+        draw.state_sha256,
         draw.response_sha256,
         draw.seed,
         draw.joint_law_semantics,
         draw.evaluator_provenance_by_risk_unit,
     ) == (
-        reference.stratum_sha256,
+        reference.state_sha256,
         reference.response_sha256,
         reference.seed,
         reference.joint_law_semantics,

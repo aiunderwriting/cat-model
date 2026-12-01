@@ -623,7 +623,7 @@ def test_tail_shape_arms_carry_decimal_shapes_and_one_half_keeps_infinite_varian
         plan, lower, response_sha256=setup.scientific_sha256, years=64
     )
     assert not unavailable
-    key = draws.stratum_sha256
+    key = draws.state_sha256
     mixture = CapabilityMixture({key: draws}, {key: 1.0})
     for view, expected in (
         (uncapped, ("infinite_variance", "limited_mean")),

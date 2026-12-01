@@ -138,7 +138,7 @@ def _assert_same(actual, expected):
     )
     for name in (
         "seed",
-        "stratum_sha256",
+        "state_sha256",
         "response_sha256",
         "joint_law_semantics",
         "evaluator_provenance_by_risk_unit",

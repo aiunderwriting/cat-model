@@ -85,7 +85,7 @@ def test_zero_prior_kernel_is_executed_and_independent_of_forecast(tmp_path):
 def test_conditional_nuisance_weights_survive_grid_expansion(tmp_path):
     bound = _capture(tmp_path, two_templates=True)
     kernel = bound.kernel_at("internal", 1, "reference")
-    assert sorted(kernel.stratum_weights.values()) == [0.25, 0.75]
+    assert sorted(kernel.state_weights.values()) == [0.25, 0.75]
     assert kernel.metrics("welfare")["expected_annual_loss"] == pytest.approx(70)
 
 

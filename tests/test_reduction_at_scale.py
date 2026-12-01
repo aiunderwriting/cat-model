@@ -91,7 +91,7 @@ def _mixture(states=3, years=640):
         gross = rng.pareto(1.8, years) * (rng.random(years) < 0.3) * 10**index
         welfare = gross * rng.random(years)
         draws[f"s{index}"] = ConditionalCapabilityDraws(
-            stratum_sha256=f"s{index}",
+            state_sha256=f"s{index}",
             response_sha256="response",
             seed=index,
             views={
@@ -151,7 +151,7 @@ def test_a_mixture_shares_read_only_intermediates():
     losses, masses = mixture.samples("gross")
     assert mixture.samples("gross")[0] is losses
     assert not losses.flags.writeable and not masses.flags.writeable
-    (draw, _), *_ = mixture.positive_strata()
+    (draw, _), *_ = mixture.positive_states()
     with pytest.raises(ValueError):
         draw.normalized_weights()[0] = 0.0
     batched = tail_gate._batched(mixture, "gross", 8)
@@ -285,7 +285,7 @@ def test_reduction_maps_each_available_view_in_order(monkeypatch):
         scientific_sha256="0" * 64,
         plan_sha256="0" * 64,
         draws_by_arm={"reference": dict(mixture.draws)},
-        state_weights=dict(mixture.stratum_weights),
+        state_weights=dict(mixture.state_weights),
         required_arms=("reference",),
         reference_arm="reference",
         views=("welfare", "gross"),
@@ -297,7 +297,7 @@ def test_reduction_maps_each_available_view_in_order(monkeypatch):
     metrics = reduced_arm(report["arms"]["reference"])["metrics"]
     for view in ("welfare", "gross"):
         direct = reduction.mixture_view_metrics(
-            reduction._view_mixture(mixture.draws, mixture.stratum_weights, view),
+            reduction._view_mixture(mixture.draws, mixture.state_weights, view),
             view,
             reduction.DEFAULT_TAIL_LEVELS,
             TailGateControls(),
