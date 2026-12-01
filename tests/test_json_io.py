@@ -51,7 +51,7 @@ def test_nesting_is_accepted_to_the_limit_and_refused_one_level_deeper(encode):
     ids=["arrays", "objects", "unclosed", "unclosed-one-level-beyond"],
 )
 def test_nesting_beyond_the_limit_is_refused_without_recursing(text):
-    # 200,000 levels are far more than CPython 3.13 or 3.14 recurses through:
+    # 200,000 levels are far more than CPython 3.13 to 3.15 recurses through:
     # the decoder itself would raise RecursionError.
     _refused(text)
 
