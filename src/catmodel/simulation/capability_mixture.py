@@ -8,6 +8,7 @@ parameter rank reads a fresh rank in each of its simulated years.
 
 import json
 import math
+import mmap
 from collections.abc import Callable, Hashable, Iterable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
@@ -34,10 +35,19 @@ T = TypeVar("T")
 
 
 def _immutable_vector(values: np.ndarray) -> np.ndarray:
+    """``values`` over memory nothing can write: itself where it reads bytes
+    or a read-only memory map of a file (``catmodel.results.draw_files``),
+    else a copy."""
     base = values
     while isinstance(base, np.ndarray) and base.base is not None:
         base = base.base
     if isinstance(base, bytes):
+        return values
+    if (
+        isinstance(base, memoryview)
+        and base.readonly
+        and isinstance(base.obj, mmap.mmap)
+    ):
         return values
     return np.frombuffer(values.tobytes(), dtype=values.dtype).reshape(values.shape)
 

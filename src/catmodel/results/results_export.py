@@ -1146,7 +1146,7 @@ def export_results(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(path.read_bytes())
         result_path = stage / "native/results.json"
-        draws, capture = load_run_capture(stage / "native/capture")
+        draws, capture = load_run_capture(stage / "native/capture", Path(tmp))
         with WorkerPool(workers) as pool:
             if results_bytes is None or results_path is None:
                 report = _validated_report(
