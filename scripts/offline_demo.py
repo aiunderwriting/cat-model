@@ -209,7 +209,13 @@ def _answer_from_fake_respondent(plan: Path, profiles: Path) -> int:
         ],
     )
     results = asyncio.run(
-        collect_study(contexts, providers=providers, config=execution)
+        # The answers are a fixture's, and every capture records it.
+        collect_study(
+            contexts,
+            providers=providers,
+            config=execution,
+            evidence_status="fixture",
+        )
     )
     failed = [str(result) for result in results if isinstance(result, Exception)]
     if failed:

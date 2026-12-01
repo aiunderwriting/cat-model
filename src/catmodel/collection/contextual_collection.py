@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Generator, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import structlog
 
@@ -161,8 +161,14 @@ async def collect_contextual_risk(
     scheduler: CollectionScheduler | None = None,
     collection: int = 0,
     answers: AnswerTable | None = None,
+    evidence_status: Literal["fixture", "preliminary"] = "preliminary",
 ) -> ContextualRiskArtifact:
     """Collect numerical judgments on the instrument's authored definitions.
+
+    ``evidence_status`` is the review status the artifact records. A caller
+    whose providers are fakes passes ``fixture``, so that every setup and
+    result made from the collection says its answers are synthetic
+    (``catmodel.results.result_disclosures.evidence_basis``).
 
     Each node's direct and chain questions start independent paths: the direct
     path can add a large-loss coherence retry and an EAL cross-check, the chain
@@ -519,6 +525,7 @@ async def collect_contextual_risk(
             row for row in ordered if isinstance(row, UnansweredCase)
         ),
         parent_cases=tuple(case for _, _, rows in finished for case in rows),
+        evidence_status=evidence_status,
     )
     validate_contextual_artifact(artifact, instrument)
     validate_eal_crosschecks(artifact, instrument)
@@ -532,8 +539,12 @@ async def collect_study(
     providers: Sequence[LLMProvider],
     config: ExecutionSettings,
     answers: AnswerTable | None = None,
+    evidence_status: Literal["fixture", "preliminary"] = "preliminary",
 ) -> list[ContextualRiskArtifact | ValueError]:
     """Collect every context at once through one scheduler's lanes.
+
+    ``evidence_status`` is each artifact's review status
+    (``collect_contextual_risk``).
 
     No context holds provider slots: each model's lane sends the best-ranked
     ready request of any context. Each context freezes its artifact as soon as
@@ -567,6 +578,7 @@ async def collect_study(
                 scheduler=scheduler,
                 collection=order,
                 answers=answers,
+                evidence_status=evidence_status,
             )
         except ValueError as error:
             if scheduler.failure is not None:

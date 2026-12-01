@@ -1,5 +1,7 @@
 # Results summary: Hand-checkable compound Poisson golden example
 
+> **Evidence basis: stipulated inputs.** The setup's author stipulated every input; none is observed, fitted or elicited. The numbers show the software at work and are not a risk estimate.
+
 - **Setup:** `golden-poisson` (scope `golden-poisson`)
 - **Study period:** 2027-01-01 to 2028-01-01 (forecast as of 2027-01-01; data cutoff 2027-01-01)
 - **Scenarios (1):** `golden`
@@ -11,6 +13,8 @@
 
 ## Headline
 
+_Basis: stipulated inputs, not a risk estimate._
+
 | Measure | View | EAL | Status |
 | --- | --- | --- | --- |
 | Gross component loss | `gross` | 14 USD | available |
@@ -21,6 +25,8 @@ How to read it: EAL is the expected annual loss. P(L > 0) is the probability of 
 ## Expected annual loss by scenario
 
 Measure `gross`.
+
+_Basis: stipulated inputs, not a risk estimate._
 
 | Scenario | EAL | Share of EAL | Note |
 | --- | --- | --- | --- |
@@ -34,6 +40,8 @@ Shares divide a scenario's EAL by the pooled EAL when it is available. With ever
 
 The total loss in a year, exceeded with probability 1/N in a single predictive year. The 1-in-N losses are illustrative: they depend on the governed tail shapes, the caps and the conditional independence of scenarios far more than the expected annual loss does.
 
+_Basis: stipulated inputs, not a risk estimate._
+
 | View | EAL | P(L > 0) | 1-in-10 | 1-in-100 | 1-in-200 | 1-in-250 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `financial` | 5.03 | 0.0954 | (0) | 50 | (50) | (100) |
@@ -42,6 +50,8 @@ The total loss in a year, exceeded with probability 1/N in a single predictive y
 ## Largest single occurrence in a year (OEP), illustrative
 
 The largest single loss in a year, exceeded with probability 1/N in a single predictive year. Occurrence statistics are illustrative: they depend on the governed tail shapes, the caps and the conditional independence of scenarios far more than the expected annual loss does.
+
+_Basis: stipulated inputs, not a risk estimate._
 
 | View | EAL | P(L > 0) | 1-in-10 | 1-in-100 | 1-in-200 | 1-in-250 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -53,6 +63,8 @@ The largest single loss in a year, exceeded with probability 1/N in a single pre
 Report only. Count-law and respondent uncertainty, with the capability forecast integrated: the EAL with each rank group's count law (one scenario at one source status) held at one rank for every year instead of integrated over it, each respondent's trajectory nodes integrated by their weights at those ranks, and the respondents mixed by weight. Its mean is the EAL. The base forecast's rate is integrated; the forecast arms show how the EAL moves under alternative forecast laws. *Independent* ranks are the model's assumption; *comonotone* ranks give every rank group the same rank, which gives the larger mean of the worst 1−p share (TVaR_p) and the smaller mean of the best. A quantile under an intermediate dependence need not lie between the two, and negative dependence between ranks is not covered. The band is not a range of annual losses and is neither a confidence nor a predictive interval; the 1-in-N losses above are single-year predictive statistics, whose ranks are redrawn every year.
 
 Independent quantiles are Monte Carlo over ranks alone (131,072 per respondent, seed 20261029); a value in parentheses has a 95% half-width above 10.0% of it. Comonotone quantiles are exact within their reported error bounds.
+
+_Basis: stipulated inputs, not a risk estimate._
 
 | View | EAL | Independent p5 | p50 | p95 | Comonotone p5 | p50 | p95 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -67,6 +79,8 @@ Unavailable: No state of the setup is a respondent sample.
 VaR and TVaR are illustrative: they depend on the governed tail shapes, the caps and the conditional independence of scenarios far more than the expected annual loss does.
 
 TVaR is the mean loss in the worst years beyond the VaR. It is estimated as the average of the worst simulated years plus β times the analytic EAL less the simulated years' mean, over one minus the level (a control variate), and is at least the VaR. β is 0 for a view without an analytic EAL (no exact mean), leaving the sample tail mean, which is biased low for heavy tails; 1 when the law has no finite variance, so only the part below the VaR comes from the years; and otherwise the regression coefficient that minimizes the estimate's variance. Years beyond VaR counts the simulated years with loss above the VaR. Intervals are 95% batch-means intervals for simulation error, widened for a numerically integrated EAL by β times its certified error bound over one minus the level, and a TVaR whose half-width exceeds the tail gate's tolerance is withheld.
+
+_Basis: stipulated inputs, not a risk estimate._
 
 | View | Level | VaR | VaR interval | TVaR | TVaR interval | Estimator | Years beyond VaR |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -108,6 +122,8 @@ Dependence bracket unavailable: The reference capture lacks an available view fo
 ## Plausibility checks
 
 Report only. Welfare EAL as a share of world output, 135T USD in 2027 (`OK`; IMF World Economic Outlook database, October 2026 edition (GDP at current prices in US dollars, World), read from the database on 2026-11-11: USD 111.906 trillion in 2024, 118.485 trillion in 2025, 128.004 trillion in 2026 and 135.093 trillion in 2027. The 2027 value is the IMF's projection, not an outturn. USD 130 to 140 trillion is a reporting sensitivity, not a forecast interval.). A scenario above 0.1% or a total above 1% is flagged for review (thresholds `INITIAL_ESTIMATE`); a flag changes no result.
+
+_Basis: stipulated inputs, not a risk estimate._
 
 | Scenario | Welfare EAL | Share of world output | Flag |
 | --- | --- | --- | --- |

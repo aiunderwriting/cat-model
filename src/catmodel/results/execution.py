@@ -63,6 +63,7 @@ from catmodel.results.respondent_sampling import (
     sample_groups,
 )
 from catmodel.results.result_disclosures import (
+    evidence_basis,
     result_limitations,
     scenario_coverage,
     study_scope,
@@ -1335,7 +1336,12 @@ def run_setup(
                 report["execution_context"] = {"workers": workers}
                 write_results(stage / _RUN_RESULTS, report)
                 with (stage / "tornado.svg").open("x", encoding="utf-8") as handle:
-                    handle.write(tornado_svg(report["sensitivity_summary"]))
+                    handle.write(
+                        tornado_svg(
+                            report["sensitivity_summary"],
+                            evidence_basis(report).label,
+                        )
+                    )
             except BaseException as error:
                 saved, command = _keep_capture(stage, output, setup_path, error)
                 if isinstance(error, Exception):

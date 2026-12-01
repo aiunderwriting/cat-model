@@ -77,18 +77,36 @@ def test_the_demo_takes_a_synthetic_study_from_questions_to_a_summary(
         (case,) = answers["cases"]
         assert case["node_id"] == offline_demo.DEFAULT_SCENARIO
         assert case["respondent"]["model_id"] == offline_demo.MODEL_ID
+        # Every capture records that a fixture wrote its answers.
+        assert answers["evidence_status"] == "fixture"
         report = json.loads(
             (output / "validation" / f"{capture.name}.json").read_bytes()
         )
+        assert report["evidence_status"] == "fixture"
         assert report["complete_cases"] == 1
         assert report["unanswered_cases"] == report["exhausted_calls"] == []
 
-    # The setup's name says what its answers are, and so does the summary.
+    # The setup's name says what its answers are. The summary says it from
+    # the results, not from the name: first under its title, then above every
+    # table, the headline's included, and in the run's chart.
     setup = load_setup(output / "setup")
     assert setup.manifest.setup_id == offline_demo.SETUP_ID
     assert "synthetic" in offline_demo.SETUP_ID
     summary = (output / "summary" / "summary.md").read_text(encoding="utf-8")
     assert f"`{offline_demo.SETUP_ID}`" in summary
+    lines = summary.splitlines()
+    assert lines[2].startswith("> **Evidence basis: synthetic answers.**")
+    assert lines[2].endswith("are not a risk estimate.")
+    caption = "_Basis: synthetic answers, not a risk estimate; hypothetical lab._"
+    tables = [
+        index
+        for index, line in enumerate(lines[:-1])
+        if line.startswith("| ") and lines[index + 1].startswith("| ---")
+    ]
+    assert tables and all(lines[index - 2] == caption for index in tables)
+    assert lines[tables[0]].startswith("| Measure | View | EAL |")
+    chart = (output / "model-run" / "tornado.svg").read_text(encoding="utf-8")
+    assert "Basis: synthetic answers, not a risk estimate." in chart
     with (output / "summary" / "summary.csv").open(
         encoding="utf-8", newline=""
     ) as rows:
@@ -98,6 +116,7 @@ def test_the_demo_takes_a_synthetic_study_from_questions_to_a_summary(
             if (row["section"], row["view"], row["statistic"])
             == ("exceedance", "welfare", "expected_annual_loss")
         )
+    assert eal["basis"] == "synthetic"
     assert eal["status"] == "available"
     assert float(eal["value"]) > 0
 

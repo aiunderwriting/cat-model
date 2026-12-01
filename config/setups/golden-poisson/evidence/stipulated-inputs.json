@@ -1,0 +1,23 @@
+{
+  "origin": "openly authored stipulations; no observations, fitted data or elicited judgments",
+  "purpose": "A software check whose results can be derived by hand (README.md beside this directory). The numbers say nothing about risk.",
+  "annual_incident_count": {
+    "family": "poisson",
+    "rate_per_year": 0.5
+  },
+  "ground_up_loss_per_incident": [
+    {
+      "loss": 10,
+      "probability": 0.8
+    },
+    {
+      "loss": 100,
+      "probability": 0.2
+    }
+  ],
+  "policy_terms": {
+    "occurrence_retention": 20,
+    "occurrence_limit": 50
+  },
+  "currency": "USD at study start before recovery"
+}

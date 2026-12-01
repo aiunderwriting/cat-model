@@ -745,13 +745,13 @@ def test_a_finished_run_whose_output_was_taken_is_kept_whole_beside_it(
     output = tmp_path / "run"
     tornado_svg = execution.tornado_svg
 
-    def racing(summary):
+    def racing(summary, basis):
         # Another process creates the output while the run derives its results.
         if taken == "file":
             output.write_text("theirs")
         else:
             (output / "theirs").mkdir(parents=True)
-        return tornado_svg(summary)
+        return tornado_svg(summary, basis)
 
     monkeypatch.setattr(execution, "tornado_svg", racing)
     with pytest.raises(execution.IncompleteRun) as raised:

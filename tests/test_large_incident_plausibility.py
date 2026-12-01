@@ -80,7 +80,18 @@ def _summary(sensitivity_summary):
     report["sensitivity_summary"] = sensitivity_summary
     markdown, rows = results_summary(report)
     section = markdown.split("## Plausibility checks")[1].split("\n## ")[0]
-    return markdown, section.splitlines(), rows
+    # Without each table's evidence-basis caption and the blank line after it,
+    # which tests/test_results_file.py checks.
+    lines = section.splitlines()
+    captions = {
+        index for index, line in enumerate(lines) if line.startswith("_Basis: ")
+    }
+    kept = [
+        line
+        for index, line in enumerate(lines)
+        if index not in captions and index - 1 not in captions
+    ]
+    return markdown, kept, rows
 
 
 def _plausibility_rows(rows):

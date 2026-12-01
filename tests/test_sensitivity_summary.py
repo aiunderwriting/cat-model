@@ -136,13 +136,14 @@ def test_empty_and_zero_effect_charts_are_finite_and_escape_authored_text():
         "<zero>&": {},
     }
     summary = _summary(report)
-    chart = tornado_svg(summary)
+    chart = tornado_svg(summary, "stipulated inputs, not a risk estimate")
+    assert "Basis: stipulated inputs, not a risk estimate." in chart
     assert "&lt;zero&gt;&amp;" in chart
     assert 'width="0.000"' in chart
     root = ET.fromstring(chart)
     assert root.attrib["role"] == "img"
     summary["tornado"]["rows"] = []
-    assert "No finite EAL contrasts" in tornado_svg(summary)
+    assert "No finite EAL contrasts" in tornado_svg(summary, "<basis>")
 
 
 def test_unavailable_reference_does_not_choose_or_invent_a_numeric_view():
@@ -157,7 +158,7 @@ def test_unavailable_reference_does_not_choose_or_invent_a_numeric_view():
 def test_svg_keeps_finite_bar_coordinates_for_tiny_eal_effects():
     summary = _summary(_report())
     summary["tornado"]["rows"] = [{"arm": "tiny", "absolute_difference": 1e-310}]
-    chart = tornado_svg(summary)
+    chart = tornado_svg(summary, "<basis>")
     assert 'width="230.000"' in chart
     assert 'width="inf"' not in chart
 
@@ -181,7 +182,7 @@ def test_summary_carries_results_ranking_status_and_unassessed_families():
         "reason": "Required comparison coverage is incomplete for this view.",
     }
     assert tornado["not_assessed_families"] == ["OBS-CAUSAL"]
-    chart = tornado_svg(summary)
+    chart = tornado_svg(summary, "<basis>")
     assert "Incomplete coverage" in chart
     assert (
         "Not assessed for this view (1 families or register challenges): OBS-CAUSAL"
@@ -219,7 +220,7 @@ def test_summary_preserves_comparison_disposition_when_overall_result_is_partial
     assert report["status"] == "partial"
     assert summary["comparison_status"] == status
     assert summary["tornado"]["results_ranking"]["status"] == status
-    assert "Incomplete coverage" in tornado_svg(summary)
+    assert "Incomplete coverage" in tornado_svg(summary, "<basis>")
 
 
 def test_only_assumption_challenges_are_ranked_against_their_controls(monkeypatch):
