@@ -111,9 +111,9 @@ the single required status: it passes only when every other job has succeeded.
 
 The other jobs are:
 
-- `tests`: pytest in parallel on Python 3.13 and 3.14. A pull request splits
-  the suite over four jobs for each version; a push to `main` runs it whole,
-  with line and branch coverage on the Python 3.14 run
+- `tests`: pytest in parallel on Python 3.13, 3.14 and 3.15. A pull request
+  splits the suite over four jobs for each version; a push to `main` runs it
+  whole, with line and branch coverage on the Python 3.14 run
 - `lint`: Ruff, formatting, import-boundary and dependency-pin checks
 - `typecheck`: `ty` type checking
 - `audit`: dependency vulnerability audit

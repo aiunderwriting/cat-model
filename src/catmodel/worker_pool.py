@@ -19,6 +19,7 @@ import multiprocessing.connection
 import multiprocessing.context
 import os
 import pickle
+import re
 import resource
 import signal
 import sys
@@ -406,6 +407,11 @@ class SpawnContext(multiprocessing.context.SpawnContext):
         return process
 
 
+# CPython 3.15 gives a pool that broke for no cause it knows a cause of its
+# own: one such line for each worker that had exited with a nonzero code.
+_EXIT_REPORT = re.compile(r"Process \d+ terminated abruptly with exit code -?\d+")
+
+
 def _broken_reason(error: BrokenProcessPool, processes: list[Any]) -> str:
     """Why a pool broke: a worker killed by a signal, a result or error that
     could not reach this process, or a worker that exited."""
@@ -421,11 +427,12 @@ def _broken_reason(error: BrokenProcessPool, processes: list[Any]) -> str:
             else ""
         )
         return f"a worker process was killed by {names}{hint}"
-    # The remote traceback, quoted; its last line is the error.
+    # The remote traceback, quoted; its last line is the error. The exit
+    # codes are read from the processes below, not from the pool's report.
     cause = [
         line.strip()
         for line in str(error.__cause__ or "").replace("'''", "").splitlines()
-        if line.strip()
+        if line.strip() and _EXIT_REPORT.fullmatch(line.strip()) is None
     ]
     if cause:
         return f"a worker process could not return its result: {cause[-1]}"

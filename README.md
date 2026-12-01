@@ -37,7 +37,7 @@ The [methodology](methodology.md#model-on-one-page) gives the equation and a wor
 
 ## Quickstart
 
-You need Linux or macOS, Python 3.13 or 3.14 and [uv](https://docs.astral.sh/uv/) 0.9.17 or newer. Windows is not supported.
+You need Linux or macOS, Python 3.13, 3.14 or 3.15 and [uv](https://docs.astral.sh/uv/) 0.9.17 or newer. Windows is not supported.
 
 ```sh
 git clone https://github.com/aiunderwriting/cat-model.git
