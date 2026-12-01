@@ -9,11 +9,13 @@ authors:
     family-names: Fehring
     email: tom@aiuc.com
     affiliation: Artificial Intelligence Underwriting Company
+    website: https://aiuc.com
 contact:
   - given-names: Tom
     family-names: Fehring
     email: tom@aiuc.com
     affiliation: Artificial Intelligence Underwriting Company
+    website: https://aiuc.com
 repository-code: https://github.com/aiunderwriting/cat-model
 url: https://github.com/aiunderwriting/cat-model
 license: Apache-2.0
