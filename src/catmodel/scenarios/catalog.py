@@ -135,7 +135,6 @@ DOCUMENT_COUNT_MARKERS: dict[Path, tuple[str, ...]] = {
         "risk_domains",
         "leaves.unestimated",
         "leaves.unsupported",
-        "normalisation_bases",
     ),
     Path("methodology.md"): (
         "splits",

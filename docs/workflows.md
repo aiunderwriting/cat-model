@@ -2,7 +2,7 @@
 
 Each `catmodel` command, setup feature and script is in one of three tiers:
 
-- **Main pipeline**: the route from a source bundle to results for a study of one named lab, AI model and deployment along capability trajectories of the public-frontier forecast. The committed study is the [hypothetical frontier lab](../runbook.md#hypothetical-frontier-lab-study).
+- **Main pipeline**: the route from a source bundle to results for a study of one named lab, AI model and deployment along capability trajectories of the public-frontier forecast.
 - **Supported**: maintained and tested outside that route: what-if analysis at fixed capability, authored setups, and maintenance tools.
 - **Exploratory**: an alternative for research whose parameters are placeholders or initial estimates. No reference result uses it.
 

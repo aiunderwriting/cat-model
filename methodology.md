@@ -63,7 +63,7 @@ The respondent states loss per incident, in USD million, as p5–p95 = 0.1, 0.5,
 
 ## Purpose and scope
 
-One engine accepts admitted observations, fitted laws, elicited judgments and stipulations (`Evidence.origin`). The hypothetical-lab study's lab is stipulated, and its deployment scales grow with each trajectory's capability progress up to a ceiling ([`POP-HYPOTHETICAL-LAB`](assumptions.md#pop-hypothetical-lab)). Populations a study does not declare are unquantified ([intended purpose](model-intended-purpose.md)).
+One engine accepts admitted observations, fitted laws, elicited judgments and stipulations (`Evidence.origin`). Populations a study does not declare are unquantified ([intended purpose](model-intended-purpose.md)).
 
 ## Loss taxonomy
 
@@ -138,7 +138,7 @@ A setup (`RunSetup`) freezes the scope, the evidence, the assumptions, the resol
 Every question is rendered from its frozen instrument ([`question_text.py`](src/catmodel/elicitation/question_text.py); [examples](docs/example-questions/README.md)). In order, it states how to answer; the lab, model and deployment; the capability condition; the scenario or category; its evidence; the questions; and the answer schema, which lists reasoning first and quantiles median first. It does not say how code processes the answers, such as tail shapes, caps and pooling.
 
 - **Capability condition.** A trajectory node is a dated table of each lab's general ECI. It names the models whose fixed scores define the scale, opens with each lab's observed score on the forecast's as-of date and gives the labs' highest score one year earlier. Where the forecast records what the index's publisher reports a gain in points to have corresponded to, the question quotes it and asks the respondent to include the uncertainty about whether it holds.
-- **Evidence.** A scenario's evidence is the dated source cards its entry in the source bundle lists ([runbook](runbook.md#1-evidence-and-scope)). Each card states only what its cited sources report and holds no authored prior, default or answering instruction. In the hypothetical-lab study's [cards](data/elicitation_source_cards.yaml), most scenarios have a frequency in a reference class: a count, share or rate that a source states for a population or exposure. The step from that class to the lab's count is the respondent's judgment ([limitation 1](docs/limitations.md#1-the-risk-judgments-come-from-llms-and-cannot-be-backtested-in-general)).
+- **Evidence.** A scenario's evidence is the dated source cards its entry in the source bundle lists ([runbook](runbook.md#1-evidence-and-scope)). Each card states only what its cited sources report and holds no authored prior, default or answering instruction. In the committed [source cards](data/elicitation_source_cards.yaml), most scenarios have a frequency in a reference class: a count, share or rate that a source states for a population or exposure. The step from that class to the lab's count is the respondent's judgment ([limitation 1](docs/limitations.md#1-the-risk-judgments-come-from-llms-and-cannot-be-backtested-in-general)).
 - **Threat model.** Where the bundle's register holds one, a question also quotes the scenario's [threat model](docs/threat-models.md), which states no probability or loss estimate.
 
 ## Observable capability conditioning

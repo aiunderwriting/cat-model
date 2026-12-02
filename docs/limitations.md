@@ -4,16 +4,18 @@ The most material limitations come first. IDs such as `POOL-SPREAD` are rows of 
 
 ## 1. The risk judgments come from LLMs and cannot be backtested in general
 
-Respondent LLMs supply every frequency, severity and lab-loss judgment of a study. The model's predictions cannot in general be backtested: most scenarios have no matching incident data, and the study describes a hypothetical lab. Where a narrower or representative prediction can be checked against outcomes, it is. The [respondent calibration](../methodology.md#respondent-spread-calibration) on known-answer count questions is the first such check. It measures how wide and how biased the respondents' answers are. Whether that carries over to the risk questions is untested.
+Respondent LLMs supply every frequency, severity and lab-loss judgment of a study. The model's predictions cannot in general be backtested: most scenarios have no matching incident data. Where a narrower or representative prediction can be checked against outcomes, it is. The [respondent calibration](../methodology.md#respondent-spread-calibration) on known-answer count questions is the first such check. It measures how wide and how biased the respondents' answers are. Whether that carries over to the risk questions is untested.
 
 - Results read every answer at face value, with no correction for overconfidence or for a bias the respondents share (`POOL-SPREAD`, `POOL-COMMON-BIAS`). A shared bias multiplies every count by the same factor, and with it the EAL of a view that adds up per-incident losses, as societal harm does. The lab's loss and gross loss also count the lab's annual business loss, which is charged once in a year with at least one incident (`ACC-LAB-ANNUAL-BUSINESS-LOSS`), so they move less than in proportion. Correcting overconfidence by a spread factor of 1.5 to 2 would raise a count law's mean 1.7 to 3.4 times, for p95/p5 ratios of 20 to 400 ([methodology](../methodology.md#pooling-and-parameter-uncertainty)).
 - Respondents answer without search or tools, from the question text and the evidence excerpts it quotes. No excerpt counts incidents of at least USD 100,000 involving one lab's models, so scaling a reference class to the lab is the respondent's judgment. The [gap register](../registries/coverage_gaps.yaml) records the kind of evidence each scenario has instead. Most questions also quote a [threat model](threat-models.md), whose evidence on developers' safeguards comes mostly from one developer's publications. One analysis shown to every respondent can also anchor the panel on its framing.
 - Repeated samples of one LLM are not independent experts, and a study of a named lab can ask an LLM about its own developer's systems. A model that declines a scenario, such as a CBRN one, is left out of it. The scenario then rests on the models that answered, possibly one (`POOL-UNANSWERED-SCENARIOS`).
 - The frequency cross-checks compare two judgments, not a judgment with data: direct against chain counts, stated against implied EAL, and a category against its parts (`FREQ-CHAIN-POOL`, `FREQ-EAL-CROSSCHECK`, `HIER-CATEGORY-POOL`). Both come from the same respondent, so agreement can reflect a shared error. The pools that combine them are fixed rules, not calibrated ones.
 
-## 2. The study describes a hypothetical lab
+<a id="2-the-study-describes-a-hypothetical-lab"></a>
 
-The hypothetical-lab study describes a stipulated lab, not an actual company (`POP-HYPOTHETICAL-LAB`). Its deployments, their scales, its safeguards and its place at the public frontier are all stipulations (`POP-SAFEGUARD-LEVEL`). Its deployment scales grow with a trajectory's capability progress, up to three times their growth on the median path; that link is a judgment. The example setups, such as [golden Poisson](../config/setups/golden-poisson/README.md), use stipulated numbers and test the software, not risk.
+## 2. Results depend on the specified lab and deployment
+
+A study specifies the lab, its deployments, their scales and safeguards. Results are conditional on that context; a hypothetical context does not establish the risk of an actual company. The [hypothetical-lab example](../runbook.md#example-assumptions-and-limitations) records its stipulations (`POP-HYPOTHETICAL-LAB`, `POP-SAFEGUARD-LEVEL`). The example setups, such as [golden Poisson](../config/setups/golden-poisson/README.md), use stipulated numbers and test the software, not risk.
 
 ## 3. Tail shapes, caps and spread factors are judgments
 
@@ -30,7 +32,7 @@ By default a study's setup compares its reference with the forecast's alternativ
 
 - No arm challenges the capability response itself (`OBS-CAUSAL`), the independence of the labs' paces, severity location or the dependence assumptions of item 5.
 - The count laws' spread, tail-width and bias alternatives, the lab-value and cap-endpoint stresses and the negative-binomial count are opt-in.
-- The exposure-scale and safeguard-level comparisons need separately collected variant studies, so each effect includes the difference between two collections. A safeguard effect is the respondents' judgment of stated controls, which no incident data validates. Each level changes scope, permissions and the lab's own monitoring together. No level changes who reviews an output or action, because the taxonomy assigns an incident to a scenario by that review and a level that changed it would move incidents between scenarios: safeguards that work by requiring human approval are in no level. The stipulated safeguards describe what leading labs publish about their practice and cite no source. The stronger level is the strictest safeguards that the roster labs' published safety frameworks describe, most of which those documents attach to capability thresholds that have not been reached: it is a posture that no lab is known to run. Neither level changes who uses the lab's models or how much, so holding a model back, the strongest measure those frameworks name, is in no level (`POP-SAFEGUARD-LEVEL`).
+- The exposure-scale and safeguard-level comparisons need separately collected variant studies, so each effect includes the difference between two collections. A safeguard effect is the respondents' judgment of stated controls, which no incident data validates. The comparison holds the scenario populations fixed; a safeguard that changes which scenario an incident belongs to needs a new study design (`POP-SAFEGUARD-LEVEL`).
 - The EAL and every forecast comparison are a quadrature over the forecast on a study's trajectory nodes, seven by default. Losses that change sharply between nodes are integrated less accurately ([methodology](../methodology.md#trajectory-quadrature)).
 
 ## 5. Scenarios are conditionally independent
@@ -43,12 +45,11 @@ Scenarios depend on each other only through the capability trajectory and the re
 
 ## 6. The capability forecast rests on few releases
 
-The forecaster fits one trend rate, pooled across five labs, to their frontier-raising releases in Epoch's ECI table (`OBS-PUBLIC-JOINT`, `OBS-PUBLIC-TIMING`; [capability forecasting](capability-frontiers.md)). The committed table holds 44 such records in its 24-month window. Epoch refits the index, so each score is today's value, not the one published at release.
+The forecaster fits one trend rate, pooled across the declared labs, to their frontier-raising releases in Epoch's ECI table (`OBS-PUBLIC-JOINT`, `OBS-PUBLIC-TIMING`; [capability forecasting](capability-frontiers.md)). The committed forecast and table supply 44 such records across five labs in a 24-month window. Epoch refits the index, so each score is today's value, not the one published at release.
 
-- The pace law, a log-logistic shape of 5 truncated at 4 times the trend rate, is a judgment. The shape was chosen on the backtest cases that score it. The cap is about twice the fastest lab-year on record, and progress beyond it enters no result.
-- The three fastest of the hypothetical-lab study's 15 trajectory nodes put the frontier 65 to 78 ECI points above its as-of level in 14 months. The year before brought 18. They carry under 1% of the forecast's weight, yet a loss growing like the fourth power of progress takes 20% of its EAL from them.
+- The default pace law, a log-logistic shape of 5 truncated at 4 times the trend rate, is a judgment. The shape was chosen on the backtest cases that score it. The cap is about twice the fastest lab-year on record, and progress beyond it enters no result.
 - How capability changes risk is the respondents' conditional judgment, not a causal estimate (`OBS-CAUSAL`): capability, adoption and controls can move together. Each question says what an ECI point means by quoting one correspondence [Epoch](https://epoch.ai/eci) reported, about 5 points per doubling of METR's time horizon (`OBS-ECI-SUFFICIENCY`).
-- Between the slowest and the fastest trajectory a direct question differs in about 0.3% of its characters ([example](example-questions/fastest-trajectory.diff)). What in a trajectory moves the answers is measured only by the optional [conditioning pilot](../runbook.md#conditioning-pilot).
+- What in a trajectory moves the answers is measured only by the optional [conditioning pilot](../runbook.md#conditioning-pilot).
 
 ## 7. The model quantifies selected populations only
 
