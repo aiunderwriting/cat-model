@@ -226,17 +226,17 @@ class TestScenarioCatalog:
         assert _validate(library_project) == []
 
     def test_missing_document_count_marker_rejected(self, library_project):
-        readme = library_project / "README.md"
-        readme.write_text(
+        limitations = library_project / "docs/limitations.md"
+        limitations.write_text(
             re.sub(
                 r"<!-- scenario-count:normalisation_bases -->(\d+)<!-- /scenario-count -->",
                 r"\1",
-                readme.read_text(encoding="utf-8"),
+                limitations.read_text(encoding="utf-8"),
             ),
             encoding="utf-8",
         )
         assert _validate(library_project) == [
-            "ERROR README.md: missing scenario-count:normalisation_bases marker"
+            "ERROR docs/limitations.md: missing scenario-count:normalisation_bases marker"
         ]
 
     def test_catalog_reports_counts_grounding_and_splits(

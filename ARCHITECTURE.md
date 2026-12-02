@@ -4,7 +4,7 @@ This page maps the code for a new contributor. Read the [README](README.md) firs
 
 ## The pipeline
 
-Evidence flows one way: each stage writes immutable files, and later stages only read them. `scripts/run_hypothetical_lab_study.py` runs every stage of the hypothetical-lab study in order.
+Evidence flows one way: each stage writes immutable files, and later stages only read them.
 
 | Stage | Command | Runs in | Contract it writes | On disk |
 | --- | --- | --- | --- | --- |

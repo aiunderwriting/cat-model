@@ -11,7 +11,7 @@ Both are research uses: estimating the annual loss of selected populations, comp
 
 The headline measures are societal harm (the `welfare` view) and the named lab's economic loss (`lab_loss::<lab_id>`), reported side by side. [Incident accounting](docs/incident-accounting.md) defines every view.
 
-The hypothetical-lab study asks about one named lab, AI model and deployment along a forecast of public-frontier capability. The same questions at fixed ECI scores support conditional what-if analysis. Financial results need authored insurance terms.
+The model asks about one named lab, AI model and deployment along a forecast of public-frontier capability. The same questions at fixed ECI scores support conditional what-if analysis. Financial results need authored insurance terms.
 
 ## Interpretation and exclusions
 

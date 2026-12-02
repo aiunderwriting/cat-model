@@ -9,11 +9,7 @@ A study of a lab reports two measures of the same simulated incidents:
 - **Societal harm** (the `welfare` view): the monetary loss across everyone an incident affects, each loss counted once. It adds resource costs, injury valuations and appropriated assets.
 - **A named lab's loss** (the `lab_loss::<lab_id>` view): that lab's own costs, fines, compensation paid to others and lost business.
 
-A setup that names no lab and requests neither view reports the views it does request. The hand-checkable example of the [quickstart](#quickstart) is one: it reports a gross loss and an insured payment.
-
-Every summary of a result opens with its evidence basis: stipulated inputs, synthetic answers or LLM-elicited judgments. Each of its tables carries the basis again, so a table copied alone still says what it rests on.
-
-The software is experimental, and its interfaces change without notice. The study it ships describes a stipulated hypothetical frontier lab. The judgments behind every number come from LLMs and cannot in general be backtested; the [limitations](docs/limitations.md) say how to read an output.
+The software is experimental, and its interfaces change without notice. The judgments behind every number come from LLMs and cannot in general be backtested; the [limitations](docs/limitations.md) say how to read an output.
 
 ## What a result measures
 
@@ -62,26 +58,26 @@ uv run --frozen catmodel results summary \
     --results /tmp/golden-run/results.json --output /tmp/golden-summary
 ```
 
-`/tmp/golden-summary/summary.md` reports an expected annual loss of 14: incidents arrive at 0.5 a year and cost 28 on average. Four things in it are as intended and are not failures:
+`/tmp/golden-summary/summary.md` reports an expected annual loss of 14 USD: incidents arrive at 0.5 a year and cost 28 USD on average. [Read the example output](tests/fixtures/summary/golden-poisson-summary.md) without running it:
 
-- **It opens with "Evidence basis: stipulated inputs".** The example is a software check, and its summary says so before any number.
-- **Its headline shows `gross` and `financial`, not societal harm and a lab's loss.** The example names no lab and requests the gross loss, the insured payment and the largest occurrence of each.
-- **17 tail statistics read `withheld`.** A loss here is 10 or 100 and nothing between, so the annual loss moves in steps. A tail level that falls close to a step gives a different quantile from one batch of simulated years to the next, and the deepest levels leave too few of the 20,000 years beyond the quantile. In both cases the tail convergence gate withholds the statistic, and the summary prints no value for it. The [example's page](config/setups/golden-poisson/README.md) derives by hand the two levels, 0.95 and 0.98, at which every statistic is available.
-- **The results file's `status` is `partial`.** The header's sensitivity coverage reads "0 complete, 0 partial and 18 not run": the example runs no sensitivity arm. `partial` describes that coverage and not a failed run.
+- **It opens with "Evidence basis: stipulated inputs".** These are software-check results.
+- **Its headline shows `gross` and `financial`:** gross loss and insured payment.
+- **17 tail statistics read `withheld`.** The simulation cannot support them; the [example's derivation](config/setups/golden-poisson/README.md#tolerances-and-statuses) explains why.
+- **The results file's `status` is `partial`.** Its sensitivity coverage reads "0 complete, 0 partial and 18 not run": no sensitivities ran; the run did not fail.
 
-**Run the whole pipeline offline.** `scripts/offline_demo.py` takes one scenario from frozen questions to a results summary in about a minute, with no network or API key. A fake respondent supplies the answers, so the output shows what each step reads and writes and says nothing about risk. Its summary says so itself: it opens with "Evidence basis: synthetic answers" and repeats that above every table. Run it from a clean checkout, into a new directory outside it:
+**Run the whole pipeline offline.** `scripts/offline_demo.py` takes one scenario from frozen questions to a results summary in about a minute, with no network or API key. A fake respondent supplies the answers, so the output shows what each step reads and writes and says nothing about risk. Run it from a clean checkout, into a new directory outside it:
 
 ```sh
 uv run --frozen python scripts/offline_demo.py /tmp/offline-demo
 ```
 
-**Run a study with real models.** A collection reads provider API keys from environment variables or a `.env` file (`.env.example` lists the names) and takes its respondent models from a [model profile](runbook.md#model-profiles). The [runbook](runbook.md#running-the-hypothetical-lab-study) covers planning, a dry run and collection, from a study of a few scenarios to the full hypothetical-lab study.
+**Run a study with real models.** A collection reads provider API keys from environment variables or a `.env` file ([`.env.example`](.env.example) lists the names) and takes its respondent models from a [model profile](runbook.md#model-profiles). The [runbook](runbook.md#public-frontier-trajectory-studies) covers planning, a dry run and collection; start with [a small study](runbook.md#a-small-study).
 
 ## Scenario library
 
 Each scenario is a leaf of the loss taxonomy, a tree. The tree splits losses by how they arise: what started it, what the AI did, and what process caused the loss. Each incident is counted once, with all its losses, under the process that caused most of them.
 
-The catalog holds <!-- scenario-count:cells -->32<!-- /scenario-count --> scenarios, one for each estimated leaf of the [hierarchy contract](contracts/scenarios/hierarchy-contract.yaml): <!-- scenario-count:origin.deliberate_misuse -->15<!-- /scenario-count --> under deliberate misuse, <!-- scenario-count:origin.ai_failure -->11<!-- /scenario-count --> under AI failure and <!-- scenario-count:origin.provider_conduct -->6<!-- /scenario-count --> under provider conduct. Each belongs to one of <!-- scenario-count:risk_domains -->8<!-- /scenario-count --> risk domains, such as cyber, CBRN weapons and loss of control, and results add expected annual loss up by domain. A further <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> leaves are unestimated and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> is unsupported. In <!-- scenario-count:normalisation_bases -->16<!-- /scenario-count --> scenarios an exposure base only normalises the lab's size; the [coverage-gap register](registries/coverage_gaps.yaml) records each.
+The catalog holds <!-- scenario-count:cells -->32<!-- /scenario-count --> scenarios, one for each estimated leaf of the [hierarchy contract](contracts/scenarios/hierarchy-contract.yaml): <!-- scenario-count:origin.deliberate_misuse -->15<!-- /scenario-count --> under deliberate misuse, <!-- scenario-count:origin.ai_failure -->11<!-- /scenario-count --> under AI failure and <!-- scenario-count:origin.provider_conduct -->6<!-- /scenario-count --> under provider conduct. Each belongs to one of <!-- scenario-count:risk_domains -->8<!-- /scenario-count --> risk domains, such as cyber, CBRN weapons and loss of control, and results add expected annual loss up by domain. A further <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> leaves are unestimated and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> is unsupported.
 
 The [taxonomy guide](docs/taxonomy.md) and the [catalog](scenarios/scenario_catalog.json) show every scenario, and [taxonomy coverage](docs/taxonomy-coverage.md) lists the harms the model does not quantify. `docs/taxonomy-explorer.html` is an interactive view; open it in a browser from a clone.
 
@@ -90,7 +86,7 @@ The [taxonomy guide](docs/taxonomy.md) and the [catalog](scenarios/scenario_cata
 - [Methodology](methodology.md): the model on one page, then the full calculation.
 - [Limitations](docs/limitations.md): what to keep in mind when reading any output.
 - [Assumption register](assumptions.md): each assumption, its evidence status and the sensitivity that challenges it.
-- [Runbook](runbook.md): evidence, collection and execution commands.
+- [Runbook](runbook.md): evidence, collection and execution commands. [Workflow map](docs/workflows.md): commands and supported features.
 - [Setup, run and results](docs/setup-run-results.md) and [reading results](docs/research-results.md): the files a run writes and how to interpret them.
 - [Taxonomy](docs/taxonomy.md), [threat models](docs/threat-models.md), [capability inputs](docs/capability-frontiers.md) and [incident accounting](docs/incident-accounting.md).
 - [Architecture](ARCHITECTURE.md): the map of the code, from the equation to the modules. [Glossary](docs/glossary.md): terms of art.

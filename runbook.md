@@ -19,8 +19,6 @@ A bundle holds:
 - `assumptions/assumption_register.yaml`, whose list may be empty.
 - Optionally `evidence/threat_models.yaml`, the [threat-model](docs/threat-models.md) register, which the scenarios' questions then quote after their source cards.
 
-The hypothetical-lab study's bundle copies [`data/elicitation_source_cards.yaml`](data/elicitation_source_cards.yaml) and [`data/threat_models.yaml`](data/threat_models.yaml). Its assumption register is empty: its assumptions are in [`assumptions.md`](assumptions.md) and its stipulations in the study's own files.
-
 Scenarios and the taxonomy belong to the repository, not to a study ([adding a scenario](docs/adding-a-scenario.md)); a changed leaf population needs newly collected answers.
 
 ## 2. Contextual lab/deployment questions
@@ -81,7 +79,7 @@ uv run --frozen catmodel --profile test capability-forecast public-study \
 
 - **Context.** `source_statuses` describes the lab's public and not-yet-public source populations, and the command renders an instrument template for each. A source model's status is fixed when the incident originates, wherever the model is used. The policy period must start on or after the forecast's as-of.
 - **Assumptions.** A JSON with nonblank `exposure_rationale`, `residual_independence_rationale` and `parameter_coupling_rationale`.
-- **Nodes.** Seven interior trajectory nodes by default; `--nodes` takes another odd count of at least three. A no-progress node is added, so the default study has 16 contexts ([trajectory quadrature](docs/capability-frontiers.md#trajectory-quadrature)). A study that will have [variant studies](#hypothetical-frontier-lab-study) needs 7, 11, 15 and so on.
+- **Nodes.** Seven interior trajectory nodes by default; `--nodes` takes another odd count of at least three. A no-progress node is added, so the default study has 16 contexts ([trajectory quadrature](docs/capability-frontiers.md#trajectory-quadrature)). A study that will have [variant studies](#variant-studies) needs 7, 11, 15 and so on.
 
 The command writes `public-study.json`, `forecast.json`, `trend-posterior.json`, `public-frontier.json`, `forecast-comparison.json` and the paired instruments.
 
@@ -101,11 +99,70 @@ Import freezes every catalog comparison family as a requirement and executes the
 
 **Refining.** The run's `trajectory_quadrature` summary compares each EAL with the embedded rule, which has `(n − 1)/2` of the study's `n` nodes ([methodology](methodology.md#trajectory-quadrature)). A difference well beyond respondent-sampling noise calls for more nodes, and a noisy one for more samples per node. To refine, plan the same inputs at `2n + 1` nodes into a new directory: every earlier context reappears byte for byte. Collect with `--answers` naming an [answer table](#answer-table) that holds the first collection's responses, and only the new nodes' questions are asked.
 
+#### A small study
+
+A few scenarios on three trajectory nodes, asked once of one model, are planned, collected, imported and run with the same commands. Write a profiles file whose profile has one model and `samples_per_question: 1` ([Model profiles](#model-profiles)), and build a source bundle as above. Use your forecast, context and assembly assumptions from the preceding steps. Then:
+
+```sh
+export CATMODEL_PROFILES=<profiles.yaml>
+uv run --frozen catmodel --profile <profile> capability-forecast public-study \
+  --source-bundle <source-bundle> \
+  --forecast <forecast.json> \
+  --context <context.json> \
+  --scenario <scenario-id> --scenario <scenario-id> \
+  --assumptions <public-assembly-assumptions.json> \
+  --nodes 3 --output <study>
+uv run --frozen catmodel --profile <profile> capability-risk collect \
+  --study <study>/public-study.json --source-bundle <source-bundle> --dry-run
+uv run --frozen catmodel --profile <profile> capability-risk collect \
+  --study <study>/public-study.json --source-bundle <source-bundle>
+uv run --frozen catmodel setup import \
+  --study <study>/public-study.json --setup-id <setup-id> --output <setup>
+uv run --frozen catmodel run --setup <setup> --output <run>
+uv run --frozen catmodel results summary \
+  --results <run>/results.json --output <summary>
+```
+
+Three nodes and the no-progress node make eight contexts, so two scenarios ask 32 initial questions of one respondent. The first `collect` freezes them for reading and the second sends them. With one model and one sample, the leave-one-out comparison and the respondent-sampling standard errors are unavailable, and a three-node study cannot have variant studies.
+
+`scripts/offline_demo.py` runs this workflow offline on synthetic answers. The [hypothetical-lab example](#hypothetical-frontier-lab-study) supplies a context and a runner for trying a live study.
+
+#### Variant studies
+
+Two default families need variant studies. `exposure_scale` halves and doubles every path-linked scale, and `safeguard_level` (`POP-SAFEGUARD-LEVEL`) replaces the stipulated safeguards with the `weaker` or `stronger` level of the context's `safeguard_levels`. Each variant is its own public study on the headline study's embedded rule, at three samples per model:
+
+1. Plan it with the same `public-study` command plus `--variant half`, `double`, `weaker` or `stronger`, into its own directory, with `--nodes` at `(n − 1)/2`: 7 for a 15-node study. The default, 3, suits the default 7.
+2. Collect its whole plan with `collect --study`, one study at a time, because each collection takes every model's full ceiling.
+3. Validate each capture and add `--variant-study <directory>/public-study.json` to the import.
+
+Import refuses a variant study whose forecast, period, nodes or instruments do not match the headline study's. It measures each variant arm against the headline captures reweighted to the embedded rule (`exposure_scale::embedded_control`, `safeguard_level::embedded_control`).
+
+#### Conditioning pilot
+
+An optional check, before a full collection, of whether respondents' answers move with the capability trajectory, and with what in it ([limitation 6](docs/limitations.md#6-the-capability-forecast-rests-on-few-releases)). `scripts/conditioning_pilot.py` asks a few scenarios on a small node rule in three arms: `reference`, each question as planned; `fixed_scale`, every path-linked deployment scale at its median-path level on every node; and `placebo`, the trajectory table's lab columns in reverse order, which carries no information.
+
+```sh
+uv run --frozen python scripts/conditioning_pilot.py plan ../pilot --source-bundle <source-bundle> --context <context.json> --scenario fraud_individuals --scenario output_reliance_software
+uv run --frozen python scripts/conditioning_pilot.py collect ../pilot --dry-run
+uv run --frozen python scripts/conditioning_pilot.py collect ../pilot --live
+uv run --frozen python scripts/conditioning_pilot.py analyse ../pilot --output ../pilot-analysis
+```
+
+- `plan` writes a new directory without calling a provider: a public study on `--nodes` interior nodes (default 3) and `node-00`, every arm's instruments and `pilot.json`. `--forecast`, `--profile`, `--profiles` and `--samples` change its inputs. The plan is never imported.
+- `collect` requires `--dry-run` or `--live` and behaves like any contextual collection (section 3); `--arm` collects one arm, and `--answers` uses an answer table. At the default rule and the `example` profile's 15 respondents, each arm makes 240 initial calls per scenario, or 720 per scenario for the three arms, so a six-scenario pilot freezes 4,320 initial calls, before follow-up calls and retries.
+- `analyse` replays the captures and writes `pilot.md`, which defines every statistic and verdict, and `pilot.csv` into a new directory.
+
+The verdicts are screens chosen as reading aids, not tests. The noise floor is the standard deviation of the log answer between one model's samples on one node. At the default rule with 15 respondents and the same noise in every group, the fitted change over the range has a standard error of about 0.35 noise floors and the placebo log ratio one of about 0.18; more samples per model (`--samples`) tighten a verdict.
+
 #### Hypothetical frontier lab study
 
-[`config/studies/hypothetical-frontier-lab/`](config/studies/hypothetical-frontier-lab/) stipulates the study's lab (`POP-HYPOTHETICAL-LAB`): `context.json` defines the lab, its deployments and their path-linked scales, and `public-assembly-assumptions.json` holds the assembly rationales. The context's period cutoffs equal the forecast template's as-of date, so refresh both together. [`authored-source/`](config/studies/hypothetical-frontier-lab/authored-source/) holds the bundle's recipe and assumption register. The recipe's paths resolve beside it, so stage it in one directory with copies of `data/capability/epoch_eci_scores.csv`, `data/capability/epoch_eci_scores.provenance.yaml`, `data/elicitation_source_cards.yaml` and `data/threat_models.yaml` before building the bundle.
+The example in [`config/studies/hypothetical-frontier-lab/`](config/studies/hypothetical-frontier-lab/) stipulates the study's lab (`POP-HYPOTHETICAL-LAB`): `context.json` defines the lab, its deployments and their path-linked scales, and `public-assembly-assumptions.json` holds the assembly rationales. The context's period cutoffs equal the forecast template's as-of date, so refresh both together. [`authored-source/`](config/studies/hypothetical-frontier-lab/authored-source/) holds the bundle's recipe and assumption register. The recipe's paths resolve beside it, so stage it in one directory with copies of `data/capability/epoch_eci_scores.csv`, `data/capability/epoch_eci_scores.provenance.yaml`, `data/elicitation_source_cards.yaml` and `data/threat_models.yaml` before building the bundle.
 
-By hand, plan with `public-study` at `--profile example` and `--nodes 15`, with the committed forecast template, this directory's context and assumptions, and `--scenario all`: 32 contexts. Collect, validate and import. Lab loss is one of the two reported measures, so select the lab-loss families too; naming any family replaces the default selection, so the command names the defaults as well:
+The hypothetical-lab study's bundle copies [`data/elicitation_source_cards.yaml`](data/elicitation_source_cards.yaml) and [`data/threat_models.yaml`](data/threat_models.yaml). Its assumption register is empty: its assumptions are in [`assumptions.md`](assumptions.md) and its stipulations in the study's own files.
+
+The `example` profile uses three frontier LLMs, from OpenAI, Anthropic and xAI, with five samples each.
+
+By hand, plan with `public-study` at `--profile example` and `--nodes 15`, with the committed forecast template, this directory's context and assumptions, and `--scenario all`: 32 contexts. Collect, validate and import, adding any [variant studies](#variant-studies). Lab loss is one of the two reported measures, so select the lab-loss families too; naming any family replaces the default selection, so the command names the defaults as well:
 
 ```bash
 uv run --frozen catmodel setup import \
@@ -118,15 +175,17 @@ uv run --frozen catmodel setup import \
   --output hypothetical-frontier-lab-setup
 ```
 
-Two default families need variant studies. `exposure_scale` halves and doubles every path-linked scale, and `safeguard_level` (`POP-SAFEGUARD-LEVEL`) replaces the stipulated safeguards with the `weaker` or `stronger` level of the context's `safeguard_levels`. Each variant is its own public study on the headline study's embedded rule, at three samples per model:
+##### Example assumptions and limitations
 
-1. Plan it with the same `public-study` command plus `--variant half`, `double`, `weaker` or `stronger`, into its own directory, with `--nodes` at `(n − 1)/2`: 7 for a 15-node study. The default, 3, suits the default 7.
-2. Collect its whole plan with `collect --study`, one study at a time, because each collection takes every model's full ceiling.
-3. Validate each capture and add `--variant-study <directory>/public-study.json` to the import.
+The hypothetical-lab study describes a stipulated lab, not an actual company (`POP-HYPOTHETICAL-LAB`). Its deployments, their scales, its safeguards and its place at the public frontier are all stipulations (`POP-SAFEGUARD-LEVEL`). Its deployment scales grow with a trajectory's capability progress, up to three times their growth on the median path; that link is a judgment.
 
-Import refuses a variant study whose forecast, period, nodes or instruments do not match the headline study's. It measures each variant arm against the headline captures reweighted to the embedded rule (`exposure_scale::embedded_control`, `safeguard_level::embedded_control`).
+Each safeguard level changes scope, permissions and the lab's own monitoring together. No level changes who reviews an output or action, because the taxonomy assigns an incident to a scenario by that review and a level that changed it would move incidents between scenarios: safeguards that work by requiring human approval are in no level. The stipulated safeguards describe what leading labs publish about their practice and cite no source. The stronger level is the strictest safeguards that the roster labs' published safety frameworks describe, most of which those documents attach to capability thresholds that have not been reached: it is a posture that no lab is known to run. Neither level changes who uses the lab's models or how much, so holding a model back, the strongest measure those frameworks name, is in no level (`POP-SAFEGUARD-LEVEL`).
 
-#### Running the hypothetical-lab study
+The three fastest of this study's 15 trajectory nodes put the frontier 65 to 78 ECI points above its as-of level in 14 months. The year before brought 18. They carry under 1% of the forecast's weight, yet a loss growing like the fourth power of progress takes 20% of its EAL from them.
+
+Between the slowest and the fastest trajectory a direct question differs in about 0.3% of its characters ([example](docs/example-questions/fastest-trajectory.diff)).
+
+##### Running the hypothetical-lab study
 
 `scripts/run_hypothetical_lab_study.py` plans, dry-runs or collects the study end to end. As configured, the study is the 15-node headline study with the two safeguard-level variant studies, at the `example` profile:
 
@@ -153,56 +212,13 @@ The script needs:
 - A clean committed Git clone installed in place, with `uv sync --frozen` or `pip install -e .` (then `python` replaces `uv run --frozen python`), and a new output directory outside it: the bundle build refuses a dirty tree.
 - For a live run, an API key for every model of the profile, in the environment or in a `.env` file in the working directory (`.env.example` lists the variables). The provider access must allow risk-assessment questions about chemical, biological, radiological and nuclear weapons, attacks on critical infrastructure and other catastrophic misuse. A provider may still refuse some answers: collection goes on, and import leaves a model out of a scenario it does not answer ([section 4](#4-build-a-setup-and-run-it)).
 
+`--scenario ID` selects scenarios (repeatable), and without `--variant` the runner accepts `--nodes 3` for a small study.
+
 **Size.** The 15-node headline study has 32 contexts, in each of which the example profile's 15 respondents (three models, five samples) answer 78 initial questions: 37,440 initial calls. Each variant study adds 16 contexts with 9 respondents: 11,232 initial calls. The dry run above therefore freezes 59,904; allow about a quarter of an hour on four cores and 4 GB of disk. A live run sends about one and a half times as many calls (section 2), less what an answer table holds; [Choosing the worker count](#choosing-the-worker-count) gives the memory and disk its run takes.
 
 **Resuming.** Rerun the same command with `--resume`; with `--live` it also continues a dry run's directory. Collections resume from their stored calls (section 3). Any other step is skipped when its output exists, validates and was built from the same request, which a record beside it holds (`<output>.request.json`). A changed request, such as another `--nodes`, an added variant or a changed committed input, needs a new output directory. Move aside an output that does not validate. To import a collected study again with other comparison families, move `setup/` and the outputs built from it (`model-run/`, `summary/`, `export/`) aside and rerun with `--resume` and the families: the plans and collections are kept.
 
 **What repeats.** Every step but collection is deterministic ([determinism](ARCHITECTURE.md#determinism)); providers do not guarantee repeatable sampling.
-
-##### A small study
-
-A few scenarios on three trajectory nodes, asked once of one model, are planned, collected, imported and run with the same commands. Write a profiles file whose profile has one model and `samples_per_question: 1` ([Model profiles](#model-profiles)), and build a source bundle as above or reuse the one a dry run of the script wrote. Then:
-
-```sh
-export CATMODEL_PROFILES=<profiles.yaml>
-uv run --frozen catmodel --profile <profile> capability-forecast public-study \
-  --source-bundle <source-bundle> \
-  --forecast data/capability/public-frontier-forecast-template.json \
-  --context config/studies/hypothetical-frontier-lab/context.json \
-  --scenario <scenario-id> --scenario <scenario-id> \
-  --assumptions config/studies/hypothetical-frontier-lab/public-assembly-assumptions.json \
-  --nodes 3 --output <study>
-uv run --frozen catmodel --profile <profile> capability-risk collect \
-  --study <study>/public-study.json --source-bundle <source-bundle> --dry-run
-uv run --frozen catmodel --profile <profile> capability-risk collect \
-  --study <study>/public-study.json --source-bundle <source-bundle>
-uv run --frozen catmodel setup import \
-  --study <study>/public-study.json --setup-id <setup-id> --output <setup>
-uv run --frozen catmodel run --setup <setup> --output <run>
-uv run --frozen catmodel results summary \
-  --results <run>/results.json --output <summary>
-```
-
-Three nodes and the no-progress node make eight contexts, so two scenarios ask 32 initial questions of one respondent. The first `collect` freezes them for reading and the second sends them. With one model and one sample, the leave-one-out comparison and the respondent-sampling standard errors are unavailable, and a three-node study cannot have variant studies.
-
-`scripts/run_hypothetical_lab_study.py` runs the same chain in one command: `--scenario ID`, which repeats, selects scenarios, and without `--variant` it accepts `--nodes 3`. `scripts/offline_demo.py` runs it offline on synthetic answers.
-
-#### Conditioning pilot
-
-An optional check, before a full collection, of whether respondents' answers move with the capability trajectory, and with what in it ([limitation 6](docs/limitations.md#6-the-capability-forecast-rests-on-few-releases)). `scripts/conditioning_pilot.py` asks a few scenarios on a small node rule in three arms: `reference`, each question as planned; `fixed_scale`, every path-linked deployment scale at its median-path level on every node; and `placebo`, the trajectory table's lab columns in reverse order, which carries no information.
-
-```sh
-uv run --frozen python scripts/conditioning_pilot.py plan ../pilot --source-bundle ../hfl-dry-run/source-bundle --context config/studies/hypothetical-frontier-lab/context.json --scenario fraud_individuals --scenario output_reliance_software
-uv run --frozen python scripts/conditioning_pilot.py collect ../pilot --dry-run
-uv run --frozen python scripts/conditioning_pilot.py collect ../pilot --live
-uv run --frozen python scripts/conditioning_pilot.py analyse ../pilot --output ../pilot-analysis
-```
-
-- `plan` writes a new directory without calling a provider: a public study on `--nodes` interior nodes (default 3) and `node-00`, every arm's instruments and `pilot.json`. `--forecast`, `--profile`, `--profiles` and `--samples` change its inputs. The plan is never imported.
-- `collect` requires `--dry-run` or `--live` and behaves like any contextual collection (section 3); `--arm` collects one arm, and `--answers` uses an answer table. At the default rule and the `example` profile's 15 respondents, each arm makes 240 initial calls per scenario, or 720 per scenario for the three arms, so a six-scenario pilot freezes 4,320 initial calls, before follow-up calls and retries.
-- `analyse` replays the captures and writes `pilot.md`, which defines every statistic and verdict, and `pilot.csv` into a new directory.
-
-The verdicts are screens chosen as reading aids, not tests. The noise floor is the standard deviation of the log answer between one model's samples on one node. At the default rule with 15 respondents and the same noise in every group, the fitted change over the range has a standard error of about 0.35 noise floors and the placebo log ratio one of about 0.18; more samples per model (`--samples`) tighten a verdict.
 
 ## 3. Collection settings and validation
 
@@ -263,7 +279,7 @@ Memory grows with the requests in flight and the contexts being collected: allow
 
 ### Model profiles
 
-Every command that builds or collects an instrument reads its respondent models and collection settings from one profile of a profiles file. `catmodel --profile` names the profile. The file is the one that the `CATMODEL_PROFILES` environment variable names, else AIUC's example, [`data/example_model_profiles.yaml`](data/example_model_profiles.yaml). Its `example` profile is the hypothetical-lab study's panel: three frontier LLMs, from OpenAI, Anthropic and xAI, with five samples each. Other studies should bring their own file:
+Every command that builds or collects an instrument reads its respondent models and collection settings from one profile of a profiles file. `catmodel --profile` names the profile. The file is the one that the `CATMODEL_PROFILES` environment variable names, else AIUC's example, [`data/example_model_profiles.yaml`](data/example_model_profiles.yaml). Use a profiles file of your own to choose the panel:
 
 ```yaml
 profiles:
