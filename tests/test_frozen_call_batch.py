@@ -29,8 +29,14 @@ from catmodel.frozen_calls import (
 )
 from catmodel.llm import litellm_provider
 from catmodel.llm.litellm_provider import RESENDS, LiteLLMProvider
+from catmodel.llm.litellm_provider import http_client as litellm_http_client
 from catmodel.llm.transport import LLMProvider
-from test_support.llm_fakes import FakeStream, answer_chunks, chunk
+from test_support.llm_fakes import (
+    BackgroundRunServer,
+    FakeStream,
+    answer_chunks,
+    chunk,
+)
 
 
 class Count(BaseModel):
@@ -272,7 +278,7 @@ def test_a_transient_failure_fails_only_its_call_and_a_rerun_sends_it_again(
     run = tmp_path / "run"
     outcomes = _collect(run, calls, providers, _execution("model-a"))
     assert outcomes == [
-        FrozenCallOutcome(provider_failed=True),
+        FrozenCallOutcome(provider_failed=True, sendable_again=True),
         FrozenCallOutcome(answer=Count(value=3)),
     ]
     assert api.asked.count("call-flaky") == RESENDS + 1
@@ -320,9 +326,14 @@ def test_a_call_at_its_stored_failure_limit_is_refused_before_sending(
     calls = [_call("call-flaky")]
     providers = [_provider("model-a")]
     run = tmp_path / "run"
-    for _ in range(PROVIDER_FAILURES_PER_CALL):
+    for stored in range(1, PROVIDER_FAILURES_PER_CALL + 1):
         outcomes = _collect(run, calls, providers, _execution("model-a"))
-        assert outcomes == [FrozenCallOutcome(provider_failed=True)]
+        assert outcomes == [
+            FrozenCallOutcome(
+                provider_failed=True,
+                sendable_again=stored < PROVIDER_FAILURES_PER_CALL,
+            )
+        ]
     sent = len(api.asked)
     with pytest.raises(ValueError, match="most one call may store"):
         _collect(run, calls, providers, _execution("model-a"))
@@ -394,3 +405,55 @@ def test_an_answer_table_answers_a_second_batch_without_sending(tmp_path, monkey
         next((tmp_path / "again").glob("calls/*/attempt-001.json")).read_bytes()
     )
     assert row["reused_from_answer_table"] is True
+
+
+def test_only_the_batch_s_own_stored_calls_gate_collection(tmp_path, monkeypatch):
+    """The stored-failure refusal reads only the batch's calls: a malformed
+    record of some other call in the run directory blocks nothing."""
+    api = _api(monkeypatch, {"call-count": _answers('{"value": 3}')})
+    run = tmp_path / "run"
+    other = run / "calls" / ("f" * 64)
+    other.mkdir(parents=True)
+    (other / "attempt-001.json").write_bytes(b"not a JSON record {")
+    outcomes = _collect(
+        run, [_call("call-count")], [_provider("model-a")], _execution("model-a")
+    )
+    assert outcomes == [FrozenCallOutcome(answer=Count(value=3))]
+    assert api.asked == ["call-count"]
+
+
+def test_a_stopped_batch_cancels_the_server_side_runs_it_opened(tmp_path, monkeypatch):
+    """A systematic failure cancels the batch's other calls locally and their
+    background runs at the provider, so a stopped batch leaves no billable
+    run behind, with no wrapper around the batch."""
+    monkeypatch.setattr(litellm_provider, "POLL_SECONDS", 0.05)
+    monkeypatch.setattr(litellm_provider, "_BACKOFF_SECONDS", 0.0)
+    monkeypatch.setattr(litellm_provider, "http_client", litellm_http_client)
+    for entry_point in ("aresponses", "aget_responses", "acancel_responses"):
+        monkeypatch.setattr(
+            litellm_provider, entry_point, getattr(litellm, entry_point)
+        )
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "127.0.0.1,localhost")
+    # The server holds every submitted run open and refuses the second
+    # submission with a 401, half a second late.
+    with BackgroundRunServer(
+        lambda _instructions, _question: '{"value": 3}', hold=True, reject_after=1
+    ) as server:
+        provider = cast(
+            LLMProvider,
+            LiteLLMProvider(
+                api_key="sk-offline",
+                provider_name="openai",
+                model="model-a",
+                max_concurrent=4,
+                reasoning_effort="low",
+                api_base=server.url,
+            ),
+        )
+        calls = [_call("call-held"), _call("call-denied")]
+        with pytest.raises(ProviderFailed) as caught:
+            _collect(tmp_path / "run", calls, [provider], _execution("model-a"))
+        assert not caught.value.transient
+        assert len(server.submitted) == 1
+        assert server.cancelled == server.submitted

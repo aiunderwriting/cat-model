@@ -199,7 +199,6 @@ def run_calibration_collection(
 
     from catmodel.config import settings
     from catmodel.llm.factory import build_providers
-    from catmodel.llm.transport import with_open_runs_cancelled
 
     providers = build_providers(
         selected,
@@ -214,15 +213,14 @@ def run_calibration_collection(
         )
         for question, request in zip(questions, requests, strict=True)
     ]
+    # The batch cancels the server-side runs it leaves open itself.
     outcomes = asyncio.run(
-        with_open_runs_cancelled(
-            collect_frozen_calls(
-                calls,
-                run_directory=run_directory,
-                providers=providers,
-                execution=execution,
-                answers=table,
-            )
+        collect_frozen_calls(
+            calls,
+            run_directory=run_directory,
+            providers=providers,
+            execution=execution,
+            answers=table,
         )
     )
     incomplete = [
