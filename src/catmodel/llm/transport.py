@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from collections.abc import Awaitable, Callable, Generator
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from typing import Any, Literal, Protocol, runtime_checkable
 
 import httpx
@@ -181,29 +182,56 @@ async def await_with_hard_timeout[T](
 
 _OPEN_RUNS: dict[str, Callable[[], Awaitable[object]]] = {}
 """Server-side runs submitted and not yet seen to end, by provider and run
-id, with the call that cancels each."""
+id, with the call that cancels each: the process's shared registry, used
+wherever ``scoped_open_runs`` has not installed one of its own."""
+
+_SCOPED_OPEN_RUNS: ContextVar[dict[str, Callable[[], Awaitable[object]]] | None] = (
+    ContextVar("scoped_open_runs", default=None)
+)
+
+
+def _open_run_registry() -> dict[str, Callable[[], Awaitable[object]]]:
+    scoped = _SCOPED_OPEN_RUNS.get()
+    return _OPEN_RUNS if scoped is None else scoped
+
+
+@contextmanager
+def scoped_open_runs() -> Generator[None]:
+    """Give the current context its own open-run registry.
+
+    Runs submitted while it is installed are recorded there, and tasks
+    started inside inherit it (``contextvars``), so this context's
+    ``cancel_open_runs`` cancels those runs alone and another context's
+    cancellation does not touch them. Install it around one collection that
+    shares its process with others, such as a batch of frozen calls."""
+    token = _SCOPED_OPEN_RUNS.set({})
+    try:
+        yield
+    finally:
+        _SCOPED_OPEN_RUNS.reset(token)
 
 
 def open_run(key: str, cancel: Callable[[], Awaitable[object]]) -> None:
     """Record a submitted server-side run until ``close_run``."""
-    _OPEN_RUNS[key] = cancel
+    _open_run_registry()[key] = cancel
 
 
 def close_run(key: str) -> None:
     """Forget a run the provider reported ended."""
-    _OPEN_RUNS.pop(key, None)
+    _open_run_registry().pop(key, None)
 
 
 async def cancel_open_runs(timeout_seconds: float = 30.0) -> None:
-    """Cancel every server-side run still open.
+    """Cancel every server-side run still open in this context's registry.
 
     A run outlives the request that submitted it when the request reached
     its deadline, was cancelled with its study or was interrupted; the
     provider would keep generating, and billing, it. Await this before the
     event loop that ran the requests closes (``with_open_runs_cancelled``).
     """
-    runs = dict(_OPEN_RUNS)
-    _OPEN_RUNS.clear()
+    registry = _open_run_registry()
+    runs = dict(registry)
+    registry.clear()
     if not runs:
         return
     tasks = {asyncio.ensure_future(cancel()): key for key, cancel in runs.items()}
