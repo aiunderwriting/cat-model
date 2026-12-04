@@ -95,6 +95,7 @@ The layers follow, top first. Within a package, modules whose names say what the
 
 - `contextual_collection`: collection of one instrument or a whole study, asking each leaf the questions its paths in `catmodel.elicitation.question_flow` yield.
 - `frozen_call_collection` and `collection_scheduler`: one call collected with strict parsing and retries, and one rate-adaptive lane per model.
+- `frozen_call_batch`: `collect_frozen_calls`, a caller-supplied batch of frozen calls, each with its own request, parser and response model, collected through one lane per model with one outcome per call; the calibration collects through it.
 - `collection_workers`: a study's contexts divided among collector processes, each with its share of every model's ceiling, because one process serves its requests on one CPU core.
 - `answer_table`: the append-only store of provider responses that a collection reads before each request and adds to after it.
 
