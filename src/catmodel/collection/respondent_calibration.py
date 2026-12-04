@@ -54,7 +54,6 @@ from catmodel.json_io import require_marker, strict_json_loads
 if TYPE_CHECKING:
     from catmodel.config import ExecutionSettings, ProfilesFile
     from catmodel.llm.models import ModelSpec
-    from catmodel.llm.transport import LLMProvider
 
 
 _INSTRUMENT_FILE = "calibration-instrument.json"
@@ -148,51 +147,6 @@ def _freeze_collection(
         freeze_json(path, request)
 
 
-async def _collect_requests(
-    *,
-    questions: tuple[CalibrationQuestion, ...],
-    requests: list[dict[str, Any]],
-    run_directory: Path,
-    providers: list[LLMProvider],
-    execution: ExecutionSettings,
-    answers: AnswerTable | None = None,
-) -> list[CalibrationAnswer | None]:
-    """Collect the calibration's batch through ``collect_frozen_calls``,
-    keeping the calibration's own error on an incomplete collection."""
-    calls = [
-        FrozenCall(
-            request=request,
-            parse_answer=partial(parse_calibration_answer, question=question),
-            response_model=CalibrationAnswer,
-        )
-        for question, request in zip(questions, requests, strict=True)
-    ]
-    outcomes = await collect_frozen_calls(
-        calls,
-        run_directory=run_directory,
-        providers=providers,
-        execution=execution,
-        answers=answers,
-    )
-    failed = [
-        frozen_call_key(call.request)
-        for call, outcome in zip(calls, outcomes, strict=True)
-        if outcome.provider_failed
-    ]
-    if failed:
-        raise ValueError(
-            "Collection incomplete: " + provider_failure_report(run_directory, failed)
-        )
-    collected: list[CalibrationAnswer | None] = []
-    for outcome in outcomes:
-        if outcome.answer is not None and not isinstance(
-            outcome.answer, CalibrationAnswer
-        ):
-            raise TypeError("calibration parser returned the wrong response model")
-        collected.append(outcome.answer)
-    return collected
-
-
 def run_calibration_collection(
     *,
     instrument: CalibrationInstrument,
@@ -252,11 +206,18 @@ def run_calibration_collection(
         api_keys=settings.provider_api_keys(),
         concurrency_limits=execution.concurrency_by_model,
     )
-    collected = asyncio.run(
+    calls = [
+        FrozenCall(
+            request=request,
+            parse_answer=partial(parse_calibration_answer, question=question),
+            response_model=CalibrationAnswer,
+        )
+        for question, request in zip(questions, requests, strict=True)
+    ]
+    outcomes = asyncio.run(
         with_open_runs_cancelled(
-            _collect_requests(
-                questions=questions,
-                requests=requests,
+            collect_frozen_calls(
+                calls,
                 run_directory=run_directory,
                 providers=providers,
                 execution=execution,
@@ -264,6 +225,23 @@ def run_calibration_collection(
             )
         )
     )
+    incomplete = [
+        frozen_call_key(call.request)
+        for call, outcome in zip(calls, outcomes, strict=True)
+        if outcome.provider_failed
+    ]
+    if incomplete:
+        raise ValueError(
+            "Collection incomplete: "
+            + provider_failure_report(run_directory, incomplete)
+        )
+    collected: list[CalibrationAnswer | None] = []
+    for outcome in outcomes:
+        if outcome.answer is not None and not isinstance(
+            outcome.answer, CalibrationAnswer
+        ):
+            raise TypeError("calibration parser returned the wrong response model")
+        collected.append(outcome.answer)
     result = CalibrationArtifact(
         instrument_sha256=instrument.digest(),
         collection_plan_sha256=canonical_json_sha256(plan),
