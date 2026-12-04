@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable
+from contextlib import suppress
 from typing import Any, cast
 
 import litellm
@@ -457,3 +459,69 @@ def test_a_stopped_batch_cancels_the_server_side_runs_it_opened(tmp_path, monkey
         assert not caught.value.transient
         assert len(server.submitted) == 1
         assert server.cancelled == server.submitted
+
+
+def _background_provider(model: str, api_base: str) -> LLMProvider:
+    return cast(
+        LLMProvider,
+        LiteLLMProvider(
+            api_key="sk-offline",
+            provider_name="openai",
+            model=model,
+            max_concurrent=4,
+            reasoning_effort="low",
+            api_base=api_base,
+        ),
+    )
+
+
+def test_a_finished_batch_cancels_only_the_runs_its_own_calls_opened(
+    tmp_path, monkeypatch
+):
+    """Two batches share one event loop: one completing, one still polling a
+    held background run. The finished batch's cleanup leaves the other's run
+    open; cancelling the waiting batch then cancels its own run."""
+    monkeypatch.setattr(litellm_provider, "POLL_SECONDS", 0.05)
+    monkeypatch.setattr(litellm_provider, "_BACKOFF_SECONDS", 0.0)
+    monkeypatch.setattr(litellm_provider, "http_client", litellm_http_client)
+    for entry_point in ("aresponses", "aget_responses", "acancel_responses"):
+        monkeypatch.setattr(
+            litellm_provider, entry_point, getattr(litellm, entry_point)
+        )
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "127.0.0.1,localhost")
+    answer = '{"value": 3}'
+    with (
+        BackgroundRunServer(lambda _i, _q: answer, hold=True) as held,
+        BackgroundRunServer(lambda _i, _q: answer) as quick,
+    ):
+
+        async def scenario() -> None:
+            waiting = asyncio.ensure_future(
+                collect_frozen_calls(
+                    [_call("call-held", "model-a")],
+                    run_directory=tmp_path / "a",
+                    providers=[_background_provider("model-a", held.url)],
+                    execution=_execution("model-a"),
+                )
+            )
+            deadline = time.monotonic() + 30
+            while not held.submitted:
+                assert time.monotonic() < deadline, "the held run was never submitted"
+                await asyncio.sleep(0.01)
+            done = await collect_frozen_calls(
+                [_call("call-quick", "model-b")],
+                run_directory=tmp_path / "b",
+                providers=[_background_provider("model-b", quick.url)],
+                execution=_execution("model-b"),
+            )
+            assert done == [FrozenCallOutcome(answer=Count(value=3))]
+            # The finished batch cancelled nothing of the waiting batch's.
+            assert held.cancelled == [] and not waiting.done()
+            waiting.cancel()
+            with suppress(asyncio.CancelledError):
+                await waiting
+
+        asyncio.run(scenario())
+        # The cancelled batch cancelled its own run on its way out.
+        assert held.cancelled == held.submitted and len(held.submitted) == 1

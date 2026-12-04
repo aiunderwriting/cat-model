@@ -24,7 +24,7 @@ from catmodel.collection.frozen_call_collection import (
 )
 from catmodel.frozen_calls import PROVIDER_FAILURES_PER_CALL, frozen_call_key
 from catmodel.json_io import strict_json_loads
-from catmodel.llm.transport import with_open_runs_cancelled
+from catmodel.llm.transport import scoped_open_runs, with_open_runs_cancelled
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -73,9 +73,18 @@ def _first(error: BaseException) -> BaseException:
 
 def _stored_provider_failures(run_directory: Path, key: str) -> int:
     """How many stored attempts of one call failed at the provider, counted
-    as ``failed_calls`` counts them but reading only that call's records."""
+    as ``failed_calls`` counts them but reading only that call's records,
+    behind the path checks ``collect_frozen_call`` makes."""
     call = run_directory / "calls" / key
-    if call.is_symlink() or not call.is_dir():
+    if (
+        (run_directory / "calls").is_symlink()
+        or call.is_symlink()
+        or not call.resolve().is_relative_to(run_directory.resolve())
+    ):
+        raise ValueError(
+            "frozen call paths cannot follow symbolic links or escape their run"
+        )
+    if not call.is_dir():
         return 0
     rows = sorted(call.glob("attempt-*.json"))
     if any(row.is_symlink() for row in rows):
@@ -120,11 +129,11 @@ async def collect_frozen_calls(
     refused before anything is sent and needs a new run directory; what the
     directory stores for other calls is not read.
 
-    However the batch ends, every server-side run this process still holds
-    open is then cancelled (``with_open_runs_cancelled``), so a cancelled or
-    failed batch leaves no billable run behind. That cancellation is
-    process-wide, so do not run a batch beside another collection's live
-    requests on one event loop.
+    However the batch ends, every server-side run its own calls still hold
+    open is then cancelled (``with_open_runs_cancelled`` over the batch's own
+    registry, ``scoped_open_runs``), so a cancelled or failed batch leaves no
+    billable run behind, and a batch that shares its process with other
+    collections cancels only its own runs.
 
     The batch is read back without a provider one call at a time: replaying a
     call's stored records (``replay_call`` over the run directory's files,
@@ -199,4 +208,5 @@ async def collect_frozen_calls(
             raise _first(failure) from None
         return [task.result() for task in tasks]
 
-    return await with_open_runs_cancelled(together())
+    with scoped_open_runs():
+        return await with_open_runs_cancelled(together())
