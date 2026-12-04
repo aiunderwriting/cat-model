@@ -129,11 +129,14 @@ async def collect_frozen_calls(
     refused before anything is sent and needs a new run directory; what the
     directory stores for other calls is not read.
 
-    However the batch ends, every server-side run its own calls still hold
-    open is then cancelled (``with_open_runs_cancelled`` over the batch's own
-    registry, ``scoped_open_runs``), so a cancelled or failed batch leaves no
-    billable run behind, and a batch that shares its process with other
-    collections cancels only its own runs.
+    However the batch ends, it then asks the provider to cancel every
+    server-side run its own calls registered and still hold open
+    (``with_open_runs_cancelled`` over the batch's own registry,
+    ``scoped_open_runs``). That cleanup is best effort: a run is registered
+    only once the provider answered its submission, and a cancellation that
+    fails or goes unanswered is logged, not raised (``cancel_open_runs``). A
+    batch that shares its process with other collections touches only its
+    own runs.
 
     The batch is read back without a provider one call at a time: replaying a
     call's stored records (``replay_call`` over the run directory's files,
@@ -151,11 +154,15 @@ async def collect_frozen_calls(
     keys = [frozen_call_key(call.request) for call in calls]
     if len(set(keys)) != len(keys):
         raise ValueError("a batch cannot collect one frozen call twice")
-    final = sorted(
-        key
-        for key in keys
-        if _stored_provider_failures(run_directory, key) >= PROVIDER_FAILURES_PER_CALL
-    )
+    final = []
+    for key in keys:
+        # Reading a call's stored attempts holds the event loop: one call per
+        # iteration, with the loop served in between, so exchanges another
+        # collection has in flight are read while a large batch resumes.
+        await asyncio.sleep(0)
+        if _stored_provider_failures(run_directory, key) >= PROVIDER_FAILURES_PER_CALL:
+            final.append(key)
+    final.sort()
     if final:
         raise ValueError(
             f"{len(final)} calls of the batch failed at the provider "

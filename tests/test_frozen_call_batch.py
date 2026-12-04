@@ -505,9 +505,11 @@ def test_a_finished_batch_cancels_only_the_runs_its_own_calls_opened(
                     execution=_execution("model-a"),
                 )
             )
+            # The first poll proves the client read the submission reply, so
+            # the run is registered in the waiting batch's registry.
             deadline = time.monotonic() + 30
-            while not held.submitted:
-                assert time.monotonic() < deadline, "the held run was never submitted"
+            while not held.polled:
+                assert time.monotonic() < deadline, "the held run was never polled"
                 await asyncio.sleep(0.01)
             done = await collect_frozen_calls(
                 [_call("call-quick", "model-b")],
