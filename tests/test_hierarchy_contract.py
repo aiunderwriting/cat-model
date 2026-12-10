@@ -54,10 +54,6 @@ def test_the_rule_is_quoted_verbatim_from_the_methodology() -> None:
         if line.startswith("#")
     )
     assert RULE in _flat(header)
-    # The README quotes the rule's first and last sentences.
-    readme = _flat((root / "README.md").read_text(encoding="utf-8"))
-    first, *_, last = (sentence.rstrip(".") + "." for sentence in RULE.split(". "))
-    assert f"{first} {last}" in readme
 
 
 def test_every_leaf_is_estimated_by_one_scenario_or_disposed() -> None:

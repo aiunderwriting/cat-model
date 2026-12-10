@@ -17,4 +17,4 @@ sed -E 's/(\*\*Analysis:\*\* `)[0-9a-f]{12}(`)/\1<analysis>\2/' \
   /tmp/golden-summary/summary.md > tests/fixtures/summary/golden-poisson-summary.md
 ```
 
-The snapshot is what a reader of the README sees, withheld tail statistics included: the README says how many there are and why, and `tests/test_golden_poisson.py` checks that count and the summary's other statements against this file. The two tail levels the example derives by hand, 0.95 and 0.98, are not in it; the same test checks them numerically in a replay of the run.
+The snapshot is what a reader of the README sees, withheld tail statistics included: the README says how many there are and why. The two tail levels the example derives by hand, 0.95 and 0.98, are not in it; `tests/test_golden_poisson.py` checks them numerically in a replay of the run.
