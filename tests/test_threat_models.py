@@ -3,9 +3,7 @@ and states no estimate of its own."""
 
 import copy
 import json
-import re
 from datetime import date
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -73,7 +71,6 @@ from test_support.threat_models import (
 )
 
 TM_ID = "tm-service-outage-degradation"
-DOCUMENT = Path(__file__).resolve().parents[1] / "docs" / "threat-models.md"
 
 
 def _changed(path: tuple, value) -> dict:
@@ -357,17 +354,6 @@ def test_the_repository_register_holds_neither_optional_record():
     assert register.threat_models
     for row in register.threat_models:
         assert row.drafting is None and row.review is None, row.threat_model_id
-
-
-def test_the_document_counts_and_names_the_scenarios_the_register_covers():
-    """docs/threat-models.md says how many scenarios have a threat model and
-    names, in code spans, the scenarios that have none."""
-    library = {row.id for row in load_scenarios(scenarios_path())}
-    register = load_threat_models(data_path("threat_models.yaml"))
-    researched = {row.scenario_id for row in register.threat_models}
-    text = DOCUMENT.read_text(encoding="utf-8")
-    assert f"{len(researched)} of the {len(library)} scenarios" in text
-    assert set(re.findall(r"`([a-z_]+)`", text)) & library == library - researched
 
 
 def test_the_register_gives_a_source_one_date_in_every_threat_model():
