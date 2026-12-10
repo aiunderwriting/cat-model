@@ -81,8 +81,7 @@ The table groups every test file by the part of the pipeline it mainly
 exercises; the [package map](ARCHITECTURE.md#package-map) describes each
 package. A name ending in `*` stands for every file with that prefix. Many
 files also exercise `catmodel.contracts` and the packages on either side of
-their own. `tests/test_testing_guide.py` fails when a test file is missing from
-the table or listed twice, so add a new file to its row.
+their own.
 
 | Area | Code | Test files (`tests/test_<name>.py`) |
 | --- | --- | --- |
@@ -98,7 +97,7 @@ the table or listed twice, so add a new file to its row.
 | Simulation | `catmodel.simulation` | `aggregate_lab_loss`, `annual_lab_business_loss`, `cap_aware_scaled_sampling`, `capability_eal_precision`, `capability_mixture`, `capability_runtime`, `capability_storage`, `capped_lab_quadrature`, `compiled_incident_authority`, `component_amount_laws`, `component_identity`, `count_law_oracles`, `dependence_bracket`, `episode_transform`, `execution_budget`, `focused_zero_precision`, `incident_*`, `lab_loss`, `parameter_ranks`, `partial_financial_mapping`, `policy_terms`, `shared_financial_profiles`, `small_events`, `state_cache_identity`, `study_admission`, `study_compilation`, `study_coordinate_precision`, `study_joint_marks`, `study_numeric_range`, `study_runtime`, `study_runtime_admission`, `tail_gate`, `tail_precision` |
 | Results: reduction, summary and export | `catmodel.results` | `cap_aware_capture`, `capability_scenarios`, `capability_study_disclosures`, `comparison_view_scope`, `conditional_capture`, `draw_files`, `eal_parameter_band`, `export_center_ratio`, `export_independent`, `large_incident_plausibility`, `parallel_simulation`, `probability_weight_admission`, `reduction`, `reduction_*`, `respondent_sampling`, `results_export_curve`, `reweight_destinations`, `safeguard_capability_grid`, `scenario_contributions`, `scenario_groups`, `sensitivity_*`, `source_status_loss`, `study_capture_integrity`, `study_export`, `study_views`, `study_weight_validation`, `study_weights`, `study_workflow`, `version_markers`, `year_extension` |
 | Command line and end-to-end examples | `catmodel.cli`, `scripts/` | `cli_linear_algebra`, `cli_stages`, `collection_timing_script`, `conditioning_pilot`, `contextual_risk_cli`, `golden_poisson`, `offline_demo`, `probe_output_ceilings_script`, `run_hypothetical_lab_study`, `trace_collection_script`, `workflow_cli` |
-| Repository, packaging and shared utilities | root modules, `pyproject.toml`, workflows | `artifacts`, `check_sdist`, `code_commit_dirty_guard`, `dependency_pins`, `doc_links`, `import_contract_config`, `json_io`, `logging_repeats`, `release_invariants`, `release_wheel`, `shards`, `stored_files`, `testing_guide` |
+| Repository, packaging and shared utilities | root modules, `pyproject.toml`, workflows | `artifacts`, `check_sdist`, `code_commit_dirty_guard`, `dependency_pins`, `doc_links`, `import_contract_config`, `json_io`, `logging_repeats`, `release_invariants`, `release_wheel`, `shards`, `stored_files` |
 
 Helpers and independent oracles are in `test_support/`, and committed fixtures
 in `tests/fixtures/`.
