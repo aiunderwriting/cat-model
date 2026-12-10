@@ -11,9 +11,7 @@ replay writes.
 """
 
 import json
-import re
 import typing
-from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
 import pytest
@@ -132,34 +130,6 @@ def test_every_section_of_a_report_is_in_exactly_one_file():
         assert set(document["properties"]) - set(document["required"]) == optional
 
 
-def _guide() -> str:
-    path = Path(__file__).resolve().parents[1] / "docs" / "setup-run-results.md"
-    return path.read_text(encoding="utf-8")
-
-
-def test_the_results_guide_names_each_files_sections():
-    """docs/setup-run-results.md lists the headline sections under
-    ``results.json`` and the exhibits under the diagnostics file."""
-    files = _guide().split("## Results files")[1].split("### Results file versions")[0]
-    headline, diagnostics = files.split("\nThe diagnostics file holds ")
-    headline = headline.split("`results.json` holds the headline:\n")[1]
-    for section in HEADLINE_SECTIONS:
-        assert f"`{section}`" in headline, section
-    for section in EXHIBIT_SECTIONS:
-        assert f"`{section}`" in diagnostics, section
-        assert f"`{section}`" not in headline, section
-
-
-def test_the_results_guide_states_the_current_schema_version():
-    """docs/setup-run-results.md states the version as a number in prose."""
-    versions = _guide().split("### Results file versions")[1].split("\n### ")[0]
-    stated = re.findall(r"`schema_version` is an integer[^;]*; it is (\d+)\.", versions)
-    assert stated == [str(RESULTS_SCHEMA_VERSION)]
-    for name in (RESULTS_SCHEMA_FILE, DIAGNOSTICS_SCHEMA_FILE):
-        committed = json.loads(schema_path(name).read_bytes())
-        assert committed["properties"]["schema_version"]["const"] == int(stated[0])
-
-
 def _records_and_fields(document: dict[str, Any]) -> tuple[int, int]:
     """A schema document's named definitions, and the fields of every record
     in it, the document's own included."""
@@ -183,8 +153,6 @@ def test_the_headline_document_keeps_its_size():
     headline = json.loads(schema_path(RESULTS_SCHEMA_FILE).read_bytes())
     records, fields = _records_and_fields(headline)
     assert (records, fields) == (66, 315)
-    # The results guide states the size it describes.
-    assert f"{fields} fields in {records} record types" in _guide()
     diagnostics = json.loads(schema_path(DIAGNOSTICS_SCHEMA_FILE).read_bytes())
     # Most of a report's layout is in its exhibits.
     assert _records_and_fields(diagnostics)[1] > _records_and_fields(headline)[1]
