@@ -2,7 +2,7 @@
 
 An experimental catastrophe model for AI risk, built by [AIUC](https://aiuc.com), the Artificial Intelligence Underwriting Company.
 
-Insurers use catastrophe models to estimate how much rare, severe events could cost in a year, and how likely each amount is. This model does the same for incidents involving frontier AI: misuse that a model materially helps with, failures of the model, and conduct of the lab that built it. A panel of large language models (LLMs) judges how often incidents happen and what they cost. A simulation turns those judgments into a range of possible losses for one year, with the probability of each.
+Insurers use catastrophe models to estimate how much rare, severe events could cost in a year, and how likely each amount is. This model does the same for incidents involving a frontier AI lab's models: misuse that a model materially helps with, failures of the models, and conduct of the lab itself. A panel of large language models (LLMs) judges how often incidents happen and what they cost. A simulation turns those judgments into a range of possible losses for one year, with the probability of each.
 
 A study of a lab reports two views of the same simulated incidents:
 
@@ -10,11 +10,11 @@ A study of a lab reports two views of the same simulated incidents:
 
 **Lab loss** (`lab_loss::<lab_id>`): what the named lab pays or loses, including direct costs, fines, compensation to others and lost business.
 
-The two views overlap, since compensation the lab pays is also part of societal harm, so they are reported side by side and not added together. A setup can also request other views. The [quickstart](#quickstart) example names no lab and reports a gross loss and an insured payment, which you can check by hand.
+The two views overlap, since harm the lab compensates counts in both, so they are reported side by side and not added together. A setup can also request other views. The [quickstart](#quickstart) example names no lab and reports a gross loss and an insured payment, which you can check by hand.
 
-Every result is labeled with the kind of evidence behind it: stipulated inputs, synthetic answers from a test respondent, or LLM-elicited judgments. The label appears at the top of each summary and on every table.
+Every result is labeled with the kind of evidence behind it, such as stipulated inputs, synthetic answers from a test respondent, or LLM-elicited judgments. The label appears at the top of each summary and on every table.
 
-The software is experimental, and interfaces may change without notice. The included study covers a hypothetical frontier lab defined by stipulated inputs. Every number comes from LLM judgments, which in general cannot be backtested. See [limitations](docs/limitations.md) for how to read the outputs.
+The software is experimental, and interfaces may change without notice. The included study covers a hypothetical frontier lab defined by stipulated inputs. The judgments behind every number come from LLMs and in general cannot be backtested. See [limitations](docs/limitations.md) for how to read the outputs.
 
 ## What a result measures
 
@@ -69,7 +69,7 @@ uv run --frozen catmodel results summary \
 
 `/tmp/golden-summary/summary.md` reports an expected annual loss of USD 14: 0.5 incidents a year at USD 28 each on average. You can also [read the example output](tests/fixtures/summary/golden-poisson-summary.md) without running anything. In it:
 
-- **The first line reads "Evidence basis: stipulated inputs."** The numbers test the software.
+- **It opens with "Evidence basis: stipulated inputs."** The numbers test the software.
 - **The headline shows `gross` and `financial`:** gross loss and insured payment.
 - **17 tail statistics read `withheld`.** The simulation cannot support them, as [the derivation](config/setups/golden-poisson/README.md#tolerances-and-statuses) explains.
 - **`results.json` has status `partial`.** No sensitivity analyses ran ("0 complete, 0 partial and 18 not run"). The run did not fail.
@@ -84,7 +84,7 @@ uv run --frozen python scripts/offline_demo.py /tmp/offline-demo
 
 ## Scenario library
 
-The loss taxonomy is a tree that sorts losses by how they arise: what started the incident, what the AI did, and what caused the loss. Each scenario is one leaf. An incident is counted once, with all of the losses, under whatever caused most of them.
+The loss taxonomy is a tree that sorts losses by how they arise: what started the incident, what the AI did, and what process caused the loss. Each scenario is one leaf. An incident is counted once, with all of the losses, under the process that caused most of them.
 
 The catalog has <!-- scenario-count:cells -->32<!-- /scenario-count --> scenarios, one for each estimated leaf of the [hierarchy contract](contracts/scenarios/hierarchy-contract.yaml): <!-- scenario-count:origin.deliberate_misuse -->15<!-- /scenario-count --> under deliberate misuse, <!-- scenario-count:origin.ai_failure -->11<!-- /scenario-count --> under AI failure and <!-- scenario-count:origin.provider_conduct -->6<!-- /scenario-count --> under provider conduct. Each scenario belongs to one of <!-- scenario-count:risk_domains -->8<!-- /scenario-count --> risk domains, such as cyber, CBRN weapons and loss of control, and results also give expected annual loss by domain. Another <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> leaves are not estimated, and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> is not supported.
 
@@ -94,7 +94,7 @@ The [taxonomy guide](docs/taxonomy.md) and the [catalog](scenarios/scenario_cata
 
 - [Methodology](methodology.md): the model on one page, then the full calculation.
 - [Limitations](docs/limitations.md): what to keep in mind when reading any output.
-- [Assumption register](assumptions.md): every assumption, the evidence behind it and the sensitivity test for it.
+- [Assumption register](assumptions.md): every assumption, its evidence status and the sensitivity that challenges it.
 - [Runbook](runbook.md): commands for evidence, collection and runs.
 - [Workflow map](docs/workflows.md): every command and supported feature.
 - [Setup, run and results](docs/setup-run-results.md) and [reading results](docs/research-results.md): the files a run writes and how to read them.
