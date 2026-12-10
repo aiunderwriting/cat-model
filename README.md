@@ -94,7 +94,7 @@ The [taxonomy guide](docs/taxonomy.md) and the [catalog](scenarios/scenario_cata
 
 - [Methodology](methodology.md): the model on one page, then the full calculation.
 - [Limitations](docs/limitations.md): what to keep in mind when reading any output.
-- [Assumption register](assumptions.md): every assumption, its evidence status and its required sensitivity test.
+- [Assumption register](assumptions.md): every assumption, the evidence behind it and the sensitivity test for it.
 - [Runbook](runbook.md): commands for evidence, collection and runs.
 - [Workflow map](docs/workflows.md): every command and supported feature.
 - [Setup, run and results](docs/setup-run-results.md) and [reading results](docs/research-results.md): the files a run writes and how to read them.
