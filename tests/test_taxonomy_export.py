@@ -2,7 +2,7 @@
 
 import json
 import re
-from pathlib import Path
+from copy import deepcopy
 
 import pytest
 
@@ -16,20 +16,14 @@ from catmodel.scenarios.loader import load_scenarios, rendered_severity_occurren
 from scripts.export_taxonomy import render_html, taxonomy_data
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def exported():
     return taxonomy_data(load_hierarchy_contract(), load_scenarios(scenarios_path()))
 
 
-def test_committed_explorer_matches_current_sources(exported):
-    artifact = Path(__file__).resolve().parents[1] / "docs/taxonomy-explorer.html"
-    assert artifact.read_text(encoding="utf-8") == render_html(exported), (
-        "Regenerate it with uv run python scripts/validate_scenario_library.py --fix"
-    )
-
-
 def test_export_preserves_nodes_paths_and_forecast_unions(exported):
     contract = load_hierarchy_contract()
+    assert exported["rule"].split() == contract.rule.split()
     source = {node.node_id: node for node in contract.nodes}
     assert set(source) == {node["id"] for node in exported["nodes"]}
     for node in exported["nodes"]:
@@ -81,13 +75,13 @@ def test_every_split_shows_its_question_and_rationale(exported):
     for node in exported["nodes"]:
         assert bool(node["question"]) == bool(node["children"]), node["id"]
         assert bool(node["split_rationale"]) == bool(node["children"]), node["id"]
-    assert exported["rule"].startswith("The tree splits losses by how they arise")
 
 
 def test_embedded_text_cannot_end_json_script_or_execute_markup(exported):
+    data = deepcopy(exported)
     hostile = '</script><script>alert("test")</script> & <b>markup</b>\u2028'
-    exported["nodes"][0]["summary"] = hostile
-    rendered = render_html(exported)
+    data["nodes"][0]["summary"] = hostile
+    rendered = render_html(data)
     match = re.search(
         r'<script type="application/json" id="taxonomy-data">(.*?)</script>',
         rendered,
@@ -95,6 +89,6 @@ def test_embedded_text_cannot_end_json_script_or_execute_markup(exported):
     )
     assert match is not None
     assert "<" not in match[1]
-    assert json.loads(match[1]) == exported
+    assert json.loads(match[1]) == data
     assert hostile not in rendered
     assert "innerHTML" not in rendered

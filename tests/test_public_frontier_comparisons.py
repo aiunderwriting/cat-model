@@ -41,7 +41,6 @@ from catmodel.setup.public_study import _cap_stresses
 from catmodel.setup.rank_spread import REFERENCE_SPREAD_TAIL_FORM
 from catmodel.setup.sensitivity_catalog import (
     DEFAULT_CONTEXTUAL_FAMILIES,
-    FRONTIER_LAB_VALUE_SENSITIVITY_USD,
     FRONTIER_LAB_VALUE_USD,
     PUBLIC_STUDY_UNAVAILABLE_CHALLENGES,
     SENSITIVITY_FAMILIES,
@@ -667,12 +666,11 @@ def test_lab_loss_cap_alternatives_run_only_when_selected_and_say_so():
         "USD 1 trillion" in text and "not executed" in text
         for text in default.limitations
     )
-    lower, higher = FRONTIER_LAB_VALUE_SENSITIVITY_USD
     # The same stipulated value caps a hypothetical and a named lab.
     for inputs in (_inputs(), _inputs(lab_id="lab_b")):
         setup = _compile(inputs, comparison_families=("lab_loss_cap",))
         assert _lab_caps(law for state in setup.joint_states for law in state.laws) == {
-            FRONTIER_LAB_VALUE_USD
+            1e12
         }
         arms = {row.alternative_id: row for row in setup.alternatives}
         assert list(arms) == [
@@ -682,8 +680,8 @@ def test_lab_loss_cap_alternatives_run_only_when_selected_and_say_so():
         ]
         # Removing the value leaves the catastrophe endpoint and no other cap.
         for arm, expected in (
-            ("lab_loss_cap_lower", {lower}),
-            ("lab_loss_cap_higher", {higher}),
+            ("lab_loss_cap_lower", {3e11}),
+            ("lab_loss_cap_higher", {3e12}),
             ("lab_loss_cap_removed", {1e14, None}),
         ):
             assert _lab_caps(row.law for row in setup.overrides.of(arm)) == expected, (

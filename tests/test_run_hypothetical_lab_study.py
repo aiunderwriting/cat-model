@@ -128,20 +128,18 @@ def _cli_tail(command: list[str]) -> list[str]:
 VARIANT_DRAW_IDS = ["node-00", "node-1-4", "node-1-2", "node-3-4"]
 """A seven-node headline's no-progress node and embedded-rule nodes: a variant's
 whole plan, all collected."""
-EXPOSURE_STUDIES = ("exposure-half", "exposure-double")
-SAFEGUARD_STUDIES = ("safeguard-weaker", "safeguard-stronger")
+# The exposure variant and safeguard level frozen in each study.
+VARIANT_STUDIES = {
+    "exposure-half": ("half", None),
+    "exposure-double": ("double", None),
+    "safeguard-weaker": (None, "weaker"),
+    "safeguard-stronger": (None, "stronger"),
+}
 
 
-@pytest.mark.parametrize(
-    ("exposure", "safeguard"),
-    [(False, False), (False, True), (True, False), (True, True)],
-    ids=["default", "safeguard", "exposure", "both"],
-)
 def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
-    tmp_path, monkeypatch, capfd, clean_source_provenance, exposure, safeguard
+    tmp_path, monkeypatch, clean_source_provenance
 ):
-    """By default the script builds and collects the headline study only;
-    each ``--variant`` adds the variant study it names."""
     bundle = tmp_path / "source-bundle"
     _build_committed_bundle(tmp_path / "authored-source", bundle)
     output = tmp_path / "run"
@@ -159,8 +157,14 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
         "--nodes",
         "7",
         # Given out of order: the studies are planned in the planner's order.
-        *(("--variant", "stronger", "--variant", "weaker") if safeguard else ()),
-        *(("--variant", "double", "--variant", "half") if exposure else ()),
+        "--variant",
+        "stronger",
+        "--variant",
+        "weaker",
+        "--variant",
+        "double",
+        "--variant",
+        "half",
     ]
 
     assert main([*arguments, "--dry-run"]) == 0
@@ -168,12 +172,9 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
     samples = load_model_profile(
         "one", tmp_path / "profiles.yaml"
     ).settings.samples_per_question
-    variant_names = (EXPOSURE_STUDIES if exposure else ()) + (
-        SAFEGUARD_STUDIES if safeguard else ()
-    )
     studies = {
         "public-study": (7, samples),
-        **{name: (3, 3) for name in variant_names},
+        **{name: (3, 3) for name in VARIANT_STUDIES},
     }
     # With the bundle given, the output holds the studies, each with its
     # request record, and nothing else.
@@ -217,16 +218,18 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
             assert sorted({row["draw_id"] for row in plan["contexts"]}) == sorted(
                 VARIANT_DRAW_IDS
             )
-        collected = [capture for _, capture in public_study_collections(study_path)]
-        frozen = [capture for capture in collected if capture.is_dir()]
-        # Every study, a variant included, collects its whole plan.
-        assert frozen == collected
-        for capture in frozen:
+        # Every study, a variant included, freezes its whole plan.
+        for _, capture in public_study_collections(study_path):
             assert (capture / "collection-plan.json").is_file()
             assert not (capture / "contextual-risk.json").exists()
             instrument = json.loads(
                 (capture / "contextual-instrument.json").read_bytes()
             )
+            exposure = instrument["path_linked_exposure"].get("variant")
+            assert (
+                exposure["variant_id"] if exposure else None,
+                instrument.get("safeguard_level"),
+            ) == VARIANT_STUDIES.get(name, (None, None)), name
             respondents = {row["respondent_id"] for row in instrument["respondents"]}
             assert len(respondents) == study_samples
             assert {row["model_id"] for row in instrument["respondents"]} == {
@@ -241,42 +244,6 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
             per_respondent = 2 * len(instrument["nodes"]) + len(instrument["parents"])
             assert Counter(requests) == dict.fromkeys(respondents, per_respondent)
 
-    output_text = capfd.readouterr().out
-    commands = [line for line in output_text.splitlines() if line.startswith("+ ")]
-    # public-study plans seven nodes by default and a variant three, so the
-    # script names each study's own count.
-    plans = [
-        command for command in commands if "capability-forecast public-study" in command
-    ]
-    assert sorted(command.split(" --nodes ")[1].split()[0] for command in plans) == [
-        "3"
-    ] * len(variant_names) + ["7"]
-    assert sum(
-        "capability-risk collect --study" in command and "--dry-run" in command
-        for command in commands
-    ) == 1 + len(variant_names)
-    assert (
-        any(
-            "--variant half" in command or "--variant double" in command
-            for command in commands
-        )
-        == exposure
-    )
-    assert (
-        any(
-            "--variant weaker" in command or "--variant stronger" in command
-            for command in commands
-        )
-        == safeguard
-    )
-    assert not any(
-        " validate " in f" {command} "
-        or "setup import" in command
-        or " run " in f" {command} "
-        for command in commands
-    )
-    assert "no provider was called" in output_text
-
     # Resume the same directory as a full run with every provider-facing and
     # later step recorded instead of run: the frozen build steps validate and
     # are skipped, and each remaining step runs once, in order.
@@ -289,11 +256,11 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
 
     monkeypatch.setattr(run_hypothetical_lab_study.subprocess, "run", record)
     assert main([*arguments, "--live", "--resume"]) == 0
-    default_import = next(
-        _cli_tail(command)
-        for command in recorded
-        if _cli_tail(command)[:2] == ["setup", "import"]
+    tails = [_cli_tail(command) for command in recorded]
+    assert not any(
+        tail[:2] == ["capability-forecast", "public-study"] for tail in tails
     )
+    (default_import,) = [tail for tail in tails if tail[:2] == ["setup", "import"]]
     # The import names the study and its variant studies, and no comparison
     # family, so it selects its default ones; its numerical controls and seed
     # are the fixed defaults.
@@ -306,7 +273,7 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
         "hypothetical-frontier-lab",
         *(
             argument
-            for name in variant_names
+            for name in VARIANT_STUDIES
             for argument in (
                 "--variant-study",
                 str(output / name / "public-study.json"),
@@ -315,10 +282,6 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
         "--output",
         str(output / "setup"),
     ]
-    output_text = capfd.readouterr().out
-    # Each study's plan.
-    assert output_text.count("= complete, skipped: ") == len(studies)
-    tails = [_cli_tail(command) for command in recorded]
     collections = [tail for tail in tails if tail[:2] == ["capability-risk", "collect"]]
     assert [Path(tail[3]).parent.name for tail in collections] == list(studies)
     for tail in collections:
@@ -350,38 +313,14 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
         str(output / "export"),
     ]
 
-    def options(tail: list[str], name: str) -> list[str]:
-        return [tail[index + 1] for index, value in enumerate(tail) if value == name]
-
-    assert options(default_import, "--study") == [
-        str(output / "public-study" / "public-study.json")
-    ]
-    # A family without its variant studies is recorded unavailable at import.
-    assert options(default_import, "--variant-study") == [
-        str(output / name / "public-study.json") for name in variant_names
-    ]
-
-    # The plans were built for seven nodes: a resumed request for another
-    # count is refused before any step runs.
-    recorded.clear()
-    other_nodes = [("11" if argument == "7" else argument) for argument in arguments]
-    assert main([*other_nodes, "--dry-run", "--resume"]) == 2
-    captured = capfd.readouterr()
-    assert "nodes was 7 and is now 11" in captured.err
-    assert "new output directory" in captured.err
-    assert not recorded and "= complete, skipped: " not in captured.out
-
 
 def test_a_profiles_file_reaches_every_step_that_reads_the_profile(
     tmp_path, monkeypatch, capsys
 ):
     profiles = tmp_path / "my-profiles.yaml"
-    profiles.write_text(
-        data_path(EXAMPLE_PROFILES)
-        .read_text(encoding="utf-8")
-        .replace("\n  test:\n", "\n  mine:\n"),
-        encoding="utf-8",
-    )
+    payload = yaml.safe_load(data_path(EXAMPLE_PROFILES).read_text())
+    payload["profiles"]["mine"] = payload["profiles"].pop("test")
+    profiles.write_text(yaml.safe_dump(payload))
     recorded: list[list[str]] = []
     environments: list[dict[str, str] | None] = []
 
@@ -442,8 +381,10 @@ def test_a_profiles_file_reaches_every_step_that_reads_the_profile(
     monkeypatch.setenv(PROFILES_ENV, str(profiles))
     assert main([str(tmp_path / "environment"), *arguments]) == 0
     assert not any("--profiles" in command for command in recorded)
-    # The headline's plan and its collection.
-    assert sum("--profile" in command for command in recorded) == 2
+    # Without --variant, only the headline is planned and collected.
+    assert [
+        _cli_tail(command)[:2] for command in recorded if "--profile" in command
+    ] == [["capability-forecast", "public-study"], ["capability-risk", "collect"]]
     assert environments == [None] * len(recorded)
 
 

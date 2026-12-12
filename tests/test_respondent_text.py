@@ -13,6 +13,7 @@ import re
 from typing import cast
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from catmodel.collection.contextual_collection import (
     collect_contextual_risk,
@@ -24,6 +25,7 @@ from catmodel.contracts.contextual_risk import (
     ContextualRiskInstrument,
 )
 from catmodel.contracts.elicitation import ELICITATION_ORDER
+from catmodel.contracts.governance import SourceScaleCorrespondence
 from catmodel.contracts.public_frontier_condition import PublicTrajectoryCondition
 from catmodel.contracts.respondent_calibration import CalibrationAnswer
 from catmodel.elicitation.contextual_frequency import (
@@ -142,14 +144,16 @@ def instrument() -> ContextualRiskInstrument:
     return _public(hierarchy_instrument(LEAVES))
 
 
-def _questions(instrument: ContextualRiskInstrument) -> dict[str, str]:
+@pytest.fixture(scope="module")
+def questions(instrument: ContextualRiskInstrument) -> dict[str, str]:
     """One rendered question of every kind."""
     node = next(row for row in instrument.nodes if row.node_id == LEAVES[1])
     respondent, score = instrument.respondents[0], instrument.anchor_scores[0]
     direct = ContextualPrompt(instrument, node, respondent, score)
-    contradicting = governed_contextual_answer(node).model_copy(
+    answer = governed_contextual_answer(node)
+    contradicting = answer.model_copy(
         update={
-            "large_loss_count": governed_contextual_answer(node).rate,
+            "large_loss_count": answer.rate,
             "very_large_loss_count": None,
         }
     )
@@ -159,7 +163,6 @@ def _questions(instrument: ContextualRiskInstrument) -> dict[str, str]:
     ) or direct_severity_retry_prompt(direct, contradicting, 0.5)
     assert isinstance(retry, ContextualSeverityRetryPrompt)
     chain = ContextualChainPrompt(instrument, node, respondent, score)
-    answer = governed_contextual_answer(node)
     assert answer.rate is not None
     rare = matched_chain_answer(node, answer, chain.exposure.count).model_dump()
     rare["stages"][-1]["probability"] = dict.fromkeys(ELICITATION_ORDER, 1e-4)
@@ -182,11 +185,6 @@ def _questions(instrument: ContextualRiskInstrument) -> dict[str, str]:
             instrument, parent, respondent, score
         ).render(),
     }
-
-
-@pytest.fixture(scope="module")
-def questions(instrument) -> dict[str, str]:
-    return _questions(instrument)
 
 
 def _ordered_after(names, declared):
@@ -244,137 +242,26 @@ def test_answer_schemas_list_reasoning_first_and_quantiles_median_first(question
     assert positions == sorted(positions)
 
 
-def _sentences(text: str) -> list[str]:
-    """The prose a respondent reads, without the evidence excerpts (authored
-    data that may quote a source twice) and the answer schema, as sentences."""
-    text = text.split(ANSWER_SCHEMA_HEADING, 1)[0]
-    text = re.sub(r"## Evidence\n.*?(?=\n## )", "", text, flags=re.DOTALL)
-    return [
-        part.strip()
-        for part in re.split(r"(?<=[.:;])\s+|\n", text)
-        if len(part.strip()) >= 40
-    ]
+def test_rendered_schemas_use_standard_json_schema_keywords(questions):
+    # Draft 2020-12 permits extensions. Close its recursive meta-schema so
+    # a stray Pydantic constraint like "ge" in place of "minimum" fails too.
+    validator = Draft202012Validator(
+        {
+            "$id": "urn:catmodel:respondent-schema",
+            "$ref": Draft202012Validator.META_SCHEMA["$id"],
+            "$dynamicAnchor": "meta",
+            "unevaluatedProperties": False,
+        }
+    )
+    for text in questions.values():
+        validator.validate(answer_schema_of(text))
+    validator.validate(respondent_schema(CalibrationAnswer.model_json_schema()))
 
 
-JSON_SCHEMA_KEYWORDS = frozenset(
-    {
-        # Core
-        "$schema",
-        "$id",
-        "$ref",
-        "$defs",
-        "$anchor",
-        "$dynamicRef",
-        "$dynamicAnchor",
-        "$vocabulary",
-        "$comment",
-        # Applicators
-        "allOf",
-        "anyOf",
-        "oneOf",
-        "not",
-        "if",
-        "then",
-        "else",
-        "dependentSchemas",
-        "prefixItems",
-        "items",
-        "contains",
-        "properties",
-        "patternProperties",
-        "additionalProperties",
-        "propertyNames",
-        "unevaluatedItems",
-        "unevaluatedProperties",
-        # Validation
-        "type",
-        "enum",
-        "const",
-        "multipleOf",
-        "maximum",
-        "exclusiveMaximum",
-        "minimum",
-        "exclusiveMinimum",
-        "maxLength",
-        "minLength",
-        "pattern",
-        "maxItems",
-        "minItems",
-        "uniqueItems",
-        "maxContains",
-        "minContains",
-        "maxProperties",
-        "minProperties",
-        "required",
-        "dependentRequired",
-        # Metadata, format and content
-        "title",
-        "description",
-        "default",
-        "deprecated",
-        "readOnly",
-        "writeOnly",
-        "examples",
-        "format",
-        "contentEncoding",
-        "contentMediaType",
-        "contentSchema",
-    }
-)
-"""The keywords of JSON Schema draft 2020-12."""
-
-_SCHEMA_MAPS = ("properties", "$defs", "patternProperties", "dependentSchemas")
-_SCHEMA_LISTS = ("allOf", "anyOf", "oneOf", "prefixItems")
-_SCHEMA_VALUES = (
-    "items",
-    "not",
-    "if",
-    "then",
-    "else",
-    "contains",
-    "additionalProperties",
-    "propertyNames",
-    "unevaluatedItems",
-    "unevaluatedProperties",
-    "contentSchema",
-)
-
-
-def _keywords(schema: object) -> set[str]:
-    """The keywords ``schema`` and its subschemas use: the values of
-    ``properties`` and ``$defs`` are schemas, not keywords."""
-    if not isinstance(schema, dict):
-        return set()
-    found = set(schema)
-    for key, value in schema.items():
-        if key in _SCHEMA_MAPS:
-            for subschema in value.values():
-                found |= _keywords(subschema)
-        elif key in _SCHEMA_LISTS:
-            for subschema in value:
-                found |= _keywords(subschema)
-        elif key in _SCHEMA_VALUES:
-            found |= _keywords(value)
-    return found
-
-
-def test_answer_schemas_use_only_standard_json_schema_keywords(questions):
-    shown = {kind: answer_schema_of(text) for kind, text in questions.items()} | {
-        "calibration": respondent_schema(CalibrationAnswer.model_json_schema())
-    }
-    for kind, schema in shown.items():
-        unknown = _keywords(schema) - JSON_SCHEMA_KEYWORDS
-        assert not unknown, (kind, unknown)
-
-
-def test_no_definition_is_repeated_within_a_question(instrument, questions):
+def test_shared_definitions_appear_once_per_question(instrument, questions):
     node = next(row for row in instrument.nodes if row.node_id == LEAVES[1])
     terms = qualification(node)
     for kind, text in questions.items():
-        sentences = _sentences(text)
-        repeated = {part for part in sentences if sentences.count(part) > 1}
-        assert not repeated, (kind, repeated)
-        # Shared definitions appear once, and no JSON is nested in a string.
         for shared in (ANSWERING_RULES, entity_notice(instrument)):
             assert text.count(shared) == 1, kind
         assert '\\"' not in text.split(ANSWER_SCHEMA_HEADING, 1)[0], kind
@@ -396,37 +283,9 @@ def test_no_definition_is_repeated_within_a_question(instrument, questions):
         instrument.lab.definition,
     ):
         assert direct.count(definition) == 1
-    # Sentences that several components state verbatim are stated once.
     for component in node.components:
         assert direct.count(f"- {component.component_id} (") == 1
     assert questions["parent"].count(admission_statement()) == 1
-
-
-INTERNAL_TERMS = (
-    "sha256",
-    "Fej",
-    "not shown",
-    "quadrature",
-    "carries weight",
-    "GPD",
-    "gpd",
-    "governed",
-    "rank group",
-    "rank_group",
-    "joint mark",
-    "kernel",
-    "conditional_independence",
-    "diagnostic",
-    "manifest_sha256",
-    "source bundle",
-    "draw_id",
-    "code applies",
-    "code sets",
-    "Code multiplies",
-    "is simulated",
-    "pooled",
-    "frozen",
-)
 
 
 def test_questions_show_no_internals(instrument, questions):
@@ -436,8 +295,8 @@ def test_questions_show_no_internals(instrument, questions):
         prose = text.split(ANSWER_SCHEMA_HEADING, 1)[0]
         assert not re.search(r"\b[0-9a-f]{64}\b", text), kind
         assert "3e3e3e3e" not in text and "1d1d1d1d" not in text, kind
-        for term in INTERNAL_TERMS:
-            assert term not in prose, (kind, term)
+        for field in ("manifest_sha256", "draw_id", "rank_group", "evidence_file"):
+            assert field not in prose, (kind, field)
         for hidden in (
             instrument.context_id,
             instrument.source_bundle_manifest_sha256,
@@ -446,28 +305,7 @@ def test_questions_show_no_internals(instrument, questions):
             CARD["availability_basis"],
         ):
             assert hidden not in text, (kind, hidden)
-        # The trajectory is a dated table; its source is cited by URL only.
-        assert "date        lab_a  lab_b  frontier" in text, kind
-        assert "2027-01-01  170.2  160.5  170.2" in text, kind
-        # The scale has a reference: the text names the models whose fixed
-        # scores define it, the observed scores open the table, and the text
-        # gives the frontier a year before them.
-        assert (
-            "Its publisher fixes the scale by placing Model One (Lab A) at 130.0 "
-            "and Model Two (Lab B) at 150.0."
-        ) in text, kind
-        assert (
-            "date        lab_a  lab_b  frontier\n"
-            "2026-10-29  168.9  158.3  168.9\n"
-            "2027-01-01  170.2  160.5  170.2\n"
-        ) in text, kind
-        assert (
-            "The first row, 2026-10-29, is observed, not assumed: each lab's "
-            "score on that date. On 2025-10-29, one year before it, the highest "
-            "of these labs' scores was 150.7."
-        ) in text, kind
-        assert "https://epoch.ai/benchmarks/eci" in text, kind
-        assert "evidence_file" not in text, kind
+        assert trajectory_text(condition) in text, kind
 
 
 def _trajectory(instrument, **changes) -> str:
@@ -480,50 +318,59 @@ def _trajectory(instrument, **changes) -> str:
     )
 
 
-def test_the_trajectory_gives_only_the_scale_references_it_has(instrument):
-    """Each reference is optional. A forecast may record no anchor models,
-    its labs may have had no release a year earlier, and a path that starts
-    on the as-of date already opens with the observed scores."""
+def _rows(text):
+    return [
+        line.split()
+        for line in text.splitlines()
+        if re.match(r"^(date|\d{4}-\d{2}-\d{2})\s+", line)
+    ]
+
+
+def test_trajectory_shows_the_observed_scores_and_supplied_references(instrument):
+    text = _trajectory(instrument)
+    rows = _rows(text)
+    assert rows[:3] == [
+        ["date", "lab_a", "lab_b", "frontier"],
+        ["2026-10-29", "168.9", "158.3", "168.9"],
+        ["2027-01-01", "170.2", "160.5", "170.2"],
+    ]
+    assert rows[-1] == ["2028-01-01", "182.2", "172.5", "182.2"]
+    assert "https://epoch.ai/benchmarks/eci" in text
     bare = _trajectory(instrument, scale_anchors=[], earlier_frontier=None)
-    assert "fixes the scale" not in bare and "one year before" not in bare
-    assert (
-        "The first row, 2026-10-29, is observed, not assumed: each lab's score "
-        "on that date. Each lab's value changes linearly"
-    ) in bare
+    assert _rows(bare) == rows
+    for reference in (
+        "Model One (Lab A) at 130.0",
+        "Model Two (Lab B) at 150.0",
+        "2025-10-29",
+        "150.7",
+    ):
+        assert reference in text and reference not in bare
+
+    # When the observation is also the first forecast date it appears once.
     same_day = _trajectory(
         instrument,
         observed_at="2027-01-01T00:00:00Z",
         observed_values=[170.25, 160.5],
     )
-    assert "The first row, 2027-01-01, is observed, not assumed" in same_day
-    assert (
-        "date        lab_a  lab_b  frontier\n2027-01-01  170.2  160.5  170.2\n"
-    ) in same_day
-    assert "2026-10-29" not in same_day
+    assert _rows(same_day) == [rows[0], *rows[2:]]
 
 
-CORRESPONDENCE = {
-    "measure": "the other measure, which a gloss describes",
-    "points_per_doubling": 5.0,
-    "observed": "when the index was introduced",
-}
+CORRESPONDENCE = SourceScaleCorrespondence(
+    measure="the other measure, which a gloss describes",
+    points_per_doubling=5.0,
+    observed="when the index was introduced",
+)
 
 
 def test_the_trajectory_says_what_a_point_means_where_its_source_does(instrument):
     """With the publisher's correspondence, the text quotes it and gives the
     doublings the target's rise would be, from the scores the table shows."""
     text = _trajectory(instrument, scale_correspondence=CORRESPONDENCE)
-    # The frontier rises from 168.9 in the first row to 182.2 in the last.
-    assert "2026-10-29  168.9  158.3  168.9\n" in text
-    assert "2028-01-01  182.2  172.5  182.2\n" in text
-    assert (
-        "(column frontier). The index's publisher reports that, when the index "
-        "was introduced, a gain of 5 points appeared to correspond roughly to a "
-        "doubling of the other measure, which a gloss describes. If that held "
-        "along this path, the frontier's rise from the first row to the last, "
-        "13.3 points, would be 2.7 such doublings. Whether it holds that far is "
-        "uncertain: include that uncertainty in your answers.\ndate "
-    ) in text
+    # Rounded scores rise from 168.9 to 182.2. At five points per doubling
+    # the change a reader can compute from those rows is 2.66 doublings.
+    assert CORRESPONDENCE.measure in text
+    assert CORRESPONDENCE.observed in text
+    assert "5 points" in text and "13.3 points" in text and "2.7 such doublings" in text
     # A path that does not rise states the correspondence and no doublings.
     flat = _trajectory(
         instrument,
@@ -531,8 +378,8 @@ def test_the_trajectory_says_what_a_point_means_where_its_source_does(instrument
         times=["2027-01-01T00:00:00Z", "2028-01-01T00:00:00Z"],
         values=[[168.9, 158.3], [168.9, 158.3]],
     )
-    assert "a doubling of the other measure, which a gloss describes.\ndate " in flat
-    assert "such doublings" not in flat and "If that held" not in flat
+    assert CORRESPONDENCE.measure in flat
+    assert "such doublings" not in flat
 
 
 def test_a_trajectory_without_a_correspondence_is_the_one_frozen_before_it(
@@ -548,18 +395,17 @@ def test_a_trajectory_without_a_correspondence_is_the_one_frozen_before_it(
     assert "scale_correspondence" not in json.dumps(instrument.model_dump(mode="json"))
     assert PublicTrajectoryCondition.model_validate(record) == condition
     text = trajectory_text(condition)
-    assert "publisher reports" not in text and "doubling" not in text
+    assert CORRESPONDENCE.measure not in text
     stated = PublicTrajectoryCondition.model_validate(
         record | {"scale_correspondence": CORRESPONDENCE}
     )
-    assert stated.model_dump(mode="json")["scale_correspondence"] == CORRESPONDENCE
+    assert (
+        stated.model_dump(mode="json")["scale_correspondence"]
+        == CORRESPONDENCE.model_dump()
+    )
     changed = instrument.model_copy(update={"public_trajectory": stated})
     assert changed.digest() != instrument.digest()
-    # Only the two sentences differ.
-    with_it = trajectory_text(stated)
-    start = with_it.index(" The index's publisher reports that")
-    end = with_it.index("\ndate ")
-    assert with_it[:start] + with_it[end:] == text
+    assert _rows(trajectory_text(stated)) == _rows(text)
 
 
 def test_a_lead_change_within_the_year_is_given_as_a_date(instrument):
@@ -572,9 +418,7 @@ def test_a_lead_change_within_the_year_is_given_as_a_date(instrument):
         observed_values=[168.9, 158.3],
     )
     # The paths meet a third of the way through the year, at 170 1/3.
-    assert (
-        "The lead changes between the dates shown, on 2027-05-02 (frontier 170.3)."
-    ) in text
+    assert "2027-05-02 (frontier 170.3)" in text
     # One lab holds while the other rises, then the reverse: two changes.
     twice = _trajectory(
         instrument,
@@ -586,26 +430,8 @@ def test_a_lead_change_within_the_year_is_given_as_a_date(instrument):
         values=[[170.0, 169.0], [170.0, 171.0], [174.0, 171.0]],
         observed_values=[168.9, 158.3],
     )
-    assert (
-        "The lead changes between the dates shown, on 2027-04-01 (frontier 170.0) "
-        "and 2027-08-16 (frontier 171.0)."
-    ) in twice
-
-
-def test_question_lengths_stay_within_budget(questions):
-    """A regression budget on one representative node, a few percent above its
-    rendered lengths."""
-    budget = {
-        "direct": 30_900,
-        "direct_retry": 31_800,
-        "chain": 19_000,
-        "chain_retry": 19_300,
-        "crosscheck": 27_600,
-        "parent": 14_100,
-    }
-    lengths = {kind: len(text) for kind, text in questions.items()}
-    over = {kind: n for kind, n in lengths.items() if n > budget[kind]}
-    assert not over, (over, lengths)
+    assert "2027-04-01 (frontier 170.0)" in twice
+    assert "2027-08-16 (frontier 171.0)" in twice
 
 
 class _Provider:

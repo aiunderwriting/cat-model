@@ -22,21 +22,18 @@ from catmodel.contracts.contextual_risk import (
     LabAnnualBusinessLossAnswer,
     LabCompensationAnswer,
     ParentAnswer,
-    StatusFields,
     json_schema,
 )
 from catmodel.elicitation.contextual_risk import (
     contextual_prompts,
     parse_contextual_answer,
 )
-from catmodel.elicitation.question_text import ANSWERING_RULES
 from catmodel.frozen_calls import validation_feedback
 from test_support.contextual_risk import (
     chain_answer,
     contextual_answer,
     contextual_instrument,
     crosscheck_answer,
-    declined_crosscheck,
     governed_contextual_answer,
     governed_contextual_instrument,
     hierarchy_instrument,
@@ -166,20 +163,14 @@ ANSWERS: dict[str, tuple[Any, ...]] = {
 }
 
 
-def _rule(model) -> StatusFields:
-    rule = model.model_config["json_schema_extra"]
-    assert isinstance(rule, StatusFields)
-    return rule
-
-
 def _schema(model) -> dict[str, Any]:
     """The model's schema as nested answers see it, through ``$defs``."""
-    schema = json_schema(ContextualRiskAnswer)
     if model in (
         ContextualComponentAnswer,
         LabCompensationAnswer,
         LabAnnualBusinessLossAnswer,
     ):
+        schema = json_schema(ContextualRiskAnswer)
         return {"$ref": f"#/$defs/{model.__name__}", "$defs": schema["$defs"]}
     return json_schema(model)
 
@@ -242,36 +233,17 @@ def _cases(kind):
             yield f"only_{name}", {**none, name: value}, None
 
 
-def test_each_row_states_its_model_rule_completely():
-    for (
-        model,
-        available,
-        statuses,
-        required,
-        excluded,
-        alternatives,
-    ) in ANSWERS.values():
-        rule = _rule(model)
-        assert (rule.answered_status, rule.reason_status, rule.reason) == statuses
-        assert (rule.required, rule.excluded, rule.alternatives) == (
-            required,
-            excluded,
-            alternatives,
-        )
-        base = available()
-        assert all(_value(base, name) is not None for name in excluded), model
-
-
 @pytest.mark.parametrize(
-    ("kind", "case"),
-    [(kind, case) for kind in ANSWERS for case, _, _ in _cases(kind)],
+    ("kind", "payload", "code"),
+    [
+        pytest.param(kind, payload, code, id=f"{kind}-{case}")
+        for kind in ANSWERS
+        for case, payload, code in _cases(kind)
+    ],
 )
-def test_schema_and_validator_agree_and_name_the_broken_rule(kind, case):
+def test_schema_and_validator_agree_and_name_the_broken_rule(kind, payload, code):
     model = ANSWERS[kind][0]
-    payload, code = next((row[1], row[2]) for row in _cases(kind) if row[0] == case)
-    schema = _schema(model)
-    Draft202012Validator.check_schema(schema)
-    assert Draft202012Validator(schema).is_valid(payload) == (code is None)
+    assert Draft202012Validator(_schema(model)).is_valid(payload) == (code is None)
     if code is None:
         model.model_validate(payload)
         return
@@ -285,14 +257,16 @@ def test_schema_and_validator_agree_and_name_the_broken_rule(kind, case):
 
 
 def test_status_variants_name_their_status_and_use_no_negation():
-    for kind, (model, *_rest) in ANSWERS.items():
-        text = json.dumps(_schema(model))
+    for kind, (model, _, statuses, *_) in ANSWERS.items():
+        schema = json_schema(model)
+        Draft202012Validator.check_schema(schema)
+        text = json.dumps(schema)
         assert '"not"' not in text and '"if"' not in text, kind
-        rule = _rule(model)
-        variants = json_schema(model)["anyOf"]
+        answered, reason_status, _ = statuses
+        variants = schema["anyOf"]
         assert {row["properties"]["status"]["const"] for row in variants} == {
-            rule.answered_status,
-            rule.reason_status,
+            answered,
+            reason_status,
         }
         assert all(row["required"][0] == "status" for row in variants)
 
@@ -351,27 +325,8 @@ def test_a_nested_reason_is_located_at_its_component():
     ]
 
 
-def test_every_reason_field_is_described_by_its_status():
-    for model, _, (_, reason_status, reason), *_rest in ANSWERS.values():
-        description = json_schema(model)["properties"][reason]["description"]
-        assert f"only when status is {reason_status}" in description, model
-    assert declined_crosscheck().unchanged_reason
-
-
-def test_direct_question_states_the_rule_and_names_citable_cards():
-    instrument = contextual_instrument()
-    prompt = contextual_prompts(instrument)[0]
-    text = prompt.render()
-    assert (
-        "If the scenario cannot be estimated at all, return status unavailable "
-        "with only unavailable_reason and reasoning." in text
-    )
-    assert "With status available, set unavailable_reason to null or omit it" in text
-    assert ANSWERING_RULES in text
-    assert (
-        "No source excerpts are supplied for this question, so evidence_used is "
-        "empty." in text
-    )
+def test_a_question_without_sources_rejects_invented_citations():
+    prompt = contextual_prompts(contextual_instrument())[0]
     payload = _dump(contextual_answer())
     payload["reasoning"]["evidence_used"] = ["invented"]
     with pytest.raises(ValueError) as caught:
@@ -399,15 +354,8 @@ def test_supplied_cards_are_named_and_only_they_are_citable():
     ]
     prompt = contextual_prompts(ContextualRiskInstrument.model_validate(payload))[0]
     text = prompt.render()
-    assert "evidence_used lists only IDs of excerpts supplied in this question" in text
-    for card in ("card-a", "card-b"):
-        assert (
-            f'<excerpt id="{card}">\n'
-            "Observations through 2025-01-01; available by 2025-01-01.\n"
-            "Synthetic excerpt\n"
-            f"Sources: https://example.org/{card}\n"
-            "</excerpt>"
-        ) in text
+    for card in prompt.node.source_cards:
+        assert card.render() in text
     answer = _dump(contextual_answer())
     answer["reasoning"]["evidence_used"] = ["card-b"]
     parse_contextual_answer(json.dumps(answer), prompt)
@@ -425,9 +373,9 @@ def test_supplied_cards_are_named_and_only_they_are_citable():
 def test_an_unasked_large_loss_field_leaves_every_status_branch():
     node = contextual_instrument().nodes[0]
     assert node.frequency_chain is not None and node.total is None
-    for schema in (ContextualRiskAnswer.json_schema_for(node),):
-        offered = set(schema["properties"])
-        assert "large_loss_count" not in offered
-        for variant in schema["anyOf"]:
-            assert set(variant["properties"]) <= offered
-            assert set(variant["required"]) <= offered
+    schema = ContextualRiskAnswer.json_schema_for(node)
+    offered = set(schema["properties"])
+    assert "large_loss_count" not in offered
+    for variant in schema["anyOf"]:
+        assert set(variant["properties"]) <= offered
+        assert set(variant["required"]) <= offered

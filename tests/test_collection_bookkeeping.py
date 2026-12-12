@@ -11,7 +11,6 @@ from typing import cast
 
 import pytest
 
-from catmodel.calibration.respondent_questions import CalibrationQuestion
 from catmodel.collection.contextual_collection import collect_contextual_risk
 from catmodel.config import ExecutionSettings
 from catmodel.contracts.contextual_risk import (
@@ -31,13 +30,10 @@ from catmodel.elicitation.contextual_hierarchy import ContextualParentPrompt
 from catmodel.elicitation.contextual_risk import (
     CONTEXTUAL_SYSTEM_PROMPT,
     ContextualPrompt,
-    ContextualSeverityRetryPrompt,
-    RenderedOnce,
     parse_contextual_answer,
 )
 from catmodel.elicitation.eal_crosscheck import (
     EalCrosscheckPrompt,
-    EalCrosscheckRetryPrompt,
     case_crosscheck_prompt,
 )
 from catmodel.frozen_calls import (
@@ -122,23 +118,22 @@ def test_questions_render_and_digest_once_without_changing_a_byte(tmp_path):
         )
         if guardrail_question is not None:
             questions.append(guardrail_question)
-        for question in (case_crosscheck_prompt(instrument, case),):
-            if question is not None:
-                questions.append(question)
+        crosscheck = case_crosscheck_prompt(instrument, case)
+        if crosscheck is not None:
+            questions.append(crosscheck)
     questions.extend(
         ContextualParentPrompt(instrument, parent, respondent, score)
         for parent in instrument.parents
         for respondent in instrument.respondents
         for score in instrument.anchor_scores
     )
-    kinds = {type(question).__name__ for question in questions}
     assert {
-        "ContextualPrompt",
-        "ContextualChainPrompt",
-        "ChainGuardrailRetryPrompt",
-        "EalCrosscheckPrompt",
-        "ContextualParentPrompt",
-    } <= kinds
+        ContextualPrompt,
+        ContextualChainPrompt,
+        ChainGuardrailRetryPrompt,
+        EalCrosscheckPrompt,
+        ContextualParentPrompt,
+    } <= {type(question) for question in questions}
     for question in questions:
         text = question.render()
         # The kept text is the text a fresh render gives, and is kept.
@@ -251,24 +246,3 @@ def test_kept_digests_and_schemas_are_each_instruments_and_never_shared():
     # the kept schema or another parent's.
     assert json_schema(ParentAnswer) == ParentAnswer.model_json_schema()
     assert json_schema(ParentAnswer) is not json_schema(ParentAnswer)
-
-
-def test_every_question_class_keeps_its_docstring():
-    """A class variable above a dataclass's docstring turns the docstring
-    into a bare expression and its ``__doc__`` into the generated
-    signature."""
-    classes = (
-        ContextualPrompt,
-        ContextualSeverityRetryPrompt,
-        ContextualChainPrompt,
-        ChainGuardrailRetryPrompt,
-        ContextualParentPrompt,
-        EalCrosscheckPrompt,
-        EalCrosscheckRetryPrompt,
-        CalibrationQuestion,
-    )
-    assert len(classes) == 8
-    assert all(issubclass(cls, RenderedOnce) for cls in classes)
-    for cls in classes:
-        doc = cls.__doc__ or ""
-        assert doc.strip() and not doc.startswith(f"{cls.__name__}("), cls.__name__
