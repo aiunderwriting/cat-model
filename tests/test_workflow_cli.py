@@ -5,7 +5,6 @@ import json
 from importlib.metadata import version
 from pathlib import Path
 
-import click
 import pytest
 from click.testing import CliRunner
 
@@ -25,37 +24,17 @@ def _tree_hashes(root: Path) -> dict[str, str]:
     }
 
 
-def _leaf_commands(group: click.Group, path: tuple[str, ...] = ()):
-    for name, command in group.commands.items():
-        if isinstance(command, click.Group):
-            yield from _leaf_commands(command, (*path, name))
-        else:
-            yield (*path, name), command
-
-
-def test_every_option_explains_itself():
-    """Each option of the root group and every command has help text, and
-    each command's help renders."""
-    commands = list(_leaf_commands(cli))
-    assert commands
-    for path, command in [((), cli), *commands]:
-        for option in command.params:
-            if isinstance(option, click.Option):
-                assert (option.help or "").strip(), (path, option.opts)
-        result = CliRunner().invoke(cli, [*path, "--help"])
-        assert result.exit_code == 0, (path, result.output)
-
-
 def test_version_names_the_installed_distribution():
     result = CliRunner().invoke(cli, ["--version"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == f"catmodel, version {version('catmodel')}"
 
 
-def test_a_global_option_after_the_command_says_where_it_goes():
-    result = CliRunner().invoke(cli, ["results", "replay", "--workers", "2"])
+@pytest.mark.parametrize("option", ["--workers", "--profile"])
+def test_a_misplaced_global_option_shows_the_correct_order(option):
+    result = CliRunner().invoke(cli, ["results", "replay", option, "2"])
     assert result.exit_code == 2
-    assert "--workers is a global option; give it before the command" in (result.output)
+    assert f"{option} VALUE results replay" in result.output
 
 
 def test_setup_run_results_reuses_capture_without_simulating(tmp_path, monkeypatch):

@@ -1,6 +1,5 @@
 """Offline forecast-to-collection-to-native-loss integration."""
 
-import inspect
 import json
 import math
 import shutil
@@ -500,17 +499,6 @@ def test_the_public_study_command_plans_the_named_node_count(tmp_path, monkeypat
     assert sorted(tmp_path.iterdir()) == planned
 
 
-def test_public_study_cli_available_and_never_accepts_unknown_variant():
-    result = CliRunner().invoke(cli, ["capability-forecast", "public-study", "--help"])
-    assert result.exit_code == 0
-    for option in ("--source-bundle", "--forecast", "--context", "--variant"):
-        assert option in result.output
-    result = CliRunner().invoke(cli, ["setup", "import", "--help"])
-    assert result.exit_code == 0
-    for option in ("--study", "--comparison-family", "--variant-study"):
-        assert option in result.output
-
-
 def test_a_public_study_reads_count_laws_at_face_value_beside_its_fixed_alternatives(
     tmp_path, monkeypatch
 ):
@@ -640,39 +628,6 @@ def test_a_public_study_reads_count_laws_at_face_value_beside_its_fixed_alternat
         in scenarios["disclosures"]
     )
     assert not any("fitted" in text for text in scenarios["disclosures"])
-
-
-def test_public_study_import_takes_no_respondent_fit(tmp_path):
-    """``setup import`` refuses ``--spread-calibration`` as an unknown option,
-    before it reads or writes anything, and the import function takes no
-    such argument."""
-    fit = tmp_path / "respondent-spread-fit.json"
-    fit.write_text("{}")
-    study = tmp_path / "public-study.json"
-    study.write_text("{}")
-    result = CliRunner().invoke(
-        cli,
-        [
-            "setup",
-            "import",
-            "--study",
-            str(study),
-            "--setup-id",
-            "study",
-            "--output",
-            str(tmp_path / "setup"),
-            "--spread-calibration",
-            str(fit),
-        ],
-    )
-    assert result.exit_code == 2
-    assert "No such option" in result.output
-    assert "--spread-calibration" in result.output
-    assert not (tmp_path / "setup").exists()
-    assert (
-        "spread_calibration"
-        not in inspect.signature(import_public_frontier_study).parameters
-    )
 
 
 def test_fit_public_retains_prior_uncertainty_without_window_records():

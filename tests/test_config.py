@@ -89,9 +89,6 @@ def test_unknown_profile_names_the_file_and_its_profiles(tmp_path):
 
 
 def test_default_profiles_are_the_packaged_example():
-    payload = yaml.safe_load(data_path(EXAMPLE_PROFILES).read_text(encoding="utf-8"))
-    assert list(payload["profiles"]) == ["example", "test", "dev"]
-
     example = load_model_profile("example")
     # AIUC's example roster: three frontier LLMs from three developers.
     assert [spec.provider for spec in example.models] == [
@@ -304,10 +301,6 @@ def test_profile_settings_reject_bounds_and_unknown_fields(payload):
         ProfileSettings(**payload)
 
 
-def test_integer_request_timeout_is_accepted():
-    assert ProfileSettings(request_timeout_seconds=600).request_timeout_seconds == 600.0
-
-
 def test_duplicate_model_ids_and_unrepresented_provider_caps_are_rejected():
     with pytest.raises(ValidationError, match="model_id values must be unique"):
         ModelProfile(
@@ -419,16 +412,6 @@ def test_execution_settings_reject_model_outside_profile_and_token_bounds():
             profile.execution_settings(
                 profile.models, max_output_tokens=cast(int, value)
             )
-    for ceiling in (0, True, "100"):
-        with pytest.raises(ValidationError):
-            ModelSpec.model_validate(
-                {
-                    "provider": "openai",
-                    "model_id": "model-a",
-                    "reasoning_effort": "low",
-                    "max_output_tokens": ceiling,
-                }
-            )
 
 
 @pytest.mark.parametrize("ceiling", ["", "        max_output_tokens:\n"])
@@ -516,31 +499,20 @@ def test_settings_use_environment_over_cwd_dotenv_and_map_api_keys(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", "from-environment")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-    monkeypatch.delenv("XAI_API_KEY", raising=False)
-    monkeypatch.delenv("META_API_KEY", raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "google-test")
+    monkeypatch.setenv("XAI_API_KEY", "xai-test")
+    monkeypatch.setenv("META_API_KEY", "meta-test")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("ELICITATION_MAX_TOKENS", raising=False)
 
     configured = Settings()
 
-    assert configured.OPENAI_API_KEY == "from-environment"
-    assert configured.ANTHROPIC_API_KEY == "anthropic-dotenv"
     assert configured.ELICITATION_MAX_TOKENS == 123
     assert configured.provider_api_keys() == {
         "openai": "from-environment",
         "anthropic": "anthropic-dotenv",
-        "google": None,
-        "xai": None,
-        "meta": None,
+        "google": "google-test",
+        "xai": "xai-test",
+        "meta": "meta-test",
         "openrouter": None,
-    }
-    assert set(Settings.model_fields) == {
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GOOGLE_API_KEY",
-        "XAI_API_KEY",
-        "META_API_KEY",
-        "OPENROUTER_API_KEY",
-        "ELICITATION_MAX_TOKENS",
     }

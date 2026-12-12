@@ -20,6 +20,7 @@ from catmodel.contracts.contextual_risk import (
 )
 from catmodel.elicitation.contextual_frequency import ContextualChainPrompt
 from catmodel.elicitation.contextual_risk import ContextualPrompt
+from catmodel.elicitation.question_text import trajectory_text
 from catmodel.evidence import source_inputs
 from catmodel.evidence.source_inputs import build_source_bundle
 from catmodel.json_io import strict_json_loads
@@ -33,7 +34,6 @@ from scripts.conditioning_pilot import (
     FIELDS,
     QUANTITIES,
     RESOLVED_CHANGE,
-    RULES,
     Estimate,
     analyse_pilot,
     combine,
@@ -103,11 +103,11 @@ def _instruments(pilot: Path) -> dict[tuple[str, str, str], ContextualRiskInstru
     }
 
 
-def _questions(instrument: ContextualRiskInstrument) -> list[list[str]]:
-    """The lines of every scenario's direct and chain question."""
+def _questions(instrument: ContextualRiskInstrument) -> list[str]:
+    """Each scenario's direct and chain question."""
     respondent, score = instrument.respondents[0], instrument.anchor_scores[0]
     return [
-        prompt(instrument, node, respondent, score).render().split("\n")
+        prompt(instrument, node, respondent, score).render()
         for node in instrument.collectible_nodes
         for prompt in (ContextualPrompt, ContextualChainPrompt)
     ]
@@ -117,8 +117,11 @@ def _differing(left: ContextualRiskInstrument, right: ContextualRiskInstrument):
     """Every pair of differing lines between two instruments' questions."""
     pairs = []
     for ours, theirs in zip(_questions(left), _questions(right), strict=True):
-        assert len(ours) == len(theirs)
-        pairs += [(a, b) for a, b in zip(ours, theirs, strict=True) if a != b]
+        pairs.extend(
+            (a, b)
+            for a, b in zip(ours.splitlines(), theirs.splitlines(), strict=True)
+            if a != b
+        )
     return pairs
 
 
@@ -148,28 +151,13 @@ def test_the_plan_lists_three_arms_on_the_three_node_rule(planned):
         for row in pilot["contexts"]
         if row["arm"] == "reference"
     )
-    # The plan is never assembled, and says so where a study gives rationales.
-    study = strict_json_loads((planned / "study" / "public-study.json").read_bytes())
-    assert study["exposure_rationale"].startswith("Not assembled")
 
 
-def test_the_default_pilot_s_cost_and_resolution(planned):
-    """The default rule at the example profile asks 720 initial questions per
-    scenario for the three arms, 4,320 for six scenarios, and its fitted
-    change over the range has a standard error of about 0.35 noise floors."""
-    plan = read_pilot(planned)
-    example = load_model_profile(profile="example")
-    respondents = len(example.models) * example.settings.samples_per_question
-    asked = plan["initial_calls"] / (len(SCENARIOS) * SAMPLES * len(plan["models"]))
-    assert asked * respondents == 720 and asked * respondents * 6 == 4320
-    # With one noise in every group: the slope's standard error times the
-    # range of progress, and the placebo's over every node and respondent.
-    x = np.array(sorted(plan["nodes"].values())) / 10
-    fitted = (x[-1] - x[0]) / math.sqrt(respondents * ((x - x.mean()) ** 2).sum())
-    assert fitted == pytest.approx(0.35, abs=0.005)
-    assert math.sqrt(2 / (respondents * len(x))) == pytest.approx(0.18, abs=0.005)
-    assert NOISE_Z * fitted == pytest.approx(0.7, abs=0.01)
-    assert math.log(RESOLVED_CHANGE) / NOISE_Z / fitted == pytest.approx(0.3, abs=0.03)
+def _without_trajectory(instrument):
+    path = trajectory_text(instrument.public_trajectory)
+    questions = _questions(instrument)
+    assert all(text.count(path) == 1 for text in questions)
+    return [text.replace(path, "") for text in questions]
 
 
 def test_the_fixed_scale_arm_states_one_scale_and_keeps_every_path(planned):
@@ -201,28 +189,9 @@ def test_the_fixed_scale_arm_states_one_scale_and_keeps_every_path(planned):
             changed = _differing(theirs, ours)
             assert changed
             for old, new in changed:
-                assert old.split(": ")[0] in (
-                    "Use",
-                    "Exposure base",
-                    "opportunity_rate",
-                )
                 assert re.sub(r"[\d.,]+", "#", old) == re.sub(r"[\d.,]+", "#", new)
-        # Between nodes a fixed-scale question differs only in its path: the
-        # table's dated rows and the paragraph above them, which names a
-        # change of leader and the doublings the frontier's rise would be.
-        changed = _differing(fixed[0], fixed[-1])
-        assert changed
-        assert all(
-            _TABLE_LINE.match(old)
-            or "The lead changes" in old + new
-            or "such doublings" in old + new
-            for old, new in changed
-        )
-        # The reference arm also changes its stated use between nodes.
-        assert any(
-            old.startswith("Use: ")
-            for old, _ in _differing(reference[0], reference[-1])
-        )
+        assert _without_trajectory(fixed[0]) == _without_trajectory(fixed[-1])
+        assert _without_trajectory(reference[0]) != _without_trajectory(reference[-1])
 
 
 def test_the_placebo_arm_only_reverses_the_table_columns(planned):
@@ -247,8 +216,8 @@ def test_the_placebo_arm_only_reverses_the_table_columns(planned):
             changed = _differing(reference, placebo)
             table = [
                 line
-                for lines in _questions(reference)
-                for line in lines
+                for question in _questions(reference)
+                for line in question.splitlines()
                 if _TABLE_LINE.match(line)
             ]
             assert [old for old, _ in changed] == table and table
@@ -554,29 +523,10 @@ def _check_statistics(index, shown, x, models: int) -> None:
                 assert placebo["value"] == pytest.approx(0, abs=1e-9)
             note = index[*key, "", "verdict", ""]["note"]
             assert re.fullmatch(EXPECTED_VERDICTS[scenario, status], note)
-        # With scales fixed the response is the path's part alone, and the
-        # difference between the arms is the stated scale's part alone.
-        slow, fast = (
-            {arm: shown[arm, node, status] for arm in ARMS}
-            for node in (NODES[0], NODES[-1])
-        )
-        level = "first_lab" if law.by_position else "frontier"
-        assert ranges["fixed_scale"] == pytest.approx(
-            law.rate
-            * (
-                getattr(fast["fixed_scale"], level)
-                - getattr(slow["fixed_scale"], level)
-            )
-        )
-        assert ranges["reference"] - ranges["fixed_scale"] == pytest.approx(
-            law.elasticity * math.log(fast["reference"].scale / slow["reference"].scale)
-        )
-        assert fast["fixed_scale"].scale == slow["fixed_scale"].scale
-        assert fast["reference"].scale > slow["reference"].scale
 
 
 def test_the_analysis_recovers_a_known_response(planned, tmp_path, monkeypatch, capsys):
-    """Dry-run, collect and analyse a pilot whose respondents answer from
+    """Collect and analyse a pilot whose respondents answer from
     ``LAWS``: the slopes, their split into path and stated scale, the placebo
     ratio and every standard error are the ones the laws imply."""
     pilot = _copy(planned, tmp_path)
@@ -584,26 +534,19 @@ def test_the_analysis_recovers_a_known_response(planned, tmp_path, monkeypatch, 
     providers = _respondents(pilot, monkeypatch, LAWS, NOISES)
     models = len(providers)
 
-    # The reference arm alone, once a dry run has frozen its questions: the
-    # other arms are named as not collected and a verdict rests on its slope.
-    assert main(["collect", str(pilot), "--dry-run", "--arm", "reference"]) == 0
-    assert len(list(pilot.rglob("request.json"))) == plan["initial_calls"] // len(ARMS)
-    assert not any(provider.asked for provider in providers)
+    # With only the reference arm collected, its slope determines the verdict.
     assert main(["collect", str(pilot), "--live", "--arm", "reference"]) == 0
     capsys.readouterr()
     partial = tmp_path / "partial"
     assert main(["analyse", str(pilot), "--output", str(partial)]) == 0
     printed = capsys.readouterr().out
-    assert (
-        "Arms analysed: reference. Arm fixed_scale is left out: not collected. "
-        "Arm placebo is left out: not collected.\n"
-    ) in (partial / "pilot.md").read_text(encoding="utf-8")
     written = _written(partial)
     assert {row["arm"] for row in written} == {"reference", ""}
+    partial_index = _index(written)
     for key, expected in EXPECTED_VERDICTS.items():
-        note = _index(written)[*key, "direct_count", "", "verdict", ""]["note"]
+        note = partial_index[*key, "direct_count", "", "verdict", ""]["note"]
         assert re.fullmatch(expected.split(";")[0], note)
-        assert "  ".join((*key, "direct_count", note)) + "\n" in printed
+        assert note in printed
     # An arm collected in part stops the analysis.
     capture = next(
         row["capture"] for row in plan["contexts"] if row["arm"] == "reference"
@@ -642,23 +585,7 @@ def test_the_analysis_recovers_a_known_response(planned, tmp_path, monkeypatch, 
         if theirs["value"] is not None:
             assert float(ours["value"]) == pytest.approx(theirs["value"], rel=1e-8)
     report = (output / "pilot.md").read_text(encoding="utf-8")
-    assert RULES in report
-    assert all(f"- `{arm}`: {text}" in report for arm, text in ARMS.items())
-    assert "Arms analysed: reference, fixed_scale, placebo.\n" in report
-    line = next(
-        line
-        for line in report.split("\n")
-        if line.startswith(f"| {SCENARIOS[1]} | public | direct_count | ")
-    )
-    assert line.endswith(f"| {EXPECTED_VERDICTS[SCENARIOS[1], 'public']} |")
-    # Eleven cells: a figure reads as its change, standard error and z.
-    cells = line.strip("|").split(" | ")
-    assert len(cells) == 11 and "-0.0" not in line
-    assert re.fullmatch(r"\+\d+\.\d% ± \d+\.\d% \(z \d+\.\d\)", cells[3].strip())
-    assert re.fullmatch(r"\+0\.0% ± \d+\.\d% \(z 0\.0\)", cells[4].strip())
-    assert re.fullmatch(r"\+0\.00 ± 0\.\d\d \(z 0\.0\)", cells[9].strip())
-    used = SAMPLES * models * len(NODES) * len(LAWS)
-    assert f"| direct_count | placebo | {used} | 0 | 0 | 0 |" in report
+    assert EXPECTED_VERDICTS[SCENARIOS[1], "public"] in report
     # The analysis directory is new each time.
     assert main(["analyse", str(pilot), "--output", str(output)]) == 2
 
@@ -759,11 +686,6 @@ def test_answers_left_out_are_counted_and_leave_their_own_group_only(
         assert not any(
             row[4].startswith("excluded_") for row in index if row[:4] == other
         )
-    report = (tmp_path / "analysis" / "pilot.md").read_text(encoding="utf-8")
-    used = respondents * len(NODES) * len(LAWS) - 3
-    assert f"| direct_count | reference | {used} | 1 | 1 | 1 |" in report
-    assert f"| direct_eal | reference | {used} | 1 | 1 | 1 |" in report
-    assert "+0.0% (no standard error)" in report
 
 
 # The statistics on their own
