@@ -1,169 +1,163 @@
 # Glossary
 
-Code identifiers appear in `code` where a term has a direct counterpart.
+[Several meanings](#words-with-more-than-one-meaning) · [A–C](#a-to-c) · [D–H](#d-to-h) · [I–P](#i-to-p) · [Q–S](#q-to-s) · [T–V](#t-to-v)
 
 ## Words with more than one meaning
 
-| Word | Sense | Meaning |
-| --- | --- | --- |
-| Model | the model | This repository's probabilistic loss model. |
-| | AI model, assessed model | An AI system whose risk is assessed; an `Entity` of kind `model`. |
-| | respondent LLM, respondent | A large language model that answers the questions. |
-| | law, forecaster | A statistical model inside the calculation: a probability distribution, or the capability forecaster. |
-| Node | trajectory node | A quadrature node of the public-frontier forecast. Each interior node carries one representative path of every lab's ECI; the no-progress node holds every lab at its observed frontier. |
-| | taxonomy node | A split or a leaf of the [loss taxonomy](taxonomy.md). |
-| | scenario node (`ContextualRiskNode`) | The population, counted unit and event chain that an instrument asks about. |
-| Origin | causal origin | The taxonomy's first split, on what started an incident: deliberate misuse, AI failure, provider conduct or other origin. |
-| | physical origin (`origin_id`) | One incident law inside a setup, which owns the losses of its incidents. |
-| | evidence origin (`Evidence.origin`) | How an input was obtained: `observation`, `fit`, `elicitation` or `stipulation`. Every origin enters the same calculation. |
-| Kernel, a conditional probability law | mark kernel (`MarkKernel`) | The law of an incident's mark, given that the incident occurs. |
-| | conditional kernel (`ConditionalKernel`) | A study's annual loss law at one capability value, such as one integer ECI score. |
-| | payment kernel (`NativePaymentKernel`) | A captured law for the share of a loss that a developer pays. |
-| Provider | the lab | In the scenario files and the taxonomy, the *lab* whose models a study assesses: the `provider` bearer, provider conduct, the selected provider. |
-| | API provider (`provider_name`) | The company whose API serves a respondent LLM. `catmodel.llm` and collection mean this one. |
-| Sample | sample index (`sample_index`) | One of a respondent LLM's repeated answers to the same instrument. |
-| | sample (excluded-sample rules) | One respondent at one trajectory node. |
-| Cell | scenario | A scenario, in code and in the `scenario-count` markers. |
-| | composition cell (`cell_id`) | One loss form in a scenario's composition roster. |
-| Control | developer's control | A lab's ability to direct, monitor and shut down its own model, which a loss-of-developer-control incident defeats. |
-| | controls (`fixed_controls`) | A study's *safeguards*, which a question lists under "Controls". |
-| | matched control | The arm a sensitivity is compared with. |
-| | numerical controls | An arm's execution settings, such as the tail gate's (`TailGateControls`). |
-| Capture | run capture (`RunCapture`) | The immutable record that `catmodel run` writes: aligned annual samples of every requested view, with their state weights. |
-| | captured evidence | Frozen inputs from outside the repository: the files of a source bundle, or the prompts, raw responses and parsed answers of an LLM collection. |
+| Word | How to tell the meanings apart |
+| --- | --- |
+| Model | *The model* estimates losses. An *assessed model* is the AI system under study. A *respondent model* answers questions about it. A *law* is a probability distribution. |
+| Node | A *trajectory node* carries one forecast path for all labs. A *taxonomy node* is a split or leaf. A `ContextualRiskNode` describes a scenario in a questionnaire. |
+| Origin | *Causal origin* is what started the incident. A *physical origin* (`origin_id`) owns its losses in a setup. `Evidence.origin` records how an input was obtained. |
+| Kernel | A conditional distribution of incident details (`MarkKernel`), annual loss at one capability value (`ConditionalKernel`) or a developer's payment share (`NativePaymentKernel`). |
+| Provider | The lab under study in the scenarios. In `catmodel.llm` and collection, the company serving a respondent LLM. |
+| Sample | `sample_index` identifies a repeat answer from one model. Exclusion rules consider one respondent at one trajectory node. |
+| Cell | Usually a scenario. Within a scenario's composition roster, `cell_id` identifies a loss form. |
+| Control | A developer can lose *control* of a model. A study specifies safeguards (`fixed_controls`), a baseline for comparisons (*matched control*) and execution settings (*numerical controls*). |
+| Capture | A *run capture* saves aligned annual draws and state weights. *Captured evidence* includes frozen sources, prompts, raw responses and parsed answers. |
 
 ## Terms
 
-**Admission.** The check that an input or law fits its declared population, units and conditioning before it enters a calculation. It checks structure and identity, not truth. Distinct from *admission threshold*.
+### A to C
 
-**Admission threshold.** The one loss test every leaf of the taxonomy applies. An incident is admitted when its gross loss is at least USD 100,000. Gross loss is summed over all affected parties and loss kinds, before any recovery, in policy-start USD ([methodology](../methodology.md#loss-taxonomy)). Smaller incidents are an unestimated leftover. The [severity tiers](taxonomy.md#severity-tiers) list it beside the two large-loss levels.
+**Admission.** Checking an input's population, units and conditions before using it. This check cannot establish whether the input is true.
 
-**AEP (aggregate exceedance probability).** See *exceedance probability*.
+**Admission threshold.** The [scenario library](taxonomy.md#severity-tiers) counts incidents with gross loss of at least USD 100,000 in policy-start dollars. Smaller incidents remain unestimated.
 
-**Anchor.** A fixed capability score at which questions are asked. In conditional what-if analysis a respondent answers the same question at several ECI anchors, and laws between anchors interpolate the answers.
+**AEP (aggregate exceedance probability).** The chance that total annual loss exceeds a threshold.
 
-**Answer table.** A directory of provider responses, each keyed by its exact prompt, the model and its settings, and the sample index. A collection given one (`--answers`) reads it before each request and adds every response to it, so an unchanged question is not asked twice ([runbook](../runbook.md#answer-table)).
+**Anchor.** A fixed capability score at which respondents answer questions. [Fixed-score studies](../runbook.md#fixed-eci-anchors) interpolate between anchors.
 
-**Arm.** One executed version of a setup, with its own joint states, simulation count and numerical controls. The *reference arm* (`reference`) is the base case. An *alternative arm* changes one declared input, as a `scientific_alternative` (a sensitivity) or a `numerical_refinement` (a larger budget for the same laws).
+**Answer table.** A [store of responses](../runbook.md#answer-table) keyed by exact prompt, model, settings and sample index. Collection can reuse a matching response.
 
-**Campaign, member and cluster.** One initiating incident (a *campaign* or *episode*) can harm several *members*, and the *cluster* law gives their number. Every scenario counts whole incidents of one member each; authored engine setups can declare clusters.
+**Arm.** One case in a run. The reference is the base case. An alternative changes an assumption (`scientific_alternative`) or the numerical budget (`numerical_refinement`).
 
-**Category pool.** The fixed rule that pools a taxonomy parent's own answer for its whole category with what is beneath it, its modeled children plus its remainder (`HIER-CATEGORY-POOL`). The pooled value is the weighted geometric mean of the two, and its factor scales the expected count of every leaf beneath the parent ([methodology](../methodology.md#event-populations-and-frequency)).
+**Campaign, member and cluster.** One initiating incident can affect several members. A cluster law specifies how many. The scenario library uses one member per incident.
 
-**Chain pool.** A leaf's count law (`FREQ-CHAIN-POOL`). At each of p5, p25, p50, p75 and p95 it is the equal-weight average, in log space, of the cross-checked direct count and the *event chain*'s count (*Vincentization*). A wholly zero direct answer uses the chain alone; an unavailable or wholly zero chain uses the direct count alone.
+**Category pool.** A weighted geometric mean of a category's expected annual harm and the sum for its children and remainder. It [scales the counts](../methodology.md#event-populations-and-frequency) of the leaves below it.
 
-**Comonotone.** Moving together perfectly: comonotone quantities are all increasing functions of one shared rank. It is the strongest positive dependence, and the model uses it as the most dependent case of the *EAL parameter band* and of the results' dependence bracket ([methodology](../methodology.md#pooling-and-parameter-uncertainty)).
+**Chain pool.** The [rule](../assumptions.md#freq-chain-pool) combining direct and event-chain counts. It takes the geometric mean at each quantile, with exceptions for zero or missing estimates.
 
-**Comparison family.** A named group of alternative arms that challenge one assumption, such as `tail_shape`, `public_forecast` or `model_pooling_leave_one_out`. The families are listed in [`sensitivity_catalog.py`](../src/catmodel/setup/sensitivity_catalog.py) and tied to rows of the [assumption register](../assumptions.md).
+**Comonotone.** Increasing together with one shared rank. This models perfectly aligned bad outcomes in the [dependence comparison](setup-run-results.md#sensitivity-diagnostics).
 
-**Component.** One distinct loss item within an incident, such as a victim's resource loss or a regulator's fine. Each component has a bearer and an economic nature: `resource_cost`, `injury_valuation`, `transfer` or `appropriated_transfer`.
+**Comparison family.** A [group of alternatives](setup-run-results.md#contextual-comparisons) testing one assumption, such as severity tail shape.
 
-**Contextual path.** Questions about one explicitly named lab, AI model and deployment, the study's *context*. The `capability-risk` commands collect them, and the code and files call them contextual risk (`ContextualRiskInstrument`, `contextual-risk.json`). Asked along trajectories from the public-frontier forecast, they form the main pipeline, which gives an absolute EAL. Asked at fixed ECI anchors, they give conditional what-if analysis ([workflows](workflows.md)).
+**Component.** A distinct item of loss with a bearer and a type, such as a resource cost, injury valuation or transfer.
 
-**Coverage and result limitations.** A result's `coverage` table lists the views, comparison families and setup populations it includes or leaves out, each exclusion with a reason. Its `limitations` list gives the setup's limitations, the run's own gaps and the model-wide items of the [limitations list](limitations.md).
+**Contextual path.** The [workflow](workflows.md) that asks about one lab, model and deployment along forecast paths or at fixed capability scores.
 
-**EAL (expected annual loss).** The mean of a view's annual loss distribution, which catastrophe modelers call the average annual loss (AAL). Results report the analytic EAL of the native laws where one exists, beside the empirical mean of the simulated years.
+**Coverage and result limitations.** `coverage` lists included and omitted views, comparisons and populations. `limitations` combines the setup's caveats, gaps in the run and [model-wide limitations](limitations.md).
 
-**EAL cross-check (leaf).** The check of a leaf's *direct EAL* against its *implied EAL* (`FREQ-EAL-CROSSCHECK`). The direct EAL is the respondent's p5–p95 of the node's expected annual societal harm. The implied EAL is the direct count law's mean times the compiled law's welfare mean per incident.
+### D to H
 
-**EAL parameter band.** The `eal_parameter_band` exhibit (`NUM-EAL-PARAMETER-BAND`): p5, p50 and p95 of a view's EAL with each count law held at one rank for every year instead of integrated over it. Its mean is the EAL. [Limitation 3](limitations.md#3-tail-shapes-caps-and-spread-factors-are-judgments) says what it does not show.
+**EAL (expected annual loss).** Mean loss over possible years, also called average annual loss (AAL). Results compare the analytic mean, where available, with the mean of simulated years.
 
-**ECI (Epoch Capabilities Index).** [Epoch AI's](https://epoch.ai/eci) composite index of AI capability, built from many benchmark results on one scale. The model uses general ECI as its observable capability coordinate.
+**EAL cross-check (leaf).** A [comparison](../assumptions.md#freq-eal-crosscheck) of the respondent's direct estimate of annual societal harm with the mean direct count times mean harm per incident.
 
-**Elicitation.** Asking respondent LLMs structured questions and recording their answers. An *instrument* is the frozen specification its questions are rendered from, with the respondent roster. A *collection* is one run of an instrument, with every prompt, raw attempt and parsed answer retained.
+**EAL parameter band.** The p5, p50 and p95 of EAL as respondents and expected counts vary. [Annual loss quantiles](../methodology.md#annual-losses-and-uncertainty-in-eal) also include variation from year to year.
 
-**Entity.** A lab, AI model, operator, deployment or population named in a setup's scope, marked `actual` or `hypothetical`. Both kinds use the same mathematics.
+**ECI (Epoch Capabilities Index).** [Epoch AI's](https://epoch.ai/eci) composite score across AI benchmarks. The [capability forecast](capability-frontiers.md) uses general ECI.
 
-**Epistemic.** In code, of a respondent's stated uncertainty about a parameter such as an expected count (`ParameterRankLaw`, `epistemic_spread_calibration`). The methodology calls it parameter uncertainty.
+**Elicitation.** Asking LLMs structured questions. An *instrument* fixes the questions and respondent roster. A *collection* records one execution, including every prompt, attempt and parsed answer.
 
-**Event chain.** A scenario's authored bottom-up route to its annual count (`event_chain`). It runs from an annual opportunity, counted against an *exposure base* for each deployment, through one to four conditional stages to the scenario's qualifying incident. Each opportunity yields at most one incident. The expected count is therefore the base count times the elicited *opportunity rate* (opportunities per base unit, `FREQ-CHAIN-EXPOSURE`) times the product of the stage probabilities ([methodology](../methodology.md#event-populations-and-frequency)).
+**Entity.** A lab, model, operator, deployment or population in a setup, marked `actual` or `hypothetical`.
 
-**Exceedance probability (EP), AEP and OEP.** An EP point is `P(annual loss > threshold)`. The aggregate curve (AEP) describes a year's total loss. The occurrence curve (OEP, the `oep_*` views) describes the largest single occurrence in a year ([incident accounting](incident-accounting.md#loss-and-view-definitions)).
+**Epistemic.** The code's term for uncertainty about a parameter, such as an expected count (`ParameterRankLaw`).
 
-**Exhibit.** A report-only analysis of a run, held in the diagnostics file beside `results.json`: the sensitivity summary and its parts, such as `large_loss_anchor` and `eal_parameter_band`, and `capability_scenarios`, `scenario_groups` and `tail_gate`. An exhibit changes no headline statistic ([setup, run and results](setup-run-results.md)).
+**Event chain.** A [second estimate](../methodology.md#event-populations-and-frequency) of incident count. Multiply the exposure base by opportunities per unit and the conditional probabilities of all stages. Each opportunity yields at most one incident.
 
-**Exposure base.** The natural unit a chain's opportunities are counted against, for one deployment, with a stipulated count shown to the respondent. The count is either a stipulated deployment scale times an authored factor, which moves with the trajectory, or a number the scenario fixes. Its `basis` records whether the count rests on judgment, data or only a normalisation of the lab's size (`FREQ-CHAIN-EXPOSURE`).
+**Exceedance probability (EP), AEP and OEP.** `P(loss > threshold)`. Aggregate EP uses total annual loss. Occurrence EP uses the year's [largest single occurrence](incident-accounting.md#loss-and-view-definitions).
 
-**Governed tail.** The tail shape (*GPD* shape ξ) and cap of an elicited severity law. They come from the scenario's tail class in [`severity_governance_policies.yaml`](../scenarios/severity_governance_policies.yaml), not from respondents. Respondents give quantiles, and the governed shape extends the law beyond p95 through their p99 and, where the *large-loss anchor* applies, beyond the anchor.
+**Exhibit.** A [diagnostic analysis](setup-run-results.md#diagnostics) that leaves the headline figures unchanged.
 
-**GPD (generalized Pareto distribution).** The family the model uses for a severity law's tail above p95, with shape ξ and scale σ. A larger shape is a heavier tail: uncapped, the variance is infinite at ξ of 0.5 or more and the mean at 1 or more ([methodology](../methodology.md#conditional-severity)).
+**Exposure base.** The number of units, such as users, against which opportunities are counted. A scenario [fixes the number or derives it](adding-a-scenario.md#exposure-bases) from deployment size.
 
-**Gross loss.** An incident's loss summed over all affected parties and loss kinds, before any recovery or insurance. It is what catastrophe modelers call ground-up loss; here it is never an insurer's loss after policy terms. The `gross` view adds the lab's annual business loss ([incident accounting](incident-accounting.md#loss-and-view-definitions)).
+**Governed tail.** A severity tail whose shape and cap come from the scenario's [tail class](../scenarios/severity_governance_policies.yaml). Respondents supply quantiles and large-loss counts.
 
-**Incident.** One root cause, campaign, defect or matter, counted once with all its losses in one leaf ([loss taxonomy](../methodology.md#loss-taxonomy)). Each scenario defines its *counted unit*, which code and the questions call the qualified unit. The engine calls a simulated incident an *episode*.
+**GPD (generalized Pareto distribution).** The [tail distribution](../methodology.md#conditional-severity) above p95. Larger shape ξ means a heavier tail. Without a cap, variance is infinite at ξ ≥ 0.5 and mean at ξ ≥ 1.
 
-**Joint state.** One weighted combination of a capability path and one respondent's judgments (`JointState`). The annual loss distribution is the weighted mixture of the distributions in every joint state.
+**Gross loss.** All distinct losses across affected parties before recoveries, including transfers. The annual `gross` view also includes the lab's [annual business loss](incident-accounting.md#lab-economic-loss).
 
-**Lab.** The company whose models a study assesses: an `Entity` of kind `lab`, actual or hypothetical. The scenario files call the same company the provider, and the developer where a model acts against its control; the three words name one party. It is the kind of company that California's SB 53 calls a frontier developer and the EU AI Act the provider of a general-purpose AI model.
+### I to P
 
-**Lab economic loss.** The `lab_loss::<lab_id>` view: a named lab's incident-linked costs and liabilities before recoveries. In a contextual setup an incident's lab loss is its *provider-borne components* (those whose authored bearer is `provider`) plus the *lab compensation share* of its other components (`lab_compensation`, `ACC-LAB-BEARER`). The sum is capped at the *frontier-lab value*, a stipulated USD 1 trillion (`SEV-LAB-CAP`). Each scenario adds its *lab business loss* (`lab_annual_business_loss`, `ACC-LAB-ANNUAL-BUSINESS-LOSS`), capped separately, in each year with at least one incident ([incident accounting](incident-accounting.md#lab-economic-loss)).
+**Incident.** One root cause, campaign, defect or matter, with all its losses assigned to one [leaf](../methodology.md#loss-taxonomy). A scenario defines the *counted unit*. The simulation calls it an *episode*.
 
-**Large-loss anchor.** The expected annual number of a leaf's admitted incidents with gross loss of at least USD 1 billion (`SEV-LARGE-LOSS-ANCHOR`). Its ratio to the count, the *large-loss share*, is the probability that an admitted incident reaches USD 1 billion. Where that level lies above the law's p99, the tail above p99 reproduces the share. The same count at USD 100 billion enters only the *two-anchor tail*, a comparison law ([methodology](../methodology.md#conditional-severity)).
+**Joint state.** A capability condition paired with one respondent's judgments. The model mixes annual loss distributions across states using their weights.
 
-**Leaf.** A node of the loss taxonomy with no children: one population of incidents. An estimated leaf is forecast by one scenario; the others are unestimated or unsupported.
+**Lab.** The company whose models a study assesses, also called the provider or developer in scenarios.
 
-**Mark.** Everything attached to a simulated incident beyond the fact that it occurred: its cluster size, member outcomes, loss components and their ownership. The model is a *marked* Poisson process.
+**Lab economic loss.** The lab's own costs, compensation paid to others and lost business before recoveries. The [lab view](incident-accounting.md#lab-economic-loss) applies separate caps to each incident and each scenario's annual business loss.
 
-**Material assistance.** The tie between a provider's model and an attack, in the scenarios where a model helps an attacker (convention 7 of the [loss taxonomy](../methodology.md#loss-taxonomy)). Help is material when it meets two conditions. It gave the attacker capability, scale or speed that the attacker would not have had without any AI model. And the loss, or more than half of it, would not have occurred without that gain. The comparison is with what the same attacker would have had with no generative AI model of any developer, including what it would have bought or hired. Help that another AI model could have given is therefore still material. All eleven such scenarios state the test, and each opens its event chain with an `uplift` stage. A campaign or program that only uses the model's help is an *opportunity* there, not an incident. The gain is what published frontier safety frameworks call *uplift*.
+**Large-loss anchor.** The expected annual count of admitted incidents reaching USD 1 billion. Dividing by the expected count of all admitted incidents gives the [large-loss share](../methodology.md#large-loss-anchor).
 
-**Matched control.** The arm a sensitivity is compared with instead of the reference (`matched_control_id`): identical to the sensitivity in every law except the one declared change. A *variant study* is separately collected, so its control is the captures of the study it varies, on the same trajectory nodes and weights.
+**Leaf.** A population at the end of a branch of the [loss taxonomy](taxonomy.md). Each leaf is estimated, unestimated or unsupported.
 
-**Native law.** A law kept in its own exact form (atoms, qualifying floors, caps and tails), sampled and integrated directly and never discretized onto a grid. *Native severity* is the five-quantile body joined to an optional GPD tail from p95; *native analytic EAL* is the exact mean of the native laws.
+**Mark.** Details attached to a simulated incident, including its cluster size, member outcomes, loss components and their owners.
 
-**Origin-year ultimate.** The model's only temporal basis. The study year's losses are the eventual losses of the incidents that originate in it, however late they are claimed, imposed or paid. Each scenario's year rule dates its incidents.
+**Material assistance.** Under [convention 7](../methodology.md#loss-taxonomy), the model gave an attacker capability, scale or speed unavailable without generative AI, and more than half the loss depended on that gain.
 
-**PCHIP.** A piecewise cubic Hermite interpolating polynomial: a smooth curve through given points that stays monotone between them (Fritsch and Carlson, 1980). The model uses it to draw a quantile function through a respondent's stated quantiles.
+**Matched control.** A baseline arm that shares all assumptions with an alternative except the one under test. For [variant studies](../runbook.md#variant-studies) it uses the original study on the same nodes and weights.
 
-**PML and return period.** A return period of T years names an annual exceedance probability of 1/T. The probable maximum loss (PML) at return period T is the annual-loss quantile at 1 − 1/T: a quantile, not a worst possible loss. Results write these levels as 1-in-T.
+**Native law.** A distribution sampled and integrated directly, preserving point masses, floors, caps and tails.
 
-**Population.** A scenario's declared loss population in one study (`Population`): its definition, causal qualification, initiating, terminal and severity units, threshold, monetary basis, currency and accounting standing. *Qualification* is the causal criterion and threshold an incident must meet to count. *Standing* is whose loss is measured and on what accounting basis.
+**Origin-year ultimate.** The year an incident originates bears all its eventual losses, however late they are paid. Each scenario specifies [how to date it](../methodology.md#counted-units).
 
-**Profile (model profile).** A named respondent roster, each model with its provider, reasoning effort and output ceiling, and the settings of its collections. Collection commands read it from a profiles file: the repository's example, [`example_model_profiles.yaml`](../data/example_model_profiles.yaml), or a study's own ([runbook](../runbook.md#model-profiles)).
+**PCHIP.** A piecewise cubic Hermite interpolating polynomial. It connects stated quantiles with a smooth curve that preserves their ordering.
 
-**Quadrature.** Numerical integration as a weighted sum over fixed nodes. *Trajectory quadrature* integrates a study over the forecast's frontier progress on a fixed set of trajectory nodes, each with a weight, instead of sampling paths ([methodology](../methodology.md#trajectory-quadrature)).
+**PML and return period.** The probable maximum loss for a return period of T years is the annual loss quantile at `1 − 1/T`. For example, a 1-in-100 loss is the 99th percentile. Larger losses are possible.
 
-**Rank.** A uniform number in (0, 1) that selects a value from a respondent's stated uncertainty: a parameter is read off that respondent's quantile function at the rank. Each simulated year of a joint state reads one rank per scenario and source status, the same in every arm of the state and independent of every other state's.
+**Population.** The incidents a scenario covers, including its units, threshold, currency and valuation basis. *Qualification* defines which incidents count. *Standing* defines whose loss counts.
 
-**Rank spread k.** The multiplier on a respondent count law's normal score: the model reads `Q(Phi(k z))`, so a value above one moves ranks toward the stated tails and keeps the median. The *level bias* b is a pool-wide factor on every count quantile. Every setup reads `k = 1` and `b = 1` (`POOL-SPREAD`, `POOL-COMMON-BIAS`). Opt-in alternatives read `k` of 1.5 and 0.75 (`epistemic_spread_calibration`) and b of ×0.5 and ×2 (`common_frequency_bias`). The respondent spread calibration fits both factors on known-answer count questions, and no setup reads its fit ([limitation 1](limitations.md#1-the-risk-judgments-come-from-llms-and-cannot-be-backtested-in-general)).
+**Profile (model profile).** A named [respondent roster](../runbook.md#model-profiles) with provider, reasoning, output and collection settings.
 
-**Respondent.** One respondent LLM and one sample index answering an instrument. A *profile* fixes the roster and settings.
+### Q to S
 
-**Risk domain.** A reporting label on whole leaves by which results add scenario EALs up (`scenario_groups`); it does not affect classification. Under deliberate misuse the codes are `cyber` (cyber and fraud), `cbrn` (CBRN weapons) and `influence` (influence operations). Under AI failure they are `agent` (agent and physical-control failures), `eo` (erroneous outputs and harm to users), `svc` (service failures) and `loss_of_control` (loss of developer control). Provider conduct is `regulatory` (regulatory and legal action). The [taxonomy guide](taxonomy.md#reading-the-taxonomy-by-risk-domain) lists each domain's leaves and scenarios.
+**Quadrature.** Approximating an integral with a weighted sum. [Trajectory quadrature](../methodology.md#trajectory-quadrature) weights selected capability paths to represent the forecast.
 
-**Safeguards.** The lab's measures against misuse and failure that a study holds fixed, such as usage policies, misuse classifiers and security controls on model weights. A context authors them as `fixed_controls`, and the safeguard variant studies state weaker or stronger ones.
+**Rank.** A uniform draw between 0 and 1 that selects a value on a respondent's quantile curve. The same state reuses ranks across arms.
 
-**Scenario (cell).** One forecast population in the [scenario library](../scenarios/): authored definitions that fix what counts as one incident, its event chain and the severity population. Code also calls a scenario a *cell*. A scenario forecasts one leaf or a disjoint union of leaves of the taxonomy; today each owns one.
+**Rank spread k.** In `Q(Φ(k·z))`, increasing k moves ranks toward the tails while preserving the median. A separate bias factor b scales all count quantiles. Both [default to 1](../methodology.md#count-distribution).
 
-**Scope.** The part of a setup that declares what is modeled: the period and information dates, entities, deployments, capability scales and populations (`scope_id`). Populations outside the scope are unquantified.
+**Respondent.** One LLM and one sample index answering an instrument.
 
-**Sensitivity.** An executed alternative arm that changes one assumption, reported as its effect against the matched control or the reference. An alternative reuses the study's captures, recompiled or reweighted under its one change; an input that needs new answers is a *variant study* instead.
+**Risk domain.** A [reporting group](taxonomy.md#reading-the-taxonomy-by-risk-domain) of whole scenarios, such as service failures. The results sum their EALs in `scenario_groups`.
 
-**Setup.** The frozen input to a run (`RunSetup`): scope, evidence, assumptions, joint states and laws, alternatives and the execution plan. `catmodel setup build` freezes an authored setup; `catmodel setup import` builds one from captured elicitation.
+**Safeguards.** Measures the lab takes against misuse and failure. A study holds them fixed (`fixed_controls`) unless a variant specifies a change.
 
-**Societal harm.** The `welfare` view: resource costs, monetary injury valuations and appropriated assets across everyone affected, counted once, before recoveries. Ordinary transfers such as fines cancel, and perpetrator proceeds earn no credit. `net_resource_cost` also cancels appropriated assets.
+**Scenario (cell).** A [definition](adding-a-scenario.md#the-scenario-file) of which incidents count, how they arise and which losses they cause. Each current scenario covers one leaf.
 
-**Source bundle.** A checksum-verified, frozen directory of upstream evidence, such as source cards, threat models and ECI captures, built by `catmodel package build-source-bundle`. Its identity is the SHA-256 of its manifest, which instruments bind; the builder's `provenance.yaml` records the build and is outside that identity. No elicitation output ever enters a source bundle.
+**Scope.** The period, information dates, entities, deployments, capability scales and populations a setup covers.
 
-**Source status.** Whether an incident's originating model is `public` or `not_yet_public` when the incident originates. A public study asks about the two populations in paired instruments and reports a view for each. A context's `capability_access`, `public` or `internal`, selects the matching exposure base of each event chain. The not-yet-public population is close to what is elsewhere called internal deployment, and also covers pre-release testers.
+**Sensitivity.** The effect of changing one assumption, measured against the reference or a matched control. Changes that require fresh answers need a variant study.
 
-**Statistic status.** Each headline statistic of a result view is `available`, `withheld` or `unavailable`. A withheld value exists but the run cannot support it, such as a VaR that the *tail convergence gate* has not converged. An unavailable one has no finite value under the law. Coverage rows also use `not_requested`, and every status other than `available` carries a reason.
+**Setup.** The [frozen inputs](setup-run-results.md#inputs-and-saved-setups) to a run, including scope, evidence, assumptions, states, distributions, alternatives and execution plan.
 
-**Stipulation.** An input asserted openly, for illustration or as an explicit judgment, without evidence. The golden and stipulated examples use stipulations only.
+**Societal harm.** The `welfare` view counts resource costs, monetary injury valuations and appropriated assets once across all parties. Ordinary transfers cancel. `net_resource_cost` also excludes appropriated assets.
 
-**Structural zero, unavailable and unquantified.** A *structural zero* is an explicitly authored zero. An *unavailable* result is missing an identified input and carries a reason. An *unquantified* population lies outside the study's scope. The model never reports a missing input as zero.
+**Source bundle.** [Frozen upstream evidence](../runbook.md#1-evidence-and-scope), identified by the digest of its manifest. Build provenance and collected answers fall outside that identity.
 
-**Study and study year.** A *study* is one plan of instruments for one context, with its collections: for a public study, an instrument for each trajectory node and source status. The *study year* is the one year whose incidents a study counts, from `policy_period_start_utc` to `policy_period_end_utc` in its context.
+**Source status.** Whether the originating model was `public` or `not_yet_public` when the incident began. The latter includes pre-release testers. Each status has its own questions and exposure base.
 
-**Tail convergence gate.** The rule that decides whether a reported VaR or TVaR is precise enough to quote (`NUM-TAIL-GATE`). Its 95% half-width, from 16 batches of simulated years, must be at most 10% of the value. Every batch must hold at least 10 years at or above the VaR. A view with an analytic EAL must also have simulated years that agree with it within five standard errors. An unconverged statistic is `withheld` with its half-width ([methodology](../methodology.md#numerical-execution-and-outputs)).
+**Statistic status.** A number can be `available`, `withheld` after a failed numerical check or `unavailable`. [Coverage](setup-run-results.md#status-and-coverage) also records `not_requested`.
 
-**Threat model.** The research a scenario's questions can quote: who causes its incidents, the necessary steps to a counted incident, what limits each step and what defenders do. It cites a source for everything it reports and gives no probability or loss estimate ([threat models](threat-models.md)).
+**Stipulation.** An input assumed for illustration or as an explicit judgment without supporting evidence.
 
-**Unanswered leaf.** A leaf whose scenario a respondent model does not answer in a study: more than 10% of the model's samples lack its direct answer. Results list these under `unanswered_scenarios`. Import sets the model's answers to that scenario aside. Each of its samples takes the answers of a *donor*, a sample of an answering model at the same trajectory node. The scenario is then pooled over the models that answered (`POOL-UNANSWERED-SCENARIOS`). Results report neither a respondent-sampling standard error nor an EAL parameter band for an EAL that weights a borrowing sample. A sample that lacks any other scenario is an *excluded sample* (`POOL-EXCLUDED-SAMPLES`; [methodology](../methodology.md#pooling-and-parameter-uncertainty)). A sample whose answers declare the lab's own loss unavailable is not excluded: it is *left out* of the views that count that loss, the lab-loss views and the gross views, where its model's other samples at the node share its weight.
+**Structural zero, unavailable and unquantified.** A structural zero is explicit. An unavailable result lacks a required input or a finite value. An unquantified population falls outside the estimate.
 
-**VaR and TVaR.** The value at risk (VaR) at level α is the α-quantile of annual loss: the smallest loss x with P(L ≤ x) ≥ α. The tail value at risk (TVaR) is the mean annual loss over the worst 1 − α of probability. It is estimated from the worst simulated years, with a control variate where a view has an analytic EAL ([methodology](../methodology.md#numerical-execution-and-outputs)).
+**Study and study year.** A study pairs a plan of instruments for one context with their collections. The study year is the period in which incidents must originate to count.
 
-**Variant study.** A separately collected study that differs from another study in one stipulated input and is measured against its *matched control*. The *exposure variant studies* (`exposure_scale`) halve or double every path-linked deployment scale. The *safeguard variant studies* (`safeguard_level`) state weaker or stronger safeguards. They are distinct from the forecast's `variants`, which are alternative forecast laws.
+### T to V
 
-**View.** An observable computed from every simulated year, such as `welfare`, `gross`, `net_resource_cost`, `lab_loss::<lab_id>`, `financial` and the `oep_*` occurrence maxima. [Incident accounting](incident-accounting.md#loss-and-view-definitions) defines each.
+**Tail convergence gate.** A [precision check](../methodology.md#numerical-execution-and-outputs) on simulated tail statistics. A statistic that fails is `withheld`.
 
-**Vincentization.** Pooling distributions by averaging their quantiles at each probability level, instead of their probabilities. The *chain pool* averages log quantiles this way.
+**Threat model.** A [sourced account](threat-models.md) of how an incident could arise and what limits it. Respondents estimate probabilities and losses separately.
+
+**Unanswered leaf.** A scenario for which a respondent model lacks direct answers in more than 10% of its samples. Its retained samples [borrow answers](../methodology.md#missing-answers) from other models at the same node.
+
+**VaR and TVaR.** Value at risk at level α is the smallest loss x with `P(L ≤ x) ≥ α`. Tail value at risk is the mean loss over the worst `1 − α` of probability.
+
+**Variant study.** A [separate collection](../runbook.md#variant-studies) after changing one input, such as exposure or safeguards. Forecast variants reuse the same answers.
+
+**View.** A [measure of loss](incident-accounting.md#loss-and-view-definitions) computed for each simulated year, such as societal harm, a lab's loss or insurance payments.
+
+**Vincentization.** Pooling distributions by averaging their quantiles at matching probability levels. The chain pool averages log quantiles.
