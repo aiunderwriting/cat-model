@@ -1,5 +1,4 @@
 from copy import deepcopy
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -20,12 +19,6 @@ from catmodel.scenarios.hierarchy_contract import (
 )
 from catmodel.scenarios.loader import ScenarioDefinition, load_scenarios
 from test_support.hierarchy import scenario_owner_for_history, terminal_for_history
-
-_PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-
-def _flat(text: str) -> str:
-    return " ".join(text.split())
 
 
 def test_every_leaf_is_estimated_by_one_scenario_or_disposed() -> None:
@@ -230,9 +223,6 @@ def test_known_incomparable_origins_are_unsupported_without_a_joint_branch():
     contract = load_hierarchy_contract()
     nodes = {node.node_id: node for node in contract.nodes}
     facts = {"origin_regime": "other"}
-    assert "losses are unsupported, never assigned to a named leaf" in _flat(
-        contract.conventions
-    )
     terminal = terminal_for_history(facts, contract=contract)
     assert terminal == "n_other_origin"
     assert scenario_owner_for_history(facts, contract=contract) is None

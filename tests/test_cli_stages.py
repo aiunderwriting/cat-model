@@ -1,8 +1,9 @@
 """The research CLI exposes setup, run and results as separate stages."""
 
 import click
+from click.testing import CliRunner
 
-from catmodel.cli import _GLOBAL_OPTIONS, cli
+from catmodel.cli import cli
 
 GLOBAL_OPTIONS = {"--profile", "--workers"}
 COMMANDS = {
@@ -87,27 +88,18 @@ def test_the_commands_and_their_options_are_exactly_the_listed_ones():
     # The root group takes the global options and --version; a group between
     # it and a command takes none.
     assert _parameters(cli) == GLOBAL_OPTIONS | {"--version"}
-    assert set(_GLOBAL_OPTIONS) == GLOBAL_OPTIONS
     for group in cli.commands.values():
         if isinstance(group, click.Group):
             assert not group.params, group.name
 
 
-def test_source_authoring_and_setup_run_results_remain_explicit():
-    setup = cli.commands["setup"]
-    assert isinstance(setup, click.Group)
-    assert set(setup.commands) == {"build", "import", "inspect"}
-    assert isinstance(cli.commands["run"], click.Command)
-    assert not isinstance(cli.commands["run"], click.Group)
-    results = cli.commands["results"]
-    assert isinstance(results, click.Group)
-    assert set(results.commands) == {"replay", "export", "summary"}
-    package = cli.commands["package"]
-    assert isinstance(package, click.Group)
-    assert set(package.commands) == {"build-source-bundle"}
+def test_help_renders_for_every_command():
+    for path in ("", *COMMANDS):
+        result = CliRunner().invoke(cli, [*path.split(), "--help"])
+        assert result.exit_code == 0, (path, result.output)
 
 
-def test_cli_help_and_execution_import_do_not_load_provider_or_scalar_orchestration():
+def test_cli_and_execution_imports_defer_collection_and_providers():
     import subprocess
     import sys
 

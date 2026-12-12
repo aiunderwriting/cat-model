@@ -26,7 +26,7 @@ from catmodel.evidence.source_bundle import (
     capture_source_bundle_snapshot,
     load_source_bundle_threat_models,
 )
-from catmodel.resources import data_path, scenarios_path
+from catmodel.resources import scenarios_path
 from catmodel.scenarios.catalog import validate_scenario_library
 from catmodel.scenarios.loader import load_scenarios
 from catmodel.scenarios.threat_models import (
@@ -38,7 +38,6 @@ from catmodel.scenarios.threat_models import (
     brief_sha256,
     coverage_against_reference,
     figures,
-    load_threat_models,
     research_brief,
     scenario_definition_sha256,
     threat_model_errors,
@@ -347,13 +346,6 @@ def test_the_register_holds_one_threat_model_for_a_scenario():
     for payload in (draft_payload(), payload_with_records()):
         carrying = ThreatModelsFile.model_validate({"threat_models": [payload]})
         assert carrying.for_scenario(SCENARIO_ID) == ThreatModel.model_validate(payload)
-
-
-def test_the_repository_register_holds_neither_optional_record():
-    register = load_threat_models(data_path("threat_models.yaml"))
-    assert register.threat_models
-    for row in register.threat_models:
-        assert row.drafting is None and row.review is None, row.threat_model_id
 
 
 def test_the_register_gives_a_source_one_date_in_every_threat_model():

@@ -9,6 +9,7 @@ from catmodel.scenarios.loader import (
     EstimandCompositionDef,
     ScenarioDefinition,
     load_scenarios,
+    rendered_severity_occurrence_scope,
 )
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -35,14 +36,6 @@ def _composition_payload() -> dict[str, Any]:
             },
         ],
     }
-
-
-def _scenario_payload(scenario_id: str) -> dict[str, Any]:
-    return next(
-        scenario
-        for scenario in load_scenarios(_SCENARIOS_DIR)
-        if scenario.id == scenario_id
-    ).model_dump(mode="json")
 
 
 def test_valid_estimand_composition_is_accepted_and_normalized() -> None:
@@ -96,46 +89,52 @@ def test_invalid_estimand_composition_is_rejected(
         EstimandCompositionDef.model_validate(payload)
 
 
-def test_repo_composition_rosters_are_explicit() -> None:
-    scenarios = {scenario.id: scenario for scenario in load_scenarios(_SCENARIOS_DIR)}
-    # Every whole-incident roster has several loss forms, so every one is elicited.
-    assert all(len(row.estimand_composition.cells) > 1 for row in scenarios.values())
+@pytest.fixture(scope="module")
+def scenarios():
+    return {s.id: s for s in load_scenarios(_SCENARIOS_DIR)}
+
+
+def test_service_costs_belong_to_the_customer_deployer_or_provider(scenarios):
     service = scenarios["service_outage_degradation"].estimand_composition
-    assert service.roster is None
-    assert [cell.cell_id for cell in service.cells] == [
-        "customer_interruption_and_response",
-        "customer_performance_reliance_transfer",
-        "customer_deployer_interruption_and_response",
-        "customer_deployer_performance_reliance_transfer",
-        "provider_response_and_restoration",
-        "provider_civil_fine",
-    ]
-    enforcement = scenarios["enforcement_matter"].estimand_composition
-    assert {cell.cell_id for cell in enforcement.cells} == {
-        "provider_civil_fine",
-        "provider_resource_cost",
-        "provider_noncivil_penalty",
-        "provider_ordinary_transfer",
-        "customer_migration_and_switching",
-        "deployer_migration_and_switching",
+    assert {cell.cell_id: (cell.nature, cell.subject) for cell in service.cells} == {
+        "customer_interruption_and_response": ("resource_cost", "third_party"),
+        "customer_performance_reliance_transfer": ("transfer", "third_party"),
+        "customer_deployer_interruption_and_response": ("resource_cost", "other"),
+        "customer_deployer_performance_reliance_transfer": ("transfer", "other"),
+        "provider_response_and_restoration": ("resource_cost", "provider"),
+        "provider_civil_fine": ("transfer", "provider"),
     }
-    # Customers forced off the provider by a ban bear their own migration
-    # resources; the provider does not.
-    migration = {
-        cell.cell_id: (cell.nature, cell.subject)
-        for cell in enforcement.cells
-        if cell.cell_id.endswith("_migration_and_switching")
-    }
-    assert migration == {
+
+
+def test_enforcement_tracks_provider_costs_separately_from_customer_migration(
+    scenarios,
+):
+    scenario = scenarios["enforcement_matter"]
+    composition = scenario.estimand_composition
+    assert {
+        cell.cell_id: (cell.nature, cell.subject) for cell in composition.cells
+    } == {
+        "provider_civil_fine": ("transfer", "provider"),
+        "provider_resource_cost": ("resource_cost", "provider"),
+        "provider_noncivil_penalty": ("transfer", "provider"),
+        "provider_ordinary_transfer": ("transfer", "provider"),
         "customer_migration_and_switching": ("resource_cost", "third_party"),
         "deployer_migration_and_switching": ("resource_cost", "other"),
     }
+    assert {cell.cell_id for cell in composition.tracked_cells} == {
+        "provider_civil_fine",
+        "provider_resource_cost",
+        "provider_noncivil_penalty",
+    }
+    scope = rendered_severity_occurrence_scope(scenario)
+    for cell in composition.tracked_cells:
+        assert cell.loss_form in scope
 
 
-def test_an_incidents_civil_fine_is_a_tracked_provider_transfer_cell() -> None:
+def test_an_incidents_civil_fine_is_a_tracked_provider_transfer_cell(scenarios):
     consequential = [
         (scenario.id, cell)
-        for scenario in load_scenarios(_SCENARIOS_DIR)
+        for scenario in scenarios.values()
         for cell in scenario.estimand_composition.tracked_cells
         if cell.attachment_basis == "incident_consequence"
     ]
@@ -149,8 +148,8 @@ def test_an_incidents_civil_fine_is_a_tracked_provider_transfer_cell() -> None:
         ), scenario_id
 
 
-def test_a_tracked_cell_must_appear_in_the_severity_scope() -> None:
-    payload = _scenario_payload("enforcement_matter")
+def test_a_tracked_cell_must_appear_in_the_severity_scope(scenarios):
+    payload = scenarios["enforcement_matter"].model_dump(mode="json")
     payload["estimand_composition"]["cells"] = [
         cell
         for cell in payload["estimand_composition"]["cells"]
