@@ -2,33 +2,26 @@
 
 ## Intended purpose
 
-The model has two purposes:
+Use the model to estimate annual losses for selected AI incidents, compare risks and test which assumptions matter most. Report [societal harm and the named lab's economic loss](docs/incident-accounting.md) side by side.
 
-- to map the monetary harm that AI-related incidents cause across society;
-- to estimate what those incidents cost a named lab.
-
-Both are research uses: estimating the annual loss of selected populations, comparing risks and finding which assumptions matter most.
-
-The headline measures are societal harm (the `welfare` view) and the named lab's economic loss (`lab_loss::<lab_id>`), reported side by side. [Incident accounting](docs/incident-accounting.md) defines every view.
-
-The model asks about one named lab, AI model and deployment along a forecast of public-frontier capability. The same questions at fixed ECI scores support conditional what-if analysis. Financial results need authored insurance terms.
+A study describes one lab, its models and their deployment. It can weight possible capability paths by a forecast or ask what would happen at fixed ECI scores. Insurance payments require explicit policy terms.
 
 ## Interpretation and exclusions
 
-The model does not provide:
+Results cannot support pricing, reserving, capital requirements, regulatory filings, actuarial or legal opinions, or deployment decisions. A sensitivity comparison cannot establish whether a mitigation works. The model leaves [nonmonetary harm, diffuse economic effects and AI's benefits](docs/limitations.md#7-the-model-quantifies-selected-populations-only) unquantified.
 
-- an insurance premium, reserve or capital requirement;
-- an actuarial or legal opinion, or a regulatory filing;
-- a decision to deploy a model;
-- a measure of how well a mitigation works, which needs a counterfactual that a sensitivity result does not supply;
-- a value for non-monetary harm, diffuse macroeconomic effects or AI's benefits ([limitation 7](docs/limitations.md#7-the-model-quantifies-selected-populations-only)).
+Whenever you [report a result](docs/research-results.md), state the following.
 
-Every communication of a result states the populations it includes and leaves out, with their exposure, units and admission threshold. It states the study year, the currency and valuation basis, and the respondent models and sources it rests on. It also states any financial terms, which comparisons ran, and the [limitations](docs/limitations.md) that apply.
+- Populations included and omitted, exposure, units and admission threshold
+- Study year, currency, valuation basis and any financial terms
+- Respondent models, sources, comparisons run and applicable [limitations](docs/limitations.md)
 
 ## Research publication
 
-Published research may rest on reasoned judgment with sparse evidence or incomplete validation, provided it states its assumptions, the comparisons that ran and its limitations. Correct a mathematical contradiction, such as an impossible probability, inconsistent units or a double-counted component, before presenting a result, and keep the original evidence. Judgments that disagree may stand as alternatives. Publishing captured evidence needs rights clearance and a check for hazardous detail ([limitation 11](docs/limitations.md#11-captured-evidence-can-carry-third-party-rights)).
+Research may rely on judgment or limited validation if you disclose the assumptions, comparisons and limitations. Report competing judgments as alternatives. Correct impossible probabilities, inconsistent units and double counting before publication. Keep the original evidence.
+
+Before publishing captured evidence, [clear redistribution rights and check for hazardous detail](docs/limitations.md#11-captured-evidence-can-carry-third-party-rights).
 
 ## Status
 
-The model is experimental research software, released under the [Apache License 2.0](LICENSE). Its results are research estimates, not insurance pricing or actuarial work product ([limitation 10](docs/limitations.md#10-results-are-research-estimates-not-actuarial-work-product)).
+Experimental research software released under the [Apache License 2.0](LICENSE). See [limitations on actuarial use](docs/limitations.md#10-results-are-research-estimates-not-actuarial-work-product).

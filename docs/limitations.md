@@ -1,82 +1,82 @@
 # Limitations
 
-The most material limitations come first. IDs such as `POOL-SPREAD` are rows of the [assumption register](../assumptions.md), and the [glossary](glossary.md) defines the terms.
+The largest uncertainty is whether the panel's judgments describe real incidents. More simulation can narrow [numerical error](#9-numerical-precision-at-default-budgets-is-modest) without improving those judgments. The [assumption register](../assumptions.md) gives the evidence and sensitivity tests behind each choice.
 
 ## 1. The risk judgments come from LLMs and cannot be backtested in general
 
-Respondent LLMs supply every frequency, severity and lab-loss judgment of a study. The model's predictions cannot in general be backtested: most scenarios have no matching incident data. Where a narrower or representative prediction can be checked against outcomes, it is. The [respondent calibration](../methodology.md#respondent-spread-calibration) on known-answer count questions is the first such check. It measures how wide and how biased the respondents' answers are. Whether that carries over to the risk questions is untested.
+LLMs judge frequency, severity and lab loss. Most scenarios have no matching incident data. [Calibration on known counts](../methodology.md#respondent-spread-calibration) measures bias and spread on a different set of questions. Whether those findings transfer to risk judgments remains untested.
 
-- Results read every answer at face value, with no correction for overconfidence or for a bias the respondents share (`POOL-SPREAD`, `POOL-COMMON-BIAS`). A shared bias multiplies every count by the same factor, and with it the EAL of a view that adds up per-incident losses, as societal harm does. The lab's loss and gross loss also count the lab's annual business loss, which is charged once in a year with at least one incident (`ACC-LAB-ANNUAL-BUSINESS-LOSS`), so they move less than in proportion. Correcting overconfidence by a spread factor of 1.5 to 2 would raise a count law's mean 1.7 to 3.4 times, for p95/p5 ratios of 20 to 400 ([methodology](../methodology.md#pooling-and-parameter-uncertainty)).
-- Respondents answer without search or tools, from the question text and the evidence excerpts it quotes. No excerpt counts incidents of at least USD 100,000 involving one lab's models, so scaling a reference class to the lab is the respondent's judgment. The [gap register](../registries/coverage_gaps.yaml) records the kind of evidence each scenario has instead. Most questions also quote a [threat model](threat-models.md), whose evidence on developers' safeguards comes mostly from one developer's publications. One analysis shown to every respondent can also anchor the panel on its framing.
-- Repeated samples of one LLM are not independent experts, and a study of a named lab can ask an LLM about its own developer's systems. A model that declines a scenario, such as a CBRN one, is left out of it. The scenario then rests on the models that answered, possibly one (`POOL-UNANSWERED-SCENARIOS`).
-- The frequency cross-checks compare two judgments, not a judgment with data: direct against chain counts, stated against implied EAL, and a category against its parts (`FREQ-CHAIN-POOL`, `FREQ-EAL-CROSSCHECK`, `HIER-CATEGORY-POOL`). Both come from the same respondent, so agreement can reflect a shared error. The pools that combine them are fixed rules, not calibrated ones.
+- **Shared bias.** The model takes answers at face value. A common multiplier on all counts scales societal expected annual loss (EAL) by the same factor. Gross and lab loss also include a business loss charged once per affected year, so they can move less than proportionally. [Widening count distributions](../methodology.md#pooling-and-parameter-uncertainty) by a factor of 1.5–2 can multiply mean counts by 1.7–3.4 for p95/p5 ratios of 20–400.
+- **Shared evidence.** Respondents rely on the prompt without search or tools. No excerpt counts qualifying incidents for a single lab's models. Respondents must translate [other evidence](../registries/coverage_gaps.yaml) to that lab. Most questions share a [threat model](threat-models.md) whose evidence on safeguards comes mainly from one developer.
+- **Panel composition.** Repeated answers from one model provide little diversity of expertise. A respondent may assess its own developer. If models decline a scenario, its estimate may rest on [one answering model](../assumptions.md#pool-unanswered-scenarios).
+- **Cross-checks.** Direct and event-chain counts, stated and implied EAL, and category and scenario totals all compare judgments from the same respondent. Agreement can reflect shared error. The rules for combining these judgments have no empirical calibration.
 
 <a id="2-the-study-describes-a-hypothetical-lab"></a>
 
 ## 2. Results depend on the specified lab and deployment
 
-A study specifies the lab, its deployments, their scales and safeguards. Results are conditional on that context; a hypothetical context does not establish the risk of an actual company. The [hypothetical-lab example](../runbook.md#example-assumptions-and-limitations) records its stipulations (`POP-HYPOTHETICAL-LAB`, `POP-SAFEGUARD-LEVEL`). The example setups, such as [golden Poisson](../config/setups/golden-poisson/README.md), use stipulated numbers and test the software, not risk.
+Results depend on the lab, deployment scale and safeguards in the study. The [hypothetical lab](../runbook.md#example-assumptions-and-limitations) describes no actual company. Stipulated examples such as [golden Poisson](../config/setups/golden-poisson/README.md) only test the software.
 
 ## 3. Tail shapes, caps and spread factors are judgments
 
-Five stated quantiles say little about a law beyond its p95, so judgment sets the tails. Tail statistics (VaR, TVaR and the occurrence views) are therefore reported as illustrative. The EAL depends on the same judgments: on the count laws' unstated tails beyond p5 and p95, and on the governed severity tail shape. The EAL parameter band shows only the count laws' and respondents' uncertainty. It is not a range of annual losses or a confidence interval (`NUM-EAL-PARAMETER-BAND`).
+The panel's quantiles leave much of the tail unspecified. Report VaR, TVaR and occurrence losses as **illustrative**. Even EAL depends on the extrapolation. Its [parameter band](../assumptions.md#num-eal-parameter-band) reflects count uncertainty and respondent variation only.
 
-- The severity tail is a GPD of shape 0.5, 0.7 or 0.8 by tail class, stressed by ±0.2 (`SEV-GPD-SHAPE`).
-- A respondent's expected annual count of incidents of at least USD 1 billion sets how many reach that level; its odds are stressed by ×⅓ and ×3 (`SEV-LARGE-LOSS-ANCHOR`). Beyond that level the governed shape decides alone. With a stated p99 far below it, about 1 in 10,000, 720 or 316 such incidents reaches USD 100 billion at shapes 0.5, 0.7 and 0.8.
-- One catastrophe-class incident is capped at USD 100 trillion, stressed at USD 10 and 500 trillion and uncapped (`SEV-CAP`). A frontier-lab value of USD 1 trillion caps each incident's lab loss and each scenario's annual business loss (`SEV-LAB-CAP`). It is stressed at USD 300 billion, USD 3 trillion and removal, and a year's lab loss can exceed it.
-- Count-law tails beyond the stated p5 and p95 are extrapolated, with width factors of 0.75 and 1.5 as stresses (`POOL-PCHIP`). The spread alternatives are `k` of 0.75 and 1.5, and the bias alternatives ×0.5 and ×2 (item 1). Counts are Poisson, with a negative-binomial alternative at a variance-to-mean ratio of 2 (`FREQ-POISSON`).
+| Assumption | Reference | Alternatives |
+| --- | --- | --- |
+| [Severity tail shape](../assumptions.md#sev-gpd-shape) | Generalized Pareto shape 0.5, 0.7 or 0.8 by class | Shift by ±0.2 |
+| [Large-loss anchor](../assumptions.md#sev-large-loss-anchor) | The stated count at USD 1 billion can constrain the tail above p99. | Multiply conditional odds by ⅓ or 3, ignore the anchor or add a second one. |
+| [Catastrophe cap](../assumptions.md#sev-cap) | USD 100 trillion per incident | USD 10 trillion, 500 trillion or uncapped |
+| [Lab cap](../assumptions.md#sev-lab-cap) | USD 1 trillion per incident and separately per scenario's annual business loss. The year's total can exceed it. | USD 300 billion, 3 trillion or uncapped |
+| [Count distribution](../methodology.md#pooling-and-parameter-uncertainty) | Poisson with an uncertain rate extrapolated below p5 and above p95 | Vary tail width or rank spread by factors of 0.75 and 1.5, halve or double rates, or use negative-binomial counts with variance twice the mean. |
+
+For example, suppose p99 lies far below USD 1 billion. Among incidents reaching that threshold, about 1 in 10,000 reaches USD 100 billion at shape 0.5. At shapes 0.7 and 0.8, about 1 in 720 and 1 in 316 reach USD 100 billion, respectively.
 
 ## 4. The main pipeline challenges only some of its assumptions
 
-By default a study's setup compares its reference with the forecast's alternatives, each respondent model left out in turn, the tail-shape step and the uncapped severity stress. Results report `status: partial` and name every comparison that did not run. A fixed-anchor setup runs only its reference arm.
+Check [comparison coverage](setup-run-results.md#contextual-comparisons) before interpreting sensitivity results. Public studies default to alternative forecasts, leaving out each respondent model where possible, shifting tail shapes and removing severity caps. Fixed-anchor setups run only the reference.
 
-- No arm challenges the capability response itself (`OBS-CAUSAL`), the independence of the labs' paces, severity location or the dependence assumptions of item 5.
-- The count laws' spread, tail-width and bias alternatives, the lab-value and cap-endpoint stresses and the negative-binomial count are opt-in.
-- The exposure-scale and safeguard-level comparisons need separately collected variant studies, so each effect includes the difference between two collections. A safeguard effect is the respondents' judgment of stated controls, which no incident data validates. The comparison holds the scenario populations fixed; a safeguard that changes which scenario an incident belongs to needs a new study design (`POP-SAFEGUARD-LEVEL`).
-- The EAL and every forecast comparison are a quadrature over the forecast on a study's trajectory nodes, seven by default. Losses that change sharply between nodes are integrated less accurately ([methodology](../methodology.md#trajectory-quadrature)).
+- Count, bias, lab-value and cap-endpoint alternatives are opt-in. No comparison tests the capability response itself, independence of labs' paces, severity location or dependence across scenarios.
+- Exposure and safeguard effects require [separate collections](../runbook.md#variant-studies). Differences include sampling variation. Safeguard comparisons reflect respondents' judgments with fixed populations. A safeguard that moves incidents between scenarios requires a new design.
+- Seven forecast paths by default approximate the distribution of capability progress. [Quadrature](../methodology.md#trajectory-quadrature) may miss sharp changes in losses between paths.
 
 ## 5. Scenarios are conditionally independent
 
-Scenarios depend on each other only through the capability trajectory and the respondent they share (`DEP-CONDITIONAL-INDEPENDENCE`). Given those, counts and severities in different scenarios are independent: no shock is common to several. Tail statistics can therefore understate correlated catastrophes. The EAL does not depend on this assumption.
+Scenarios share a capability path and respondent. Given both, their counts and severities are independent. A shock affecting several scenarios could make extreme annual losses more likely. This assumption leaves additive EAL unchanged.
 
-- A lab's annual business loss is drawn independently of the same year's societal losses, and does not grow with the year's count beyond one incident (`ACC-LAB-BEARER`, `ACC-LAB-ANNUAL-BUSINESS-LOSS`).
-- The lab's compensation share is the same for every incident of a scenario.
-- The engine's dependence stresses, a shared gamma intensity and a Gaussian count copula, run only in authored setups, on counts and with placeholder parameters (`DEP-RESIDUAL-FACTOR`).
+The lab's compensation share is fixed within a scenario for a given set of answers. Its annual business loss is independent of societal losses and doesn't grow with incident count beyond the first incident. Only authored setups can stress shared shocks to counts, with [provisional parameters](../assumptions.md#dep-residual-factor).
 
 ## 6. The capability forecast rests on few releases
 
-The forecaster fits one trend rate, pooled across the declared labs, to their frontier-raising releases in Epoch's ECI table (`OBS-PUBLIC-JOINT`, `OBS-PUBLIC-TIMING`; [capability forecasting](capability-frontiers.md)). The committed forecast and table supply 44 such records across five labs in a 24-month window. Epoch refits the index, so each score is today's value, not the one published at release.
+The [bundled forecast](capability-frontiers.md) fits one trend to 44 frontier-raising releases across five labs in 24 months. Epoch refits its index, so the snapshot can differ from scores published at release.
 
-- The default pace law, a log-logistic shape of 5 truncated at 4 times the trend rate, is a judgment. The shape was chosen on the backtest cases that score it. The cap is about twice the fastest lab-year on record, and progress beyond it enters no result.
-- How capability changes risk is the respondents' conditional judgment, not a causal estimate (`OBS-CAUSAL`): capability, adoption and controls can move together. Each question says what an ECI point means by quoting one correspondence [Epoch](https://epoch.ai/eci) reported, about 5 points per doubling of METR's time horizon (`OBS-ECI-SUFFICIENCY`).
-- What in a trajectory moves the answers is measured only by the optional [conditioning pilot](../runbook.md#conditioning-pilot).
+- The default pace distribution has log-logistic shape 5, chosen on the cases used to score it. The cap of four times the trend rate excludes faster progress. This cap is about twice the fastest lab-year in the record.
+- Capability, adoption and controls can move together. Respondents judge risk conditional on a path. The questions give one [Epoch](https://epoch.ai/eci) reference point, about five ECI points per doubling of METR's time horizon. The optional [pilot](../runbook.md#conditioning-pilot) checks whether the paths change answers.
 
 ## 7. The model quantifies selected populations only
 
-A result covers only the scenarios and deployments its setup selects. Of the taxonomy leaves without a scenario, <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> are *unestimated* and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> is *unsupported* ([taxonomy](taxonomy.md#which-categories-have-estimates)). Unquantified populations stay out of the totals, with no allowance added for them, and are reported as unquantified, not as zero.
+Totals cover only the selected scenarios and deployments. The [taxonomy](taxonomy.md#which-categories-have-estimates) leaves <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> populations unestimated and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> unsupported. Report omissions as unquantified. The simulation adds no allowance for them.
 
-- Every leaf admits only incidents whose gross loss across all parties is at least USD 100,000 (`POP-ADMISSION`). Smaller incidents are an unestimated leftover, and the [gap register](../registries/coverage_gaps.yaml) records for every leaf how material we judge it.
-- Each incident is counted whole, in the leaf of the process that caused most of its loss (`POP-WHOLE-INCIDENT`). No leaf subtracts the loss that would have happened without the model, so a result is not an estimate of marginal risk. An attack that used a model without material assistance is not counted.
-- Non-monetary harm, diffuse macroeconomic effects and AI's benefits are outside the loss measure. No value per fatality is stipulated: respondents value injury and death inside each loss judgment, as compensation, not a value of a statistical life.
-- In <!-- scenario-count:normalisation_bases -->16<!-- /scenario-count --> scenarios an exposure base only normalises the lab's size; the gap register lists these and other coverage gaps. A category's remainder, the part its scenarios miss, is elicited and reported but never simulated or added to a total (`HIER-REMAINDER`).
+- Each incident needs at least USD 100,000 in gross loss across all parties. The [gap register](../registries/coverage_gaps.yaml) records the likely importance of smaller incidents.
+- Each incident counts in full under the process causing the largest share of its loss. The [material-assistance test](../methodology.md#loss-taxonomy) determines when help to an attacker qualifies. The model never subtracts losses that would have occurred without AI.
+- Respondents value injury and death as compensation within each judgment. There is no stipulated value per fatality. [Coverage gaps](taxonomy-coverage.md) include nonmonetary harm, diffuse economic effects and AI's benefits.
+- In <!-- scenario-count:normalisation_bases -->16<!-- /scenario-count --> scenarios an exposure base measures only lab size. A category's estimated [remainder](../assumptions.md#hier-remainder) appears separately and never enters totals.
 
 ## 8. Event definitions are authored judgments
 
-Each scenario's definition, counted unit, year rule, event chain and exposure bases are authored structural judgments without matched incident data (`POP-TERMINAL-INCIDENT`, `FREQ-EVENT-CHAIN`, `FREQ-CHAIN-EXPOSURE`). Whether a model's help to an attacker was material is a judgment of what the attacker would have had without any AI model, and no incident record settles it.
+Scenario authors choose the counted unit, year rule, event chain and exposure bases without matched incident data. Material assistance also requires a judgment about what the same attacker could have done without any AI model.
 
 ## 9. Numerical precision at default budgets is modest
 
-Import starts every joint state at 1,024 simulated years. The EAL of most views is analytic, with no sampling error; payout, occurrence-maximum and risk-unit views report the simulated mean. VaR, TVaR and P(L > 0) come from the simulated years.
+Import starts each state at 1,024 simulated years. Most EALs come from the underlying distributions. Payout, occurrence-maximum and risk-unit means, VaR, TVaR and the probability of any loss rely on simulated years.
 
-- The tail convergence gate doubles an arm's years, up to a cap, until each statistic's 95% half-width is within 10% of its value (`NUM-TAIL-GATE`). A statistic still unconverged is withheld with its half-width.
-- The half-widths cover Monte Carlo error only. They exclude parameter, elicitation, forecast and model uncertainty, and integration error over the trajectory nodes ([methodology](../methodology.md#numerical-execution-and-outputs)).
-- A 1-in-N loss is exceeded with probability 1/N in one predictive year, not once in N years under a persistent but unknown rate.
-- Small incidents are summed per year by a normal law with their exact mean and variance; each result bounds the resulting TVaR difference (`NUM-SMALL-EVENTS`).
+The [tail gate](../methodology.md#numerical-execution-and-outputs) increases the simulation budget up to a cap. Statistics that fail its precision checks remain `withheld`. Numerical intervals exclude uncertainty in judgments, parameters, capability forecasts, the model itself and the choice of trajectory nodes.
+
+A 1-in-N loss is the `1 − 1/N` quantile for a single predictive year. It gives no timetable for the next large incident. The [small-event approximation](../assumptions.md#num-small-events) preserves the mean and variance of small losses and bounds the resulting TVaR difference.
 
 ## 10. Results are research estimates, not actuarial work product
 
-The model is experimental research software, released under the [Apache License 2.0](../LICENSE). Its results are research estimates whose frequency basis is LLM judgment, not claims experience, so they do not support insurance pricing, reserving or capital decisions.
+The model relies on LLM judgments and lacks a claims basis for insurance pricing, reserving or capital decisions. See [intended purpose](../model-intended-purpose.md).
 
 ## 11. Captured evidence can carry third-party rights
 
-Source bundles, collections and imported setups retain selected evidence, captured prompts and LLM responses without redaction. Nothing in the workflow screens responses for hazardous detail. A results export leaves the captured prompts and responses out unless `--include-answers` asks for them ([portable results](setup-run-results.md#portable-results-and-conditional-distributions)), and publishing them needs rights clearance and a check for hazardous detail. An export does not grant permission to redistribute the evidence it holds, and provider terms apply to published LLM responses.
+Source bundles, collections and setups retain evidence without redaction. Nothing screens responses for hazardous detail. [Exports](setup-run-results.md#portable-results-and-conditional-distributions) omit captured prompts and answers unless you pass `--include-answers`. Before publishing, check the rights to all retained material, provider terms and hazardous content.
