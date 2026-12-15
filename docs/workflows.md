@@ -23,6 +23,7 @@ Run `catmodel COMMAND --help` for options. Put global flags before the command, 
 
 | Step | Command | Purpose |
 | --- | --- | --- |
+| [Whole study](../runbook.md#a-small-study) | `study STUDY OUTPUT` | Run from a study directory. Choose `--dry-run` to freeze prompts or `--live` for paid collection through export. Use `--resume` to continue. |
 | [Evidence](../runbook.md#1-evidence-and-scope) | `package build-source-bundle` | Freeze the selected inputs and record provenance. |
 | [Plan](../runbook.md#public-frontier-trajectory-studies) | `capability-forecast public-study` | Fit the forecast and write paired instruments per path. |
 | | `capability-risk build-instrument` | Render one instrument for a fixed-anchor study or inspection. |
@@ -51,7 +52,7 @@ Run these from the repository root with `uv run --frozen python scripts/NAME.py`
 
 | Task | Script |
 | --- | --- |
-| Try a study | [`offline_demo.py`](../README.md#try-a-study) uses synthetic answers. [`run_hypothetical_lab_study.py`](../runbook.md#running-the-hypothetical-lab-study) previews or runs the bundled study. |
+| Try a study offline | [`offline_demo.py`](../README.md#try-a-study) uses synthetic answers. |
 | Check the questions | [`render_example_questions.py`](example-questions/README.md) regenerates examples. [`conditioning_pilot.py`](../runbook.md#conditioning-pilot) tests whether answers change with capability. |
 | Check collection | `probe_output_ceilings.py` makes one paid call per selected model. `trace_collection.py` traces a synthetic run offline. `collection_timing.py` summarizes stored attempts. |
 | Check assumptions | `backtest_public_frontier.py` scores forecast pace assumptions. [`respondent_calibration.py`](../runbook.md#respondent-spread-calibration) fits spread and bias on known counts. [`calibration_seeds/`](../data/calibration/respondent_spread/README.md) rebuilds the inputs. |

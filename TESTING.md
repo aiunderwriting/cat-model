@@ -32,7 +32,7 @@ uv run pytest -q -k golden_poisson
 | Questions or collection | [Question flow](tests/test_question_flow.py), [collection](tests/test_contextual_collection.py) |
 | Setup or weighting | [Study import](tests/test_contextual_study_import.py), [excluded samples](tests/test_excluded_samples.py) |
 | Simulation | [Count laws](tests/test_count_law_oracles.py), [tail precision](tests/test_tail_precision.py) |
-| CLI or results | [Workflow](tests/test_workflow_cli.py), [results files](tests/test_results_file.py), [export](tests/test_study_export.py) |
+| CLI or results | [Study command](tests/test_study_cli.py), [workflow](tests/test_workflow_cli.py), [results files](tests/test_results_file.py), [export](tests/test_study_export.py) |
 | Documentation | [Links and anchors](tests/test_doc_links.py), [scenario counts](scripts/validate_scenario_library.py), [worked example](tests/test_methodology_worked_example.py) |
 
 ## What tests establish

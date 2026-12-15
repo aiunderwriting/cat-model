@@ -1,25 +1,39 @@
 # Model Runbook
 
-For an offline run, start with the [quickstart](README.md#quickstart). To preview the questions a live study would send, try [one scenario](#a-small-study). For your own study, follow steps 1–6 in the same shell from the repository root.
+For an offline run, start with the [quickstart](README.md#quickstart). Use [`catmodel study`](#a-small-study) to run a public-frontier study from a directory. Follow the manual steps 1–6 when you need to inspect intermediate outputs, use fixed ECI scores or replay a capture.
 
 ## A small study
 
 This dry run uses the bundled [hypothetical lab](#hypothetical-frontier-lab-study) and the `dev` profile. Start from a clean checkout after `uv sync --frozen` and choose a new directory outside it.
 
 ```sh
-uv run --frozen python scripts/run_hypothetical_lab_study.py ../small-study \
+uv run --frozen catmodel study config/studies/hypothetical-frontier-lab ../small-study \
   --profile dev --nodes 3 --scenario output_reliance_software --dry-run
 ```
 
 Inspect `../small-study/public-study/collections/*/calls/*/request.json`. Three forecast paths plus a no-progress path, each with two source statuses, give eight contexts. Two questions per context × two models × five samples make **160 initial requests**. The dry run sends none.
 
-To collect **paid responses**, set the [provider keys](.env.example) in your environment or `.env` and rerun the command with `--live --resume` in place of `--dry-run`. Allow for follow-ups and retries. The script validates the answers, runs the simulation and writes `../small-study/summary/summary.md` and `../small-study/export/`.
+To collect **paid responses**, set the [provider keys](.env.example) in your environment or `.env` and rerun the command with `--live --resume` in place of `--dry-run`. Allow for follow-ups and retries. The command validates the answers, imports the setup, runs the simulation and writes `../small-study/summary/summary.md` and `../small-study/export/`.
 
-For the same design with your own inputs, use one `--scenario` and `--nodes 3` in step 2. A [profile](#model-profiles) with one model and `samples_per_question: 1` reduces this to 16 requests. That leaves no way to estimate sampling error or leave one model out.
+### Your own study directory
+
+Copy `config/studies/hypothetical-frontier-lab` to a directory such as `../my-lab`, edit the inputs and pass that directory as the first argument to `catmodel study`. Its name becomes the setup ID.
+
+| File in the study directory | When needed |
+| --- | --- |
+| `context.json`, `public-assembly-assumptions.json` | Required. Describe the lab, deployment and assumptions as in [step 2](#public-frontier-trajectory-studies). |
+| `forecast.json` | Defaults to the [forecast template](data/capability/public-frontier-forecast-template.json). |
+| `authored-source/recipe.yaml`, `authored-source/assumption_register.yaml` | Required when building a bundle. Use the [example recipe](config/studies/hypothetical-frontier-lab/authored-source/recipe.yaml) for filenames. Match the register's `source_bundle_id` and `source_bundle_version` to the recipe's `bundle_id` and `bundle_version`. |
+| `authored-source/epoch_eci_scores.csv`, `authored-source/epoch_eci_scores.provenance.yaml` | Default to the files of the same names in [`data/capability/`](data/capability/). Supply matching provenance with a new snapshot. |
+| `authored-source/elicitation_source_cards.yaml`, `authored-source/threat_models.yaml` | Default to [the source cards](data/elicitation_source_cards.yaml) and [threat models](data/threat_models.yaml) in `data/`. |
+
+Building a bundle requires a clean committed checkout. The command stages the source files together under `OUTPUT/authored-source/`. With `--source-bundle DIR`, it uses an existing bundle and needs no `authored-source/` directory. Use this option with an installed wheel or a checkout with local changes.
+
+For the same small design, use one `--scenario` and `--nodes 3`. A [profile](#model-profiles) with one model and `samples_per_question: 1` reduces this to 16 requests. That leaves no way to estimate sampling error or leave one model out.
 
 ## 1. Evidence and scope
 
-Put your recipe, its source files and the three JSON inputs from [step 2](#2-contextual-labdeployment-questions) in `../study-inputs`. The [example files](#hypothetical-frontier-lab-study) show the layout. Build the source bundle from a clean committed checkout. Use new paths for each `--output`.
+For the manual commands, put your recipe, its source files and the three JSON inputs from [step 2](#2-contextual-labdeployment-questions) in `../study-inputs`. The [example files](#hypothetical-frontier-lab-study) show the layout. Build the source bundle from a clean committed checkout. Use new paths for each `--output`.
 
 ```sh
 inputs=../study-inputs
@@ -232,7 +246,7 @@ Read `pilot.md` alongside `pilot.csv`. The verdicts are informal checks. One noi
 
 ## Hypothetical frontier lab study
 
-The [example study](config/studies/hypothetical-frontier-lab/) supplies the files for steps 1–2. The [runner](#running-the-hypothetical-lab-study) stages them automatically. To follow the steps manually, copy them into a new directory first.
+The [example study](config/studies/hypothetical-frontier-lab/) supplies the files for steps 1–2. [`catmodel study`](#running-the-hypothetical-lab-study) stages the source files automatically. To follow the steps manually, copy them into a new directory first.
 
 ```sh
 example=config/studies/hypothetical-frontier-lab
@@ -257,11 +271,11 @@ Refresh the context's cutoff dates and the forecast's as-of date together. The b
 The `example` profile takes five samples each from OpenAI, Anthropic and xAI. At 15 interior nodes the headline study has 32 contexts and 37,440 initial calls. Each variant adds 16 contexts and 11,232 calls. The dry run below freezes **59,904 requests** and takes about 15 minutes on four cores and 4 GB of disk. See [memory and disk requirements](#choosing-the-worker-count) before running the simulation.
 
 ```sh
-uv run --frozen python scripts/run_hypothetical_lab_study.py ../hfl-run \
+uv run --frozen catmodel study config/studies/hypothetical-frontier-lab ../hfl-run \
   --variant weaker --variant stronger --dry-run
 ```
 
-Review prompts in `../hfl-run/*/collections/*/calls/*/request.json`. To proceed with paid collection, replace `--dry-run` with `--live --resume`. The runner collects one study at a time, validates each context, imports the setup, runs it and writes the summary and export.
+Review prompts in `../hfl-run/*/collections/*/calls/*/request.json`. To proceed with paid collection, replace `--dry-run` with `--live --resume`. `catmodel study` collects one study at a time, validates each context, imports the setup, runs it and writes the summary and export.
 
 | Option | Effect |
 | --- | --- |
@@ -272,15 +286,15 @@ Review prompts in `../hfl-run/*/collections/*/calls/*/request.json`. To proceed 
 | `--comparison-family FAMILY` | Replace the default comparisons. Repeat for more families. |
 | `--resume` | Continue the same request in an existing directory. |
 
-The runner accepts the same [lab-loss comparisons](#lab-loss-comparisons) as `setup import`.
+`catmodel study` accepts the same [lab-loss comparisons](#lab-loss-comparisons) as `setup import`.
 
-On resume, the runner skips validated outputs matching `<output>.request.json` and [continues collections](#failures-and-resumption). Move invalid outputs aside. Changed nodes, variants or inputs require a new directory. To change only comparisons, move `setup/`, `model-run/`, `summary/` and `export/` aside and resume with the new flags. This keeps the plans and collections.
+On resume, the command skips validated outputs matching `<output>.request.json`. A dry run skips collections with all initial requests frozen. A live run [continues collections](#failures-and-resumption) from stored calls. Move invalid outputs aside. Changed nodes, variants or inputs require a new directory. To change only comparisons, move `setup/`, `model-run/`, `summary/` and `export/` aside and resume with the new flags. This keeps the plans and collections.
 
 ## Collection reference
 
 ### Model profiles
 
-Use `catmodel --profile NAME` before the subcommand. The CLI reads `CATMODEL_PROFILES` or, if unset, [the bundled profiles](data/example_model_profiles.yaml). The CLI defaults to `dev`. The study scripts also accept `--profiles FILE`.
+Use `catmodel --profile NAME` before the subcommand. The CLI reads `CATMODEL_PROFILES` or, if unset, [the bundled profiles](data/example_model_profiles.yaml). Stage commands default to `dev`. The `study` command defaults to `example` and also accepts `--profile NAME` and `--profiles FILE` after the command name.
 
 For a custom profile, save a file like this and set `export CATMODEL_PROFILES=../my-profiles.yaml` to its path. Use `--profile mine` for planning and collection.
 
@@ -367,7 +381,7 @@ uv run --frozen python scripts/respondent_calibration.py fit \
 
 ### Choosing the worker count
 
-`catmodel --workers N` defaults to the CPUs available to the process. It applies to study collection, setup import, simulation, replay and export. On the same platform and dependencies, the [results and identities](ARCHITECTURE.md#determinism) are independent of N. `execution_context` records it.
+`catmodel --workers N` defaults to the CPUs available to the process. It applies to study collection, setup import, simulation, replay and export. `catmodel --workers N study` passes the count to each stage. On the same platform and dependencies, the [results and identities](ARCHITECTURE.md#determinism) are independent of N. `execution_context` records it.
 
 Simulation, replay and export use temporary disk space beside the output for draws. Memory still grows with the number of states and arms. A synthetic 15-node study with both safeguard variants on four workers gave these estimates.
 

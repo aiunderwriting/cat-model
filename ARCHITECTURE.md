@@ -17,7 +17,7 @@ Each stage reads files from earlier stages. The model keeps upstream evidence se
 | Summarize | [`results/results_summary.py`](src/catmodel/results/results_summary.py) | Markdown and CSV |
 | Export | [`results/results_export.py`](src/catmodel/results/results_export.py) | `ResultsExport` and checksummed files |
 
-The [command map](docs/workflows.md) gives the CLI equivalents. The [file guide](docs/setup-run-results.md) describes the saved records. Collections can reuse an [answer table](runbook.md#answer-table). [Respondent calibration](runbook.md#respondent-spread-calibration) runs separately and never adjusts study inputs.
+[`catmodel study STUDY OUTPUT`](src/catmodel/cli/_study.py) runs the stage commands as subprocesses and records each request beside its output for `--resume`. The [command map](docs/workflows.md) lists the individual commands. The [file guide](docs/setup-run-results.md) describes the saved records. Collections can reuse an [answer table](runbook.md#answer-table). [Respondent calibration](runbook.md#respondent-spread-calibration) runs separately and never adjusts study inputs.
 
 ## From the equation to the code
 

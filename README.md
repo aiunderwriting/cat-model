@@ -60,7 +60,14 @@ Run one scenario offline from questions to report with a synthetic respondent. S
 uv run --frozen python scripts/offline_demo.py
 ```
 
-For a study with LLMs, [preview a small study](runbook.md#a-small-study) before making paid calls. The [runbook](runbook.md) also covers using your own lab, deployment and [respondent models](runbook.md#model-profiles).
+To preview a study with LLMs, give `catmodel study` a study directory and a new output directory outside the checkout. This example freezes 160 initial requests without calling a provider.
+
+```sh
+uv run --frozen catmodel study config/studies/hypothetical-frontier-lab ../small-study \
+  --profile dev --nodes 3 --scenario output_reliance_software --dry-run
+```
+
+See [A small study](runbook.md#a-small-study) to inspect the prompts, supply your own inputs or continue through export with **paid collection**.
 
 ## How it works
 

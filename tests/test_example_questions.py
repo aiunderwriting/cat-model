@@ -7,6 +7,7 @@ import pytest
 from click.testing import CliRunner
 
 from catmodel.cli import cli
+from catmodel.cli._study import authored_source_files, stage_authored_source
 from catmodel.contracts.contextual_risk import ContextualRiskInstrument
 from catmodel.contracts.public_frontier import PublicFrontierQuadrature
 from catmodel.elicitation.contextual_risk import ContextualPrompt
@@ -17,7 +18,6 @@ from catmodel.json_io import strict_json_loads
 from catmodel.resources import config_path, data_path
 from catmodel.worktree import CodeProvenance
 from scripts.render_example_questions import SCENARIO, main
-from scripts.run_hypothetical_lab_study import stage_authored_source
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "docs" / "example-questions"
 STUDY = config_path("studies", "hypothetical-frontier-lab")
@@ -31,7 +31,7 @@ def _run(*args):
 @pytest.fixture(scope="module")
 def study(tmp_path_factory) -> Path:
     """The 15-node hypothetical-lab plan, built from the committed inputs by
-    the study script's command."""
+    the public-study command."""
     root = tmp_path_factory.mktemp("example-questions")
     bundle = root / "source-bundle"
     with pytest.MonkeyPatch.context() as patch:
@@ -40,7 +40,12 @@ def study(tmp_path_factory) -> Path:
             "resolve_code_provenance",
             lambda _: CodeProvenance("a" * 40, True, "clean", None),
         )
-        build_source_bundle(stage_authored_source(root / "authored-source"), bundle)
+        build_source_bundle(
+            stage_authored_source(
+                authored_source_files(STUDY), root / "authored-source"
+            ),
+            bundle,
+        )
     _run(
         "--profile",
         "example",

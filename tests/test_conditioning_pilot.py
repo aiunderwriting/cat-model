@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from catmodel.cli._study import authored_source_files, stage_authored_source
 from catmodel.config import load_model_profile
 from catmodel.contracts.contextual_risk import (
     ContextualRiskInstrument,
@@ -48,7 +49,6 @@ from scripts.conditioning_pilot import (
     verdict,
     write_analysis,
 )
-from scripts.run_hypothetical_lab_study import stage_authored_source
 from test_support.collection_trace import request_kind
 from test_support.contextual_risk import (
     contextual_answer,
@@ -82,7 +82,12 @@ def planned(tmp_path_factory) -> Path:
             "resolve_code_provenance",
             lambda _: CodeProvenance("a" * 40, True, "clean", None),
         )
-        build_source_bundle(stage_authored_source(root / "authored-source"), bundle)
+        build_source_bundle(
+            stage_authored_source(
+                authored_source_files(STUDY), root / "authored-source"
+            ),
+            bundle,
+        )
     arguments = ["--source-bundle", str(bundle), "--profile", PROFILE]
     arguments += ["--context", str(STUDY / "context.json"), "--samples", str(SAMPLES)]
     for scenario in SCENARIOS:

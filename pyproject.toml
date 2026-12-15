@@ -54,6 +54,7 @@ packages = ["src/catmodel"]
 [tool.hatch.build.targets.wheel.force-include]
 "config" = "catmodel/_resources/config"
 "scenarios" = "catmodel/_resources/scenarios"
+"data/capability/public-frontier-forecast-template.json" = "catmodel/_resources/data/capability/public-frontier-forecast-template.json"
 "data/example_model_profiles.yaml" = "catmodel/_resources/data/example_model_profiles.yaml"
 "data/reference" = "catmodel/_resources/data/reference"
 "contracts" = "catmodel/_resources/contracts"

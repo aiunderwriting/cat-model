@@ -9,6 +9,7 @@ from catmodel.cli import (  # noqa: E402
     _answers,
     _capability,
     _package,
+    _study,
     _workflow,
 )
 from catmodel.cli._helpers import GlobalOptions  # noqa: E402
@@ -52,7 +53,7 @@ class _Catmodel(click.Group):
     default=available_cpus,
     show_default="the CPUs available",
     help="Worker processes for the commands that work in parallel: "
-    "capability-risk collect --study, setup import, run, and results replay "
+    "study, capability-risk collect --study, setup import, run, and results replay "
     "and export. The numbers and identities in the results, and a "
     "collection's frozen files, do not depend on it; run and results replay "
     "record it in results.json under execution_context.",
@@ -71,4 +72,5 @@ def cli(ctx: click.Context, profile: str, workers: int) -> None:
 _capability.register(cli)
 _package.register(cli)
 _answers.register(cli)
+cli.add_command(_study.study_command)
 _workflow.register(cli)

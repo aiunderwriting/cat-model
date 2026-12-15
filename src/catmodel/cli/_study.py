@@ -1,34 +1,10 @@
-"""Plan, collect and run the hypothetical-frontier-lab study and, on request, its variant studies.
+"""Run a public-frontier study through the stage commands.
 
-The output directory must be new and outside the source checkout, unless
-``--resume`` continues an earlier run of the same request in it: each step
-that resume can skip records what its output was built from in a request
-record beside it, and an output whose record differs from the request stops
-the script. Exactly one of ``--dry-run`` and ``--live`` is required.
-``--dry-run`` builds the bundle, the study plans and the collection prompts
-without calling a provider; ``--live`` also collects answers from the
-respondent models, validates captures, imports a setup, simulates it and
-writes summary and export outputs. The setup executes the comparison families
-``catmodel setup import`` selects by default; ``--comparison-family`` names
-others, and ``--comparison-family all`` the whole catalog, whose run takes
-more time, memory and disk. A live collection of the complete catalog
-at the default 15 nodes is tens of thousands of billed calls. ``--scenario``
-and ``--nodes 3`` plan a small study: one scenario at three nodes is 16
-questions for each sample of each respondent model, before any follow-up
-question. ``scripts/offline_demo.py`` takes that small study through the same
-steps on synthetic answers, without a provider.
-Runbook section 2, "Running the hypothetical-lab study", documents the
-steps, the full command and resumption; section 3 documents provider
-failure handling.
-
-    uv run --frozen python scripts/run_hypothetical_lab_study.py ../hfl-dry-run --dry-run --variant weaker --variant stronger
+Each step that resume can skip records what its output was built from in a
+request record beside it. Collections keep their own plans and frozen calls.
 """
 
-from __future__ import annotations
-
-import argparse
 import csv
-import hashlib
 import json
 import os
 import shlex
@@ -39,42 +15,22 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from catmodel.linear_algebra_threads import use_one_linear_algebra_thread
+import click
+from click.core import ParameterSource
 
-# Before NumPy loads: this process loads setups and captures to check them,
-# so it takes the one linear-algebra thread every catmodel command runs with.
-use_one_linear_algebra_thread()
-
-from catmodel.config import EXAMPLE_PROFILES, PROFILES_ENV, load_model_profile  # noqa: E402
-from catmodel.evidence.source_bundle import (  # noqa: E402
+from catmodel.cli._answers import ANSWERS, ANSWERS_HELP
+from catmodel.cli._helpers import DIRECTORY, FILE, global_options
+from catmodel.evidence.source_bundle import (
     MANIFEST_PATH,
     capture_source_bundle_snapshot,
 )
-from catmodel.resources import config_path, data_path, source_checkout_root  # noqa: E402
-from catmodel.results.execution import CAPTURE_MANIFEST, load_run_capture  # noqa: E402
-from catmodel.results.results_export import load_results_export  # noqa: E402
-from catmodel.results.results_file import diagnostics_path, load_results  # noqa: E402
-from catmodel.results.results_summary import CSV_FIELDS  # noqa: E402
-from catmodel.setup.public_study import public_study_collections  # noqa: E402
-from catmodel.setup.sensitivity_catalog import (  # noqa: E402
+from catmodel.hashing import sha256_file
+from catmodel.resources import data_path, source_checkout_root
+from catmodel.setup.sensitivity_catalog import (
     EXPOSURE_SCALE_VARIANTS,
     SAFEGUARD_LEVELS,
     SENSITIVITY_FAMILIES,
 )
-from catmodel.setup.store import MANIFEST as SETUP_MANIFEST  # noqa: E402
-from catmodel.setup.store import load_setup  # noqa: E402
-
-STUDY = config_path("studies", "hypothetical-frontier-lab")
-AUTHORED_SOURCE_FILE_MAP = {
-    "recipe.yaml": STUDY / "authored-source" / "recipe.yaml",
-    "assumption_register.yaml": STUDY / "authored-source" / "assumption_register.yaml",
-    "epoch_eci_scores.csv": data_path("capability", "epoch_eci_scores.csv"),
-    "epoch_eci_scores.provenance.yaml": data_path(
-        "capability", "epoch_eci_scores.provenance.yaml"
-    ),
-    "elicitation_source_cards.yaml": data_path("elicitation_source_cards.yaml"),
-    "threat_models.yaml": data_path("threat_models.yaml"),
-}
 
 
 @dataclass(frozen=True)
@@ -110,12 +66,31 @@ class Step:
     check: Callable[[Path], object] | None = None
     arguments: Mapping[str, object] = field(default_factory=dict)
     upstream: Callable[[], Mapping[str, Path]] = dict
+    frozen: Callable[[], bool] | None = None
 
 
-def stage_authored_source(directory: Path) -> Path:
-    """Copy the committed recipe and source bytes beside the staged recipe."""
+def authored_source_files(study: Path) -> dict[str, Path]:
+    """Inputs to stage beside the recipe, with study files taking precedence."""
+    source = study / "authored-source"
+    files = {
+        name: source / name for name in ("recipe.yaml", "assumption_register.yaml")
+    }
+    for relative in (
+        "capability/epoch_eci_scores.csv",
+        "capability/epoch_eci_scores.provenance.yaml",
+        "elicitation_source_cards.yaml",
+        "threat_models.yaml",
+    ):
+        name = Path(relative).name
+        local = source / name
+        files[name] = local if local.exists() else data_path(relative)
+    return files
+
+
+def stage_authored_source(files: Mapping[str, Path], directory: Path) -> Path:
+    """Copy the recipe and its source bytes into one directory."""
     directory.mkdir(parents=True, exist_ok=True)
-    for name, source in AUTHORED_SOURCE_FILE_MAP.items():
+    for name, source in files.items():
         shutil.copyfile(source, directory / name)
     return directory / "recipe.yaml"
 
@@ -125,25 +100,15 @@ def _cli_command(*arguments: str | Path) -> list[str]:
         sys.executable,
         "-m",
         "catmodel.cli",
+        "--workers",
+        str(global_options().workers),
         *(str(argument) for argument in arguments),
     ]
 
 
-def _profile_command(args: argparse.Namespace, *arguments: str | Path) -> list[str]:
-    """A command that reads the model profile, which the global ``--profile``
-    names; the profiles file reaches it through the environment (``_run_all``)."""
-    return _cli_command("--profile", args.profile, *arguments)
-
-
-def _environment(args: argparse.Namespace) -> dict[str, str] | None:
-    """Every step's environment: the profiles file given with ``--profiles``
-    as CATMODEL_PROFILES, else this process's own environment."""
-    if args.profiles is None:
-        return None
-    return {**os.environ, PROFILES_ENV: str(args.profiles)}
-
-
 def _check_study(path: Path) -> None:
+    from catmodel.setup.public_study import public_study_collections
+
     public_study_collections(path / "public-study.json")
 
 
@@ -151,11 +116,16 @@ def _check_model_run(path: Path) -> None:
     """``path`` is a run directory holding a capture and current results
     with their diagnostics file. The capture's draws are read from temporary
     files beside the run rather than held in memory."""
+    from catmodel.results.execution import load_run_capture
+    from catmodel.results.results_file import load_results
+
     load_run_capture(path / "capture", path.parent)
     load_results(path / "results.json", diagnostics=True)
 
 
 def _check_summary(path: Path) -> None:
+    from catmodel.results.results_summary import CSV_FIELDS
+
     if not (path / "summary.md").is_file():
         raise ValueError(f"{path} has no summary.md")
     with (path / "summary.csv").open(encoding="utf-8", newline="") as handle:
@@ -165,7 +135,7 @@ def _check_summary(path: Path) -> None:
 
 def _sha256(path: Path) -> str | None:
     """The SHA-256 of the file at ``path``, or None where there is no file."""
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    return sha256_file(path) if path.is_file() else None
 
 
 def _record_path(output: Path) -> Path:
@@ -244,6 +214,9 @@ def _run_all(
 ) -> int:
     for step in steps:
         output = step.output
+        if resume and step.frozen is not None and step.frozen():
+            print(f"= complete, skipped: {shlex.join(step.command)}", flush=True)
+            continue
         if output is not None:
             try:
                 request = _request(step)
@@ -299,110 +272,26 @@ def _run_all(
     return 0
 
 
-def _interior_nodes(value: str) -> int:
-    nodes = int(value)
-    if nodes < 3 or not nodes % 2:
-        raise argparse.ArgumentTypeError(
-            "the trajectory rule needs an odd number of at least 3 interior nodes"
-        )
-    return nodes
-
-
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="new output directory")
-    parser.add_argument(
-        "--profile",
-        default="example",
-        help="profile name in the model profiles file (default: example)",
-    )
-    parser.add_argument(
-        "--profiles",
-        type=Path,
-        help="model profiles file to read --profile from, given to every step as CATMODEL_PROFILES (default: the file CATMODEL_PROFILES names, else AIUC's example data/example_model_profiles.yaml)",
-    )
-    parser.add_argument(
-        "--scenario",
-        action="append",
-        default=[],
-        dest="scenarios",
-        metavar="ID",
-        help="scenario to ask about, in the headline and every variant study (repeatable; default: all, the complete catalog); a selection short of the complete catalog asks no taxonomy parent question",
-    )
-    parser.add_argument(
-        "--nodes",
-        type=_interior_nodes,
-        default=15,
-        help="the headline's interior trajectory nodes, an odd number of at least 3; with --variant, 7, 11, 15, ..., so that each variant study takes the (nodes - 1) / 2 nodes of its embedded rule (default: 15)",
-    )
-    parser.add_argument(
-        "--source-bundle",
-        type=Path,
-        help="use an existing bundle, such as an earlier study's; every instrument binds its manifest digest",
-    )
-    parser.add_argument(
-        "--variant",
-        action="append",
-        choices=[variant.value for variant in VARIANTS],
-        default=[],
-        dest="variants",
-        help="also build, collect and import the named variant study (repeatable): half or double, the exposure-scale variants, or weaker or stronger, the safeguard-level variants; the import records a variant that is not named as unavailable",
-    )
-    parser.add_argument(
-        "--comparison-family",
-        action="append",
-        choices=["all", *(family.family_id for family in SENSITIVITY_FAMILIES)],
-        default=[],
-        dest="comparison_families",
-        metavar="FAMILY",
-        help='comparison family the setup executes (repeatable), in place of the six `catmodel setup import` selects by default; `all`, alone, selects the whole catalog, whose run takes more time, memory and disk (runbook.md, "Choosing the worker count")',
-    )
-    parser.add_argument(
-        "--answers",
-        type=Path,
-        help="answer table directory given to every collection: a request the table already answers is not sent, and every response is added to it (a new path starts a table)",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="freeze collection prompts without calling providers",
-    )
-    parser.add_argument(
-        "--live",
-        action="store_true",
-        help="call the respondent models: collect answers, then validate, import, simulate and report; required unless --dry-run is given",
-    )
-    parser.add_argument(
-        "--resume",
-        action="store_true",
-        help="continue an earlier run of the same request in an existing output directory: collections resume from their stored calls and every other step whose output exists, validates and was built from this request is skipped; --dry-run may become --live",
-    )
-    return parser
-
-
 def _study(
     bundle: Path,
     variant: Variant | None,
     nodes: int,
     directory: Path,
-    args: argparse.Namespace,
+    study: Path,
+    scenarios: list[str],
+    profile: str,
     profiles_sha256: str | None,
 ) -> Step:
-    """Plan the headline study, or the variant study ``variant``, at ``nodes``
-    interior nodes: the committed context's questions about the complete
-    catalog, or about the scenarios ``--scenario`` names, on the committed
-    forecast with its releases filled from the bundle's Epoch ECI table.
-    ``profiles_sha256`` identifies the profiles file the profile is read
-    from."""
-    forecast = data_path("capability", "public-frontier-forecast-template.json")
-    context = STUDY / "context.json"
-    assumptions = STUDY / "public-assembly-assumptions.json"
-    # The planner orders a selection by scenario ID, whatever order names it.
-    selection = sorted(args.scenarios)
-    scenarios = selection if selection and selection != ["all"] else ["all"]
+    """Plan the headline study or one variant on its embedded rule."""
+    forecast = study / "forecast.json"
+    if not forecast.exists():
+        forecast = data_path("capability", "public-frontier-forecast-template.json")
+    context = study / "context.json"
+    assumptions = study / "public-assembly-assumptions.json"
     return Step(
-        _profile_command(
-            args,
+        _cli_command(
+            "--profile",
+            profile,
             "capability-forecast",
             "public-study",
             "--source-bundle",
@@ -429,7 +318,7 @@ def _study(
         {
             "nodes": nodes,
             "variant": None if variant is None else variant.value,
-            "profile": args.profile,
+            "profile": profile,
             "profiles_file_sha256": profiles_sha256,
             "forecast_sha256": _sha256(forecast),
             "context_sha256": _sha256(context),
@@ -441,9 +330,28 @@ def _study(
     )
 
 
-def _collect(study_path: Path, bundle: Path, args: argparse.Namespace) -> Step:
-    command = _profile_command(
-        args,
+def _prompts_frozen(study_path: Path) -> bool:
+    """A dry run can stop partway through writing a collection plan's requests."""
+    from catmodel.setup.public_study import public_study_collections
+
+    try:
+        for _, capture in public_study_collections(study_path):
+            plan = json.loads((capture / "collection-plan.json").read_bytes())
+            for request in plan["requests"]:
+                if not (capture / "calls" / request["key"] / "request.json").is_file():
+                    return False
+    except (OSError, ValueError, KeyError, TypeError):
+        # Let collect resume or diagnose an unreadable plan.
+        return False
+    return True
+
+
+def _collect(
+    study_path: Path, bundle: Path, profile: str, dry_run: bool, answers: Path | None
+) -> Step:
+    command = _cli_command(
+        "--profile",
+        profile,
         "capability-risk",
         "collect",
         "--study",
@@ -451,83 +359,185 @@ def _collect(study_path: Path, bundle: Path, args: argparse.Namespace) -> Step:
         "--source-bundle",
         bundle,
     )
-    if args.dry_run:
+    if dry_run:
         command.append("--dry-run")
-    if args.answers is not None:
-        command.extend(["--answers", str(args.answers)])
-    return Step(command)
+    if answers is not None:
+        command.extend(["--answers", str(answers)])
+    return Step(
+        command, frozen=(lambda: _prompts_frozen(study_path)) if dry_run else None
+    )
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = _parser()
-    args = parser.parse_args(argv)
-    if args.variants and (args.nodes < 7 or args.nodes % 4 != 3):
-        parser.error(
+@click.command("study")
+@click.argument("study", type=DIRECTORY)
+@click.argument("output", type=click.Path(file_okay=False, path_type=Path))
+@click.option(
+    "--profile",
+    default="example",
+    show_default=True,
+    help="Respondent profile. Overrides a global --profile.",
+)
+@click.option(
+    "--profiles",
+    type=FILE,
+    help="Profiles file for every step. Defaults to $CATMODEL_PROFILES or the packaged profiles.",
+)
+@click.option(
+    "--scenario",
+    "scenario_ids",
+    multiple=True,
+    metavar="ID",
+    help="Scenario to ask about in every study (repeatable). Defaults to the complete catalog.",
+)
+@click.option(
+    "--nodes",
+    type=int,
+    default=15,
+    show_default=True,
+    help="Interior trajectory nodes, an odd number from 3. With variants use 7, 11, 15, ...",
+)
+@click.option(
+    "--source-bundle",
+    type=DIRECTORY,
+    help="Use an existing source bundle instead of building one.",
+)
+@click.option(
+    "--variant",
+    "variant_names",
+    multiple=True,
+    type=click.Choice([variant.value for variant in VARIANTS]),
+    help="Include this variant study on the embedded rule (repeatable).",
+)
+@click.option(
+    "--comparison-family",
+    "comparison_families",
+    multiple=True,
+    metavar="FAMILY",
+    type=click.Choice(["all", *(family.family_id for family in SENSITIVITY_FAMILIES)]),
+    help="Replace the setup import defaults (repeatable). Use all alone for every family.",
+)
+@click.option("--answers", type=ANSWERS, help=ANSWERS_HELP)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Freeze the initial prompts without calling a provider.",
+)
+@click.option(
+    "--live",
+    is_flag=True,
+    help="Make paid provider calls, validate, import, simulate, summarize and export.",
+)
+@click.option(
+    "--resume",
+    is_flag=True,
+    help="Continue the same request in OUTPUT. A dry run can continue with --live.",
+)
+@click.pass_context
+def study_command(
+    ctx: click.Context,
+    study: Path,
+    output: Path,
+    profile: str,
+    profiles: Path | None,
+    scenario_ids: tuple[str, ...],
+    nodes: int,
+    source_bundle: Path | None,
+    variant_names: tuple[str, ...],
+    comparison_families: tuple[str, ...],
+    answers: Path | None,
+    dry_run: bool,
+    live: bool,
+    resume: bool,
+) -> None:
+    """Run a public-frontier study from STUDY into a new directory OUTPUT.
+
+    STUDY holds context.json and public-assembly-assumptions.json. Without
+    --source-bundle, build the bundle from STUDY/authored-source in a clean
+    checkout. Write OUTPUT outside the checkout.
+
+    Choose exactly one of --dry-run and --live. A live run of the complete
+    catalog can make tens of thousands of billed calls.
+    """
+    from catmodel.config import EXAMPLE_PROFILES, PROFILES_ENV, load_model_profile
+    from catmodel.forecast.public_frontier_quadrature import require_trajectory_nodes
+    from catmodel.results.execution import CAPTURE_MANIFEST
+    from catmodel.results.results_export import load_results_export
+    from catmodel.results.results_file import diagnostics_path
+    from catmodel.setup.public_study import public_study_collections
+    from catmodel.setup.store import MANIFEST as SETUP_MANIFEST
+    from catmodel.setup.store import load_setup
+
+    if dry_run == live:
+        raise click.UsageError(
+            "Pass exactly one of --dry-run to freeze prompts without calling a "
+            "provider or --live to collect answers with paid provider calls."
+        )
+    if (
+        ctx.get_parameter_source("profile") is ParameterSource.DEFAULT
+        and ctx.parent is not None
+        and ctx.parent.get_parameter_source("profile") is ParameterSource.COMMANDLINE
+    ):
+        profile = global_options().profile
+    try:
+        require_trajectory_nodes(nodes)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--nodes") from exc
+    if variant_names and (nodes < 7 or nodes % 4 != 3):
+        raise click.UsageError(
             "--variant needs a headline of 7, 11, 15, ... interior nodes, so that "
-            "its embedded rule, the variant studies' nodes, has an odd number of "
-            "at least 3"
+            "its embedded rule has an odd number of at least 3 nodes."
         )
-    families = sorted(set(args.comparison_families))
+    families = sorted(set(comparison_families))
     if "all" in families and len(families) > 1:
-        parser.error("--comparison-family all selects every family; use it alone")
-    if args.dry_run == args.live:
-        print(
-            "Error: pass exactly one of --dry-run, which freezes every prompt "
-            "without calling a provider, or --live, which collects from the "
-            f"respondent models of profile {args.profile!r}. A live collection "
-            "of the complete catalog is tens of thousands of billed calls "
-            '(runbook.md, "Running the hypothetical-lab study").',
-            file=sys.stderr,
+        raise click.UsageError(
+            "--comparison-family all selects every family; use it alone"
         )
-        return 2
-    requested_output = args.output.expanduser()
+
+    requested_output = output.expanduser()
     output = requested_output.resolve()
     checkout = source_checkout_root()
     if checkout is not None and output.is_relative_to(checkout.resolve()):
-        print(
-            f"Error: output directory is inside the source checkout: {output}. "
+        raise click.UsageError(
+            f"Output directory is inside the source checkout: {output}. "
             "The bundle build requires a clean committed checkout and setup import "
-            "and the run record the checkout's state, so write outside the checkout.",
-            file=sys.stderr,
+            "and the run record the checkout's state, so write outside the checkout."
         )
-        return 2
-
-    if not args.resume and (requested_output.exists() or requested_output.is_symlink()):
-        print(
-            f"Error: output path already exists: {output}. Pass --resume to "
-            "continue an earlier run in it.",
-            file=sys.stderr,
+    if not resume and (requested_output.exists() or requested_output.is_symlink()):
+        raise click.UsageError(
+            f"Output path already exists: {output}. Pass --resume to "
+            "continue an earlier run in it."
         )
-        return 2
 
     try:
-        profile = load_model_profile(profile=args.profile, path=args.profiles)
+        model_profile = load_model_profile(profile=profile, path=profiles)
     except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 2
+        raise click.UsageError(str(exc)) from exc
     profiles_sha256 = (
         _sha256(data_path(EXAMPLE_PROFILES))
-        if profile.profiles_file is None
-        else profile.profiles_file.sha256
+        if model_profile.profiles_file is None
+        else model_profile.profiles_file.sha256
     )
 
     try:
-        output.mkdir(parents=True, exist_ok=args.resume)
+        output.mkdir(parents=True, exist_ok=resume)
     except OSError as exc:
-        print(f"Error: cannot create output directory {output}: {exc}", file=sys.stderr)
-        return 2
+        raise click.UsageError(
+            f"Cannot create output directory {output}: {exc}"
+        ) from exc
 
-    bundle = (
-        args.source_bundle.expanduser().resolve()
-        if args.source_bundle
-        else output / "source-bundle"
-    )
+    bundle = source_bundle.resolve() if source_bundle else output / "source-bundle"
     through_collection: list[Step] = []
 
-    if args.source_bundle is None:
+    if source_bundle is None:
         recipe = output / "authored-source" / "recipe.yaml"
-        if not bundle.exists():
-            stage_authored_source(recipe.parent)
+        try:
+            files = authored_source_files(study)
+            if not bundle.exists():
+                stage_authored_source(files, recipe.parent)
+        except OSError as exc:
+            raise click.UsageError(
+                f"Cannot stage the study's source files: {exc}"
+            ) from exc
         through_collection.append(
             Step(
                 _cli_command(
@@ -540,42 +550,39 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 bundle,
                 capture_source_bundle_snapshot,
-                {
-                    name: _sha256(source)
-                    for name, source in AUTHORED_SOURCE_FILE_MAP.items()
-                },
+                {name: _sha256(source) for name, source in files.items()},
             )
         )
 
-    study_directory = output / "public-study"
-    study_path = study_directory / "public-study.json"
-    through_collection.append(
-        _study(bundle, None, args.nodes, study_directory, args, profiles_sha256)
-    )
-
-    # Each variant is its own study on the headline's embedded rule, at the
-    # three samples per model public-study gives a variant (runbook section
-    # 2). Its plan holds the embedded rule's interior nodes and the no-progress
-    # node, and every row is collected: the no-progress node gives each variant
-    # current-frontier states.
-    variant_nodes = (args.nodes - 1) // 2
-    variants = tuple(variant for variant in VARIANTS if variant.value in args.variants)
-    variant_studies: dict[Variant, Path] = {}
-    for variant in variants:
-        directory = output / variant.directory
+    # The planner orders the selection by scenario ID. Each variant takes
+    # the headline's embedded rule, including the no-progress node.
+    scenarios = sorted(scenario_ids) or ["all"]
+    variants = tuple(variant for variant in VARIANTS if variant.value in variant_names)
+    study_path = output / "public-study" / "public-study.json"
+    variant_studies = {
+        variant: output / variant.directory / "public-study.json"
+        for variant in variants
+    }
+    for variant, path in [(None, study_path), *variant_studies.items()]:
         through_collection.append(
-            _study(bundle, variant, variant_nodes, directory, args, profiles_sha256)
+            _study(
+                bundle,
+                variant,
+                nodes if variant is None else (nodes - 1) // 2,
+                path.parent,
+                study,
+                scenarios,
+                profile,
+                profiles_sha256,
+            )
         )
-        variant_studies[variant] = directory / "public-study.json"
 
     # One collection at a time, headline first: each takes every model's full
     # concurrency ceiling.
-    through_collection.append(_collect(study_path, bundle, args))
-    through_collection.extend(
-        _collect(path, bundle, args) for path in variant_studies.values()
-    )
-
     study_paths = (study_path, *variant_studies.values())
+    through_collection.extend(
+        _collect(path, bundle, profile, dry_run, answers) for path in study_paths
+    )
 
     def collected() -> dict[str, Path]:
         """Each study's plan and each of its captures' answers."""
@@ -591,6 +598,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         }
 
+    setup_id = study.resolve().name
     setup = output / "setup"
     setup_manifest = {f"setup/{SETUP_MANIFEST}": setup / SETUP_MANIFEST}
     model_run = output / "model-run"
@@ -605,7 +613,7 @@ def main(argv: list[str] | None = None) -> int:
                 "--study",
                 study_path,
                 "--setup-id",
-                "hypothetical-frontier-lab",
+                setup_id,
                 # None named: the families the import selects by default.
                 *(
                     argument
@@ -623,6 +631,7 @@ def main(argv: list[str] | None = None) -> int:
             setup,
             load_setup,
             {
+                "setup_id": setup_id,
                 "variants": [variant.value for variant in variants],
                 "comparison_families": families,
             },
@@ -667,30 +676,28 @@ def main(argv: list[str] | None = None) -> int:
         ),
     ]
 
-    if args.resume:
+    if resume:
         refusal = _changed_arguments([*through_collection, *reporting])
         if refusal is not None:
             print(refusal, file=sys.stderr)
-            return 2
+            ctx.exit(2)
 
-    environment = _environment(args)
-    exit_code = _run_all(through_collection, resume=args.resume, env=environment)
+    environment = (
+        None if profiles is None else {**os.environ, PROFILES_ENV: str(profiles)}
+    )
+    exit_code = _run_all(through_collection, resume=resume, env=environment)
     if exit_code:
-        return exit_code
-    if args.dry_run:
+        ctx.exit(exit_code)
+    if dry_run:
         print(
             "Dry run complete: every initial prompt is frozen under "
             f"{output}/*/collections/*/calls/*/request.json; no provider was called."
         )
-        return 0
+        return
 
     validation = [
         Step(_cli_command("capability-risk", "validate", "--run-directory", capture))
         for path in study_paths
         for _, capture in public_study_collections(path)
     ]
-    return _run_all([*validation, *reporting], resume=args.resume, env=environment)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    ctx.exit(_run_all([*validation, *reporting], resume=resume, env=environment))

@@ -55,6 +55,21 @@ COMMANDS = {
         "--variant-study",
     },
     "setup inspect": {"--setup"},
+    "study": {
+        "STUDY",
+        "OUTPUT",
+        "--profile",
+        "--profiles",
+        "--scenario",
+        "--nodes",
+        "--source-bundle",
+        "--variant",
+        "--comparison-family",
+        "--answers",
+        "--dry-run",
+        "--live",
+        "--resume",
+    },
 }
 """Every command with its options and, in capitals, its arguments. Adding,
 renaming or removing a command or an option is a change to this table."""

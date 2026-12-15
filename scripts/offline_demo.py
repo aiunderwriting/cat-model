@@ -28,8 +28,9 @@ outside the checkout.
 
     uv run python scripts/offline_demo.py
 
-scripts/run_hypothetical_lab_study.py collects the same small study from
-respondent models, with --live --scenario ID --nodes 3.
+For the same scenario with a respondent profile, use catmodel study
+config/studies/hypothetical-frontier-lab OUTPUT --scenario ID --nodes 3
+with --dry-run to read the prompts or --live for paid collection.
 """
 
 from __future__ import annotations
@@ -47,6 +48,7 @@ from pathlib import Path
 # Only the standard library is imported here: the setup import starts worker
 # processes, and each of them loads this file again.
 REPO_ROOT = Path(__file__).resolve().parents[1]
+STUDY = REPO_ROOT / "config" / "studies" / "hypothetical-frontier-lab"
 
 PROFILE = "offline-demo"
 MODEL_ID = "synthetic-respondent"
@@ -133,10 +135,12 @@ def _run(command: list[str], env: dict[str, str]) -> None:
 def _build_bundle(output: Path) -> Path:
     """Build the study's source bundle from the committed recipe, as
     ``catmodel package build-source-bundle`` does."""
+    from catmodel.cli._study import authored_source_files, stage_authored_source
     from catmodel.evidence.source_inputs import build_source_bundle
-    from scripts.run_hypothetical_lab_study import stage_authored_source
 
-    recipe = stage_authored_source(output / "authored-source")
+    recipe = stage_authored_source(
+        authored_source_files(STUDY), output / "authored-source"
+    )
     bundle = output / "source-bundle"
     print(
         f"Building the source bundle from {recipe} "
@@ -288,7 +292,6 @@ def _import_setup(plan: Path, setup: Path) -> None:
 def _demo(output: Path, scenarios: list[str], source_bundle: Path | None) -> None:
     from catmodel.config import PROFILES_ENV
     from catmodel.resources import data_path
-    from scripts.run_hypothetical_lab_study import STUDY
 
     profiles = output / "profiles.yaml"
     profiles.write_text(PROFILES, encoding="utf-8")
@@ -392,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     from catmodel.linear_algebra_threads import use_one_linear_algebra_thread
 
     use_one_linear_algebra_thread()
-    # For scripts.run_hypothetical_lab_study and test_support.
+    # For test_support.
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     from catmodel.logging import configure_logging
