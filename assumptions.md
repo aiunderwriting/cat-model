@@ -704,9 +704,9 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 **Status.** `INITIAL_ESTIMATE`, material structural uncertainty
 
-**Required sensitivity.** Independent-respondent pairing and comonotone node ranks. Gamma intensity stresses (`DEP-RESIDUAL-FACTOR`) and Gaussian count-copula stresses at latent correlations 0.25, 0.5 and 0.75 (`PLACEHOLDER` values), where an authored setup declares them. Every run reports a within-state comonotone reference, a TVaR upper bound for its conditional marginals.
+**Required sensitivity.** Independent-respondent pairing and comonotone node ranks. Gamma intensity stresses (`DEP-RESIDUAL-FACTOR`) and Gaussian count-copula stresses at latent correlations 0.25, 0.5 and 0.75 (`PLACEHOLDER` values). Every run reports a within-state comonotone reference, a TVaR upper bound for its conditional marginals.
 
-**Challenge mechanisms.** Unavailable: Independent-respondent coupling, comonotone node ranks and count-dependence stresses are not generated; additional dependence or common-occurrence alternatives require captured complete joint laws.
+**Challenge mechanisms.** Unavailable: The pipeline does not generate independent-respondent coupling or comonotone node ranks. The engine cannot run count-dependence stresses. Additional dependence or common-occurrence alternatives require captured complete joint laws.
 
 ### DEP-RESIDUAL-FACTOR
 
@@ -718,7 +718,7 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 **Required sensitivity.** The CV grid with matched controls.
 
-**Challenge mechanisms.** Unavailable: Gamma-intensity stresses are not generated; an authored setup declares them with matched controls.
+**Challenge mechanisms.** Unavailable: The engine cannot run gamma-intensity stresses or their matched controls.
 
 ### DEP-MIXTURE
 

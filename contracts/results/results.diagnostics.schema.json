@@ -6,7 +6,7 @@
   "properties": {
     "schema_version": {
       "description": "The layout of results.json and of its diagnostics file; readers accept only the current version.",
-      "const": 3
+      "const": 4
     },
     "analysis_sha256": {
       "description": "The analysis_sha256 of the results file beside it.",
@@ -3690,16 +3690,6 @@
     "SmallEventArmEnvelope": {
       "type": "object",
       "properties": {
-        "reason": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReasonCode"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "views": {
           "type": "object",
           "additionalProperties": {
@@ -3708,7 +3698,6 @@
         }
       },
       "required": [
-        "reason",
         "views"
       ],
       "additionalProperties": false
@@ -3798,10 +3787,7 @@
         "tvar_bound": {
           "type": "object",
           "additionalProperties": {
-            "type": [
-              "number",
-              "null"
-            ]
+            "type": "number"
           }
         }
       },

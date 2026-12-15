@@ -41,7 +41,7 @@ Scenarios depend on each other only through the capability trajectory and the re
 
 - A lab's annual business loss is drawn independently of the same year's societal losses, and does not grow with the year's count beyond one incident (`ACC-LAB-BEARER`, `ACC-LAB-ANNUAL-BUSINESS-LOSS`).
 - The lab's compensation share is the same for every incident of a scenario.
-- The engine's dependence stresses, a shared gamma intensity and a Gaussian count copula, run only in authored setups, on counts and with placeholder parameters (`DEP-RESIDUAL-FACTOR`).
+- The model cannot run the shared gamma intensity or Gaussian count-copula stresses required by the assumption register (`DEP-CONDITIONAL-INDEPENDENCE`, `DEP-RESIDUAL-FACTOR`).
 
 ## 6. The capability forecast rests on few releases
 

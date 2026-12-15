@@ -38,7 +38,6 @@ from catmodel.contracts.components import (
     ComponentAmountLaw,
 )
 from catmodel.contracts.incident import (
-    CountExperiment,
     IncidentLaw,
     JointMarkOutcome,
     MarkKernel,
@@ -168,9 +167,7 @@ def annual_views(
     return result
 
 
-def at_least_one_probability(
-    incident: CompiledIncident, count_experiment: CountExperiment | None = None
-) -> tuple[float, float] | None:
+def at_least_one_probability(incident: CompiledIncident) -> tuple[float, float] | None:
     """``E_Z[P(N >= 1 | lambda(Z))]`` with its certified error bound.
 
     A Poisson count has ``P(N = 0 | lambda) = exp(-lambda)``; a negative
@@ -182,15 +179,9 @@ def at_least_one_probability(
     rank's uniform, clipped to ``SIMULATED_RANK_RANGE`` as simulation clips
     it. The integrand rises with the rank, so ``_monotone_integral``
     certifies it within ``CERTIFIED_INTEGRATION_RELATIVE_ERROR``; it is split
-    at the count law's knot scores divided by the spread, where it can kink. A
-    ``fixed_marginal_gaussian`` count experiment keeps each count's marginal
-    law; a ``shared_gamma_intensity`` one changes it, and then, or when the
-    integral cannot be certified, None leaves the mean to simulation.
+    at the count law's knot scores divided by the spread, where it can kink. If
+    the integral cannot be certified, None leaves the mean to simulation.
     """
-    if count_experiment is not None and count_experiment.kind != (
-        "fixed_marginal_gaussian"
-    ):
-        return None
     rate = incident.annual_rate
     if rate == 0:
         return 0.0, 0.0
@@ -785,9 +776,7 @@ def analytic_linear_eals(
     withholds, and a view reached by a component whose mean is infinite, by a
     member outcome whose composition is incomplete or whose overlap is
     unresolved, by a capped lab mean or an annual term's probability that
-    cannot be certified, by an annual term under a count experiment that
-    changes the count's marginal law, or by a sum beyond the floating-point
-    range.
+    cannot be certified, or by a sum beyond the floating-point range.
 
     ``annual=False`` leaves the annual term out, for a mean that is linear in
     the expected count, and ``episodes=False`` keeps only it.
@@ -811,7 +800,7 @@ def analytic_linear_eals(
             if view in estimates
         }
         if annual and annual_laws:
-            occurrence = at_least_one_probability(incident, compiled.count_experiment)
+            occurrence = at_least_one_probability(incident)
             for view, laws in annual_laws.items():
                 means = [
                     law.amount

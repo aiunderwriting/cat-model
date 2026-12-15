@@ -34,7 +34,6 @@ from catmodel.contracts.components import (
 )
 from catmodel.contracts.incident import (
     LAST_SLOPE_CAP_SPACINGS,
-    CountExperiment,
     EntityPath,
     IncidentLaw,
     JointMarkOutcome,
@@ -105,11 +104,9 @@ class CompiledIncidentState:
     """One joint state compiled under one arm: what simulation and the
     analytic means read.
 
-    ``incidents`` are the state's compiled laws, in origin order, and
-    ``count_experiment`` the arm's count-dependence experiment, if any. Three
+    ``incidents`` are the state's compiled laws, in origin order. Three
     digests identify the state: ``law_sha256`` covers the mathematical content
-    (laws, paths, contracts, physical factors, absent populations and count
-    experiment), ``conditional_key`` adds the populations, entities, period,
+    (laws, paths, contracts, physical factors and absent populations), ``conditional_key`` adds the populations, entities, period,
     scales, deployments and independence assumptions the laws are conditional
     on, and ``evidence_sha256`` covers the evidence the laws cite.
 
@@ -135,7 +132,6 @@ class CompiledIncidentState:
     frequency_audit: tuple[dict[str, object], ...]
     contracts: tuple[ContractTerms, ...]
     declared_view_ids: Mapping[str, frozenset[str]]
-    count_experiment: CountExperiment | None = None
     view_bases: dict[str, dict[str, str]] = field(default_factory=dict)
     unavailable_views: dict[str, str] = field(default_factory=dict)
     source_status_bases: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -978,7 +974,6 @@ class _CheckedState:
     identity digests and view bases are worked out."""
 
     state: JointState
-    experiment: CountExperiment | None
     laws: Mapping[str, IncidentLaw]
     paths: Mapping[str, EntityPath]
     populations: Mapping[str, Population]
@@ -1014,8 +1009,8 @@ def _checked_state(
 ) -> _CheckedState:
     """Compile each law of a joint state under one arm and check it.
 
-    An alternative's overrides take the place of the state's laws and its
-    count experiment applies; a numerical refinement may change neither, nor
+    An alternative's overrides take the place of the state's laws. A
+    numerical refinement may change neither the laws nor
     the state weights. Each law is compiled along its entity's path
     (``_compile_incident``) and checked against its population's threshold
     and its report populations.
@@ -1025,19 +1020,15 @@ def _checked_state(
     if alternative_id != "reference" and alternative_id not in alternatives:
         raise ValueError(f"unknown study alternative {alternative_id!r}")
     laws = {row.origin_id: row for row in state.laws}
-    experiment = None
     if alternative_id != "reference":
         alternative = alternatives[alternative_id]
-        experiment = alternative.count_experiment
         base_weights = {row.state_id: row.weight for row in setup.joint_states}
         changed_weights = alternative.state_weights is not None and any(
             alternative.state_weights.get(key, 0) != weight
             for key, weight in base_weights.items()
         )
         if alternative.purpose == "numerical_refinement" and (
-            alternative_id in setup.overrides.arms()
-            or alternative.count_experiment is not None
-            or changed_weights
+            alternative_id in setup.overrides.arms() or changed_weights
         ):
             raise ValueError(
                 "numerical refinement cannot mutate a scientific incident law or mixture weights"
@@ -1106,7 +1097,6 @@ def _checked_state(
         asserted_targets.update(asserted)
     return _CheckedState(
         state=state,
-        experiment=experiment,
         laws=laws,
         paths=paths,
         populations=populations,
@@ -1133,9 +1123,8 @@ def compile_incident_state(
     joint-state weights.
     """
     checked = _checked_state(setup, state_id, alternative_id)
-    state, experiment, laws, paths = (
+    state, laws, paths = (
         checked.state,
-        checked.experiment,
         checked.laws,
         checked.paths,
     )
@@ -1258,9 +1247,6 @@ def compile_incident_state(
         "population_absences": [
             row.model_dump(mode="json") for row in state.absent_populations
         ],
-        "count_experiment": None
-        if experiment is None
-        else experiment.model_dump(mode="json"),
     }
     law_sha256 = canonical_json_sha256(mathematical)
     roster = {entity.entity_id: entity for entity in setup.scope.entities}
@@ -1353,7 +1339,6 @@ def compile_incident_state(
         audit,
         setup.contracts,
         _setup_view_identifiers(setup),
-        experiment,
         view_bases,
         unavailable_views,
         source_status_bases,

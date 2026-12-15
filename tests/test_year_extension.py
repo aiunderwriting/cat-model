@@ -21,7 +21,6 @@ from catmodel.simulation.incident import compile_incident_state
 from test_support.incident import common_case
 from test_support.run_setup import setup_from_payload, with_execution
 from test_support.study import (
-    _count_control_study,
     _study,
     partial_financial_payload,
     study_payload,
@@ -132,26 +131,6 @@ def _shared_contracts():
     return plan, compiled
 
 
-def _count_experiment(kind):
-    study = _count_control_study()
-    if kind == "shared_gamma_intensity":
-        payload = encode_scientific(study)
-        for alternative in payload["alternatives"]:
-            shared = alternative["alternative_id"] == "stress"
-            alternative["count_experiment"] = {
-                "kind": kind,
-                "origin_groups": {
-                    "campaign": "all" if shared else "first",
-                    "other-campaign": "all" if shared else "second",
-                },
-                "coefficient_of_variation": 0.8,
-            }
-        study = setup_from_payload(payload)
-    _, plan, _, _ = common_case()
-    plan = plan.model_copy(update={"simulations": 40})
-    return plan, compile_incident_state(study, "low", "stress")
-
-
 def _negative_binomial():
     payload = encode_scientific(_study(rate=3.0))
     for state in payload["joint_states"]:
@@ -165,8 +144,6 @@ def _negative_binomial():
 CASES = {
     "ranked-small-events": _ranked_small_events,
     "shared-contracts": _shared_contracts,
-    "gaussian-count-experiment": lambda: _count_experiment("fixed_marginal_gaussian"),
-    "gamma-count-experiment": lambda: _count_experiment("shared_gamma_intensity"),
     "negative-binomial": _negative_binomial,
 }
 

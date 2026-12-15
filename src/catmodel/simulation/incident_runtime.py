@@ -43,8 +43,7 @@ from dataclasses import dataclass, fields, replace
 from typing import Any, NamedTuple, Protocol
 
 import numpy as np
-from scipy.special import ndtr, ndtri
-from scipy.stats import gamma
+from scipy.special import ndtri
 
 from catmodel.contracts.components import (
     ComponentAmountLaw,
@@ -84,7 +83,6 @@ from catmodel.probability.keyed_streams import (
     VECTOR_EVENT_STREAM_CONTRACT,
     event_uniforms,
     incident_stream_generator,
-    keyed_stream_generator,
 )
 from catmodel.simulation.authored.payments import (
     native_payment_positive_mean_lower_bound,
@@ -1278,16 +1276,13 @@ def _origin_counts(
     count instead.
 
     A year's count is the least whose CDF under the year's count law reaches
-    one uniform (``count_inversion``). Without a count experiment that uniform
+    one uniform (``count_inversion``). That uniform
     is addressed by the state, origin and year at ordinal zero under the
     ``origin-counts`` purpose, so it depends on neither the count law nor how
     many years are drawn, and only the years from ``first`` are drawn: an arm
     that changes a year's rate or count family reads the same uniform and
-    draws a comonotone count. A count experiment inverts its own uniforms, one
-    per year in year order from its group and origin streams, so it draws
-    every year and zeroes those before ``first``.
+    draws a comonotone count.
     """
-    experiment = compiled.count_experiment
     simulations = plan.simulations if simulations is None else simulations
     if scores is None:
         scores = parameter_scores(
@@ -1315,72 +1310,23 @@ def _origin_counts(
             return poisson_counts(uniforms, rate)
         return negative_binomial_counts(uniforms, rate, incident.count_variance_to_mean)
 
-    if experiment is None:
-        years = np.arange(first, simulations, dtype=np.int64)
-        for incident in compiled.incidents:
-            drawn = np.zeros(simulations, dtype=np.int64)
-            if incident.annual_rate > 0:
-                drawn[first:] = counts(
-                    incident,
-                    event_uniforms(
-                        years,
-                        np.zeros(len(years), dtype=np.int64),
-                        root_seed=state_stream_seed(plan.seed, compiled.state_id),
-                        state_id=compiled.state_id,
-                        origin_id=incident.origin_id,
-                        purpose="origin-counts",
-                    ),
-                    rates(incident)[first:],
-                )
-            result[incident.origin_id] = drawn
-        return result
-    shared = {}
+    years = np.arange(first, simulations, dtype=np.int64)
     for incident in compiled.incidents:
-        group = experiment.origin_groups[incident.origin_id]
-        if group not in shared:
-            group_rng = keyed_stream_generator(
-                root_seed=state_stream_seed(plan.seed, compiled.state_id),
-                risk_unit_id=f"count-experiment/group/{group}",
-                purpose=experiment.kind,
+        drawn = np.zeros(simulations, dtype=np.int64)
+        if incident.annual_rate > 0:
+            drawn[first:] = counts(
+                incident,
+                event_uniforms(
+                    years,
+                    np.zeros(len(years), dtype=np.int64),
+                    root_seed=state_stream_seed(plan.seed, compiled.state_id),
+                    state_id=compiled.state_id,
+                    origin_id=incident.origin_id,
+                    purpose="origin-counts",
+                ),
+                rates(incident)[first:],
             )
-            shared[group] = group_rng.random(simulations)
-        origin_rng = keyed_stream_generator(
-            root_seed=state_stream_seed(plan.seed, compiled.state_id),
-            risk_unit_id=f"count-experiment/origin/{incident.origin_id}",
-            purpose=experiment.kind,
-        )
-        rate = rates(incident)
-        if experiment.kind == "fixed_marginal_gaussian":
-            assert experiment.correlation is not None
-            rho = experiment.correlation
-            independent = origin_rng.random(simulations)
-            uniforms = ndtr(
-                math.sqrt(rho)
-                * ndtri(
-                    np.clip(
-                        shared[group], np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)
-                    )
-                )
-                + math.sqrt(1 - rho)
-                * ndtri(
-                    np.clip(independent, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0))
-                )
-            )
-            uniforms = np.clip(uniforms, np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0))
-            result[incident.origin_id] = counts(incident, uniforms, rate)
-        else:
-            assert experiment.coefficient_of_variation is not None
-            variance = experiment.coefficient_of_variation**2
-            factors = gamma.ppf(
-                np.clip(shared[group], np.nextafter(0.0, 1.0), np.nextafter(1.0, 0.0)),
-                a=1 / variance,
-                scale=variance,
-            )
-            result[incident.origin_id] = counts(
-                incident, origin_rng.random(simulations), rate * factors
-            )
-    for values in result.values():
-        values[:first] = 0
+        result[incident.origin_id] = drawn
     return result
 
 
@@ -2153,12 +2099,6 @@ def small_event_audit(
         "body_variance_by_view": _small_event_variances(
             compiled, splits, addressed, views
         ),
-        # A Cauchy-Schwarz bound needs only the body's exact conditional mean
-        # and variance, so it holds for Poisson and negative-binomial counts;
-        # a count experiment couples origins.
-        "envelope_reason": None
-        if compiled.count_experiment is None
-        else "The TVaR envelope assumes independent origin counts without a count experiment.",
     }
 
 
@@ -2380,7 +2320,6 @@ class SimulationAudit:
     compiled_frequency_audit: tuple[dict[str, object], ...]
     compiled_law_sha256: str
     compiled_evidence_sha256: str
-    count_experiment: dict[str, Any] | None
     initiating_counts: dict[str, int]
     total_initiators: int
     sampled_potential_members: int
@@ -2426,7 +2365,7 @@ def stream_design(compiled: CompiledIncidentState, seed: int) -> dict[str, objec
         "state_id": compiled.state_id,
         "rank_stream_id": compiled.rank_stream_id,
         "parameter_rank_scope": "Per rank group: each year's parameter uniform addressed by the plan seed, the state's rank stream, the group and the year at ordinal zero under the parameter-rank purpose, clipped and converted once to a normal score; states read independent ranks unless they declare one rank stream, and every arm of a state reads the same.",
-        "count_scope": "Per origin: each year's count inverted through its count law from one uniform addressed by the year at ordinal zero under the origin-counts purpose; explicit count experiments invert one uniform per year from their group and origin streams.",
+        "count_scope": "Per origin: each year's count inverted through its count law from one uniform addressed by the year at ordinal zero under the origin-counts purpose.",
         "mark_scope": "Named origin and physical campaign; payment randomness is separate from physical marks.",
         "member_scope": "Per campaign episode: a member's uniforms are addressed by its event's year and ordinal times 2**32 plus its index in the event, under member:: purposes; campaign-scoped ranks are the event's.",
         "annual_lab_scope": "Per origin and lab: one uniform in each year whose count is at least one, addressed by the year at ordinal zero under the annual-lab-mark::<lab> purpose.",
@@ -2452,7 +2391,6 @@ _NOT_CONTINUED = (
 _EXTENSION_IDENTITY = (
     "compiled_law_sha256",
     "compiled_evidence_sha256",
-    "count_experiment",
     "resolved_numerical_controls",
     "available_views",
     "view_bases",
@@ -2844,9 +2782,6 @@ def _assemble_simulation(
         compiled_frequency_audit=compiled.frequency_audit,
         compiled_law_sha256=compiled.law_sha256,
         compiled_evidence_sha256=compiled.evidence_sha256,
-        count_experiment=None
-        if compiled.count_experiment is None
-        else compiled.count_experiment.model_dump(mode="json"),
         initiating_counts=drawn.initiating_counts,
         total_initiators=drawn.total_events,
         sampled_potential_members=drawn.sampled_members,

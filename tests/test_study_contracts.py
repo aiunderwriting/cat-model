@@ -183,44 +183,6 @@ def test_alternative_needs_its_own_entity_path() -> None:
         setup_from_payload(payload)
 
 
-def test_optional_count_experiments_require_truthful_matched_controls() -> None:
-    payload = study_payload()
-    gaussian: dict = {
-        "kind": "fixed_marginal_gaussian",
-        "origin_groups": {"origin": "portfolio"},
-        "correlation": 0,
-    }
-    payload["alternatives"] = [
-        {
-            "alternative_id": "copula_control",
-            "purpose": "scientific_alternative",
-            "description": "Fixed count marginals, independent ranks.",
-            "count_experiment": gaussian,
-            "matched_control_id": "copula_control",
-        },
-        {
-            "alternative_id": "copula_stress",
-            "purpose": "scientific_alternative",
-            "description": "Fixed count marginals, dependent ranks.",
-            "count_experiment": {**gaussian, "correlation": 0.7},
-            "matched_control_id": "copula_control",
-        },
-    ]
-    experiment = setup_from_payload(payload).alternatives[1].count_experiment
-    assert experiment is not None
-    assert experiment.kind == "fixed_marginal_gaussian"
-    payload["alternatives"][0]["count_experiment"]["correlation"] = 0.1
-    with pytest.raises(ValidationError, match="zero correlation"):
-        setup_from_payload(payload)
-    payload["alternatives"][0]["count_experiment"]["correlation"] = 0
-    payload["alternatives"][1]["matched_control_id"] = "undeclared"
-    with pytest.raises(ValidationError, match="declared alternative"):
-        setup_from_payload(payload)
-    del payload["alternatives"][1]["matched_control_id"]
-    with pytest.raises(ValidationError, match="must name its matched control"):
-        setup_from_payload(payload)
-
-
 def test_deployment_cannot_silently_bind_to_lab_frontier() -> None:
     payload = study_payload()
     payload["entities"].extend(

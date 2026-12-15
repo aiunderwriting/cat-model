@@ -25,8 +25,8 @@ from test_support.results import (
 )
 from test_support.run_setup import setup_from_payload
 from test_support.study import (
-    _count_control_study,
     _financial_study,
+    _matched_control_study,
     _package,
     _plan,
     _study,
@@ -278,7 +278,7 @@ def test_reduction_retains_original_and_current_evidence_assessments(tmp_path):
 
 
 def test_frozen_plan_requires_transitive_named_control_closure(tmp_path):
-    study = _count_control_study()
+    study = _matched_control_study()
     plan = _plan(200).model_copy(update={"required_arms": ("reference", "stress")})
     with pytest.raises(ValueError, match=r"matched controls.*control-a.*control-b"):
         _package(tmp_path, study, plan, name="missing-both")
@@ -292,7 +292,7 @@ def test_frozen_plan_requires_transitive_named_control_closure(tmp_path):
 
 
 def test_run_captures_controls_and_reports_designated_control_contrasts(tmp_path):
-    study = _count_control_study()
+    study = _matched_control_study()
     plan = _plan(300).model_copy(
         update={"required_arms": ("reference", "stress", "control-a", "control-b")}
     )

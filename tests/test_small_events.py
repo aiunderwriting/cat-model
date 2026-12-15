@@ -14,7 +14,6 @@ from catmodel.contracts.components import AggregateLabLossLaw, ComponentAmountLa
 from catmodel.contracts.elicitation import Quantiles
 from catmodel.contracts.incident import (
     ClusterCount,
-    CountExperiment,
     ExecutionPlan,
     JointMarkOutcome,
     MarkKernel,
@@ -581,7 +580,6 @@ def test_results_report_controls_split_points_and_the_tvar_envelope():
             }
         },
         "body_variance_by_view": {"gross": 4e18},
-        "envelope_reason": None,
     }
     other = {**record, "body_variance_by_view": {"gross": 16e18}}
     executions: dict[str, dict[str, dict[str, Any]]] = {
@@ -617,15 +615,6 @@ def test_results_report_controls_split_points_and_the_tvar_envelope():
         "max_usd": 2e8,
     }
     assert result["controls"]["target_large_events_per_year"] == 16.0
-    uncertified = {**record, "envelope_reason": "Not Poisson."}
-    executions["reference"]["a"]["small_events"] = uncertified
-    result = small_event_results(
-        executions, {"reference": {"a": 1.0, "b": 0.0}}, "reference", (0.99,)
-    )
-    assert result["error_envelope"]["reference"]["reason"] == "Not Poisson."
-    assert result["error_envelope"]["reference"]["views"]["gross"]["tvar_bound"] == {
-        "0.99": None
-    }
     assert "NUM-SMALL-EVENTS" in SMALL_EVENT_LIMITATION
 
 
@@ -652,7 +641,6 @@ def test_controls_are_validated():
         "edge",
         "minimum",
         "variance",
-        "envelope",
         "status",
         "realized",
     ],
@@ -724,8 +712,6 @@ def test_replay_rederives_small_event_records_and_refuses_changes(
             origin["summed_events"] += 1
         elif tamper == "variance":
             small["body_variance_by_view"]["gross"] *= 0.5
-        elif tamper == "envelope":
-            small["envelope_reason"] = "Withheld."
         else:
             origin["status"] = "event_by_event"
 
@@ -784,7 +770,7 @@ def test_replay_rederives_a_split_without_a_lab_cap(tmp_path):
     )
 
 
-def test_the_envelope_holds_for_negative_binomial_counts_but_not_count_experiments():
+def test_the_envelope_holds_for_negative_binomial_counts():
     compiled = _state(4_000.0)
     negative_binomial = replace(
         compiled,
@@ -797,7 +783,7 @@ def test_the_envelope_holds_for_negative_binomial_counts_but_not_count_experimen
     )
     controls = SmallEventControls()
     splits, audit = runtime.small_event_audit(negative_binomial, VIEWS, controls)
-    assert splits and audit["envelope_reason"] is None
+    assert splits
     # Count dispersion widens the body's variance by the variance-to-mean ratio
     # of the count law it thins.
     _, poisson = runtime.small_event_audit(compiled, VIEWS, controls)
@@ -805,18 +791,6 @@ def test_the_envelope_holds_for_negative_binomial_counts_but_not_count_experimen
         audit["body_variance_by_view"]["gross"]
         > poisson["body_variance_by_view"]["gross"]
     )
-    coupled = replace(
-        compiled,
-        count_experiment=CountExperiment(
-            kind="shared_gamma_intensity",
-            origin_groups={
-                incident.origin_id: "portfolio" for incident in compiled.incidents
-            },
-            coefficient_of_variation=1.0,
-        ),
-    )
-    _, experiment = runtime.small_event_audit(coupled, VIEWS, controls)
-    assert "count experiment" in experiment["envelope_reason"]
 
 
 # Rank buckets: a year's split points follow its parameter rank.

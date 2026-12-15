@@ -289,52 +289,6 @@ def test_source_annual_conditioning_is_not_relabelled_as_local_response() -> Non
         setup_from_payload(payload)
 
 
-@pytest.mark.parametrize(
-    "changed_field", ["rate", "component", "ownership", "count_family"]
-)
-def test_named_count_control_must_hold_complete_conditional_law_fixed(
-    changed_field,
-) -> None:
-    payload = study_payload()
-    experiment = {
-        "kind": "fixed_marginal_gaussian",
-        "origin_groups": {"origin": "all"},
-        "correlation": 0,
-    }
-    control_law = deepcopy(payload["joint_states"][0]["laws"][0])
-    if changed_field == "rate":
-        control_law["reference_annual_rate"] = 7
-    elif changed_field == "component":
-        control_law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-            "amount"
-        ] = 700
-    elif changed_field == "ownership":
-        control_law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-            "bearer_id"
-        ] = "another_bearer"
-    else:
-        control_law.update(count_family="negative_binomial", count_variance_to_mean=2)
-    payload["alternatives"] = [
-        {
-            "alternative_id": "control",
-            "purpose": "scientific_alternative",
-            "description": "Incorrect unmatched control",
-            "count_experiment": experiment,
-            "matched_control_id": "control",
-            "overrides": [{"state_id": "state", "law": control_law}],
-        },
-        {
-            "alternative_id": "stress",
-            "purpose": "scientific_alternative",
-            "description": "The rate and complete marks must stay fixed",
-            "count_experiment": {**experiment, "correlation": 0.7},
-            "matched_control_id": "control",
-        },
-    ]
-    with pytest.raises(ValidationError, match="hold every conditional scientific"):
-        setup_from_payload(payload)
-
-
 def test_explicit_zero_rate_law_covers_a_population_without_assumed_absence() -> None:
     payload = study_payload()
     _second_population(payload)

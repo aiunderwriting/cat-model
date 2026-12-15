@@ -362,7 +362,7 @@ A share contradicts the quantiles when it implies a different tail band from the
 
 ## Dependence and capability mixture
 
-Authored setups have three count-dependence experiments: a negative binomial count with a fixed variance-to-mean ratio, a shared gamma intensity factor and a Gaussian fixed-marginal count copula, the last two with matched controls. Joint states may have sparse support, so trajectories, respondent judgments and physical factors can be dependent; product weights are an assumption.
+Counts are independent across origins given the joint state and parameter ranks. A negative-binomial law with a fixed variance-to-mean ratio changes dispersion within one origin. Joint states may have sparse support, so trajectories, respondent judgments and physical factors can be dependent; product weights are an assumption.
 
 ## Numerical execution and outputs
 

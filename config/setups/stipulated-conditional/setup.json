@@ -761,7 +761,7 @@
     }
   ],
   "independence_assumptions": [
-    "Distinct initiating origins are conditionally independent absent an authored experiment."
+    "Distinct initiating origins are conditionally independent."
   ],
   "limitations": [
     "Synthetic software example, not an empirical forecast or a measured lab capability scale.",

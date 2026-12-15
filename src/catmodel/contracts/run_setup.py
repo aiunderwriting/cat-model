@@ -95,7 +95,7 @@ class AssumptionSet(BaseModel):
 
 class SetupManifest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     setup_id: RequiredIdentifier
     code_provenance: dict[str, object]
     files: dict[str, Sha256Digest]
@@ -107,7 +107,7 @@ class SetupManifest(BaseModel):
         require_marker(
             payload,
             "schema_version",
-            1,
+            2,
             "setup manifest schema version",
             "rebuild the setup with the current software or read it with its "
             "pinned producer software",

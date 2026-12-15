@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from catmodel.contracts.conditional import validate_conditional_contexts
@@ -219,83 +219,6 @@ def _arm_check(setup: RunSetup, check_law: Callable[[IncidentLaw], None]) -> Arm
     return check
 
 
-def _laws_by_state(
-    overrides: Iterable[LawOverride],
-) -> dict[str, dict[str, IncidentLaw]]:
-    result: dict[str, dict[str, IncidentLaw]] = {}
-    for row in overrides:
-        result.setdefault(row.state_id, {})[row.law.origin_id] = row.law
-    return result
-
-
-def _validate_matched_controls(setup: RunSetup) -> None:
-    arms = {row.alternative_id: row for row in setup.alternatives}
-    controls = {
-        row.alternative_id: arms.get(row.matched_control_id)
-        for row in setup.alternatives
-        if row.matched_control_id is not None
-    }
-    if None in controls.values():
-        raise ValueError("a matched control must be a declared alternative")
-    all_origins = {law.origin_id for state in setup.joint_states for law in state.laws}
-    for alternative in setup.alternatives:
-        experiment = alternative.count_experiment
-        if experiment is None:
-            continue
-        if alternative.purpose != "scientific_alternative":
-            raise ValueError("count-dependence experiments are scientific alternatives")
-        if set(experiment.origin_groups) != all_origins:
-            raise ValueError(
-                "count experiment groups must cover exactly the initiating origins"
-            )
-        control_arm = controls[alternative.alternative_id]
-        control = None if control_arm is None else control_arm.count_experiment
-        if control is None or control.kind != experiment.kind:
-            raise ValueError("count experiments require their named matched control")
-        if experiment.kind == "fixed_marginal_gaussian":
-            if (
-                control.correlation != 0
-                or control.origin_groups != experiment.origin_groups
-            ):
-                raise ValueError(
-                    "Gaussian count stress requires the same groups at zero correlation as control"
-                )
-        elif (
-            control.coefficient_of_variation != experiment.coefficient_of_variation
-            or len(set(control.origin_groups.values())) != len(control.origin_groups)
-        ):
-            raise ValueError(
-                "shared gamma stress requires independent origin factors at the same CV as control"
-            )
-    for alternative in setup.alternatives:
-        experiment = alternative.count_experiment
-        if experiment is None:
-            continue
-        control = controls[alternative.alternative_id]
-        assert control is not None
-        if (
-            alternative.state_weights
-            or {row.state_id: row.weight for row in setup.joint_states}
-        ) != (
-            control.state_weights
-            or {row.state_id: row.weight for row in setup.joint_states}
-        ):
-            raise ValueError(
-                "matched count controls must retain the same joint-state weights"
-            )
-        # Read in turn: these keep the arm's laws while its control's are read.
-        stressed = _laws_by_state(setup.overrides.of(alternative.alternative_id))
-        controlled = _laws_by_state(setup.overrides.of(control.alternative_id))
-        for state in setup.joint_states:
-            baseline = {law.origin_id: law for law in state.laws}
-            stress_laws = {**baseline, **stressed.get(state.state_id, {})}
-            control_laws = {**baseline, **controlled.get(state.state_id, {})}
-            if stress_laws != control_laws:
-                raise ValueError(
-                    "matched count controls must hold every conditional scientific incident law and mark kernel fixed"
-                )
-
-
 def _incident_law_check(setup: RunSetup) -> Callable[[IncidentLaw], None]:
     """The check of one incident law against the setup's rosters, for every
     reference law and every override."""
@@ -500,9 +423,12 @@ def validate_setup_inputs(setup: RunSetup) -> ArmCheck:
 
 
 def validate_setup_arms(setup: RunSetup) -> None:
-    """The checks that compare an arm with its matched control or with a
-    conditional context. They read the overrides of the arms they concern,
-    arm by arm, and leave none held."""
-    _validate_matched_controls(setup)
+    """Check controls and conditional contexts once all arms are available."""
+    arms = {row.alternative_id for row in setup.alternatives}
+    if any(
+        row.matched_control_id is not None and row.matched_control_id not in arms
+        for row in setup.alternatives
+    ):
+        raise ValueError("a matched control must be a declared alternative")
     validate_conditional_contexts(setup)
     setup.overrides.release()

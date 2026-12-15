@@ -153,7 +153,7 @@ def test_the_results_guide_names_each_files_sections():
 def test_the_results_guide_states_the_current_schema_version():
     """docs/setup-run-results.md states the version as a number in prose."""
     versions = _guide().split("### Results file versions")[1].split("\n### ")[0]
-    stated = re.findall(r"`schema_version` is an integer[^;]*; it is (\d+)\.", versions)
+    stated = re.findall(r"The current version is (\d+)\.", versions)
     assert stated == [str(RESULTS_SCHEMA_VERSION)]
     for name in (RESULTS_SCHEMA_FILE, DIAGNOSTICS_SCHEMA_FILE):
         committed = json.loads(schema_path(name).read_bytes())

@@ -917,7 +917,6 @@ def small_event_results(
         # The positive weight of each set of weights a view reads, by identity.
         totals = {id(weights[arm]): total}
         variances: dict[str, list[float]] = {}
-        reasons: set[str] = set()
         for state, execution in rows.items():
             record: Mapping[str, Any] = execution["small_events"]
             controls = controls or dict(record["controls"])
@@ -929,8 +928,6 @@ def small_event_results(
             )
             if state not in positive:
                 continue
-            if record["envelope_reason"]:
-                reasons.add(record["envelope_reason"])
             for view, variance in record["body_variance_by_view"].items():
                 of = weights[arm] if view_weights is None else view_weights[arm](view)
                 if of is None or of.get(state, 0.0) <= 0:
@@ -943,15 +940,13 @@ def small_event_results(
                     of[state] / totals[id(of)] * variance
                 )
         envelopes[arm] = {
-            "reason": "; ".join(sorted(reasons)) or None,
             "views": {
                 view: {
                     "body_standard_deviation": (
                         deviation := math.sqrt(math.fsum(parts))
                     ),
                     "tvar_bound": {
-                        str(level): None if reasons else tvar_envelope(deviation, level)
-                        for level in levels
+                        str(level): tvar_envelope(deviation, level) for level in levels
                     },
                 }
                 for view, parts in sorted(variances.items())

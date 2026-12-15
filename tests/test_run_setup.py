@@ -425,11 +425,11 @@ def _saved_example(name: str) -> RunSetup:
     [
         (
             "stipulated-campaign",
-            "5b84e18467a2504321ce054a95d2d8038c353b4a97a718a0d8f5e86ae80bc58a",
+            "33e0959183f820b5f3ab3104b35896a719158cb542b89bacd53936e8c99fa7a2",
         ),
         (
             "stipulated-conditional",
-            "4677b9b13e9fb2ddf0d60cd2dc29ff529035d314b822661ec70ea4d646a7bea3",
+            "a75d3c120aaf4932d6b66eca6efead35c06800e7050327b5b4dc83443674108b",
         ),
     ],
 )

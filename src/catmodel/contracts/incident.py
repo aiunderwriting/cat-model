@@ -14,8 +14,7 @@ methodology.md, "The equation":
   (``JointMarkOutcome``), whose components hold the severity ``X_{s,i}``
   (``catmodel.contracts.components``), and for authored setups the count of
   members (``ClusterCount``).
-- ``Alternative`` is an arm compared with the reference, with its
-  ``CountExperiment`` where it has one, and ``ExecutionPlan`` freezes what a
+- ``Alternative`` is an arm compared with the reference. ``ExecutionPlan`` freezes what a
   run simulates.
 
 ``Record`` is their common base. The view names the records refer to are
@@ -1011,40 +1010,8 @@ class LawOverride(Record):
     law: IncidentLaw
 
 
-class CountExperiment(Record):
-    """A count-dependence experiment of an alternative (methodology.md,
-    "Dependence and capability mixture").
-
-    ``origin_groups`` assigns each origin to a group whose origins share one
-    factor per simulated year. ``fixed_marginal_gaussian`` couples the counts'
-    uniforms through a Gaussian copula with ``correlation`` and keeps each
-    count's marginal law. ``shared_gamma_intensity`` multiplies each rate by
-    the group's gamma factor of mean one and ``coefficient_of_variation``,
-    which changes the marginal law.
-    """
-
-    kind: Literal["fixed_marginal_gaussian", "shared_gamma_intensity"]
-    origin_groups: Frozen[dict[RequiredIdentifier, RequiredIdentifier]]
-    correlation: Probability | None = None
-    coefficient_of_variation: Positive | None = None
-
-    @model_validator(mode="after")
-    def distinct_mechanisms(self) -> Self:
-        """The experiment declares its origin groups and the one parameter
-        of its kind."""
-        if not self.origin_groups:
-            raise ValueError("a count experiment must declare its origin groups")
-        if self.kind == "fixed_marginal_gaussian":
-            if self.correlation is None or self.coefficient_of_variation is not None:
-                raise ValueError("Gaussian count coupling requires correlation only")
-        elif self.coefficient_of_variation is None or self.correlation is not None:
-            raise ValueError("gamma intensity requires coefficient of variation only")
-        return self
-
-
 class Alternative(Record):
-    """One arm compared with the reference: its purpose, state weights and
-    count experiment. The laws it puts in place of reference laws are held by
+    """One arm compared with the reference: its purpose and state weights. The laws it puts in place of reference laws are held by
     the setup, by alternative (``RunSetup.overrides``), so that a setup can
     read one arm's laws at a time; the inline encoding lists them here, as
     ``overrides``."""
@@ -1052,21 +1019,17 @@ class Alternative(Record):
     alternative_id: RequiredIdentifier
     purpose: Literal["scientific_alternative", "numerical_refinement"]
     description: RequiredString
-    count_experiment: CountExperiment | None = None
     state_weights: Frozen[dict[RequiredIdentifier, Nonnegative]] | None = None
     matched_control_id: RequiredIdentifier | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="The arm this alternative is measured against instead of the reference; a count experiment names its own, and a count control names itself.",
+        description="The arm this alternative is measured against instead of the reference.",
     )
     selection_provenance: Frozen[dict[str, object]] = Field(default_factory=FrozenDict)
 
     @model_validator(mode="after")
     def coherent_terms(self) -> Self:
-        """A count experiment names its matched control, and declared
-        state weights sum to one."""
-        if self.count_experiment is not None and self.matched_control_id is None:
-            raise ValueError("a count experiment must name its matched control")
+        """Declared state weights sum to one."""
         if self.state_weights is not None and not math.isclose(
             math.fsum(self.state_weights.values()), 1, abs_tol=1e-12
         ):

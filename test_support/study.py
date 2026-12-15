@@ -116,7 +116,7 @@ def study_payload() -> dict:
             }
         ],
         "independence_assumptions": [
-            "Distinct initiating origins are conditionally independent absent an authored experiment."
+            "Distinct initiating origins are conditionally independent."
         ],
         "limitations": [
             "Synthetic numerical fixture; no empirical calibration or reliance claim."
@@ -400,36 +400,20 @@ def _package(tmp_path, study=None, plan=None, name="package", *, evidence=None):
     )
 
 
-def _count_control_study():
+def _matched_control_study():
     payload = encode_scientific(_study())
-    for state in payload["joint_states"]:
-        state["laws"].append({**state["laws"][0], "origin_id": "other-campaign"})
-    experiment = {
-        "kind": "fixed_marginal_gaussian",
-        "origin_groups": {"campaign": "all", "other-campaign": "all"},
-        "correlation": 0,
-    }
     payload["alternatives"] = [
         {
-            "alternative_id": "control-b",
+            "alternative_id": arm,
             "purpose": "scientific_alternative",
-            "description": "Independent count-rank control.",
-            "count_experiment": experiment,
-            "matched_control_id": "control-b",
-        },
-        {
-            "alternative_id": "control-a",
-            "purpose": "scientific_alternative",
-            "description": "Another independent control.",
-            "count_experiment": experiment,
-            "matched_control_id": "control-b",
-        },
-        {
-            "alternative_id": "stress",
-            "purpose": "scientific_alternative",
-            "description": "Coupled count ranks.",
-            "count_experiment": {**experiment, "correlation": 0.8},
-            "matched_control_id": "control-a",
-        },
+            "description": "Vary the weight of the high state.",
+            "state_weights": {"low": 1 - weight, "high": weight},
+            "matched_control_id": control,
+        }
+        for arm, control, weight in (
+            ("control-b", "control-b", 0.25),
+            ("control-a", "control-b", 0.5),
+            ("stress", "control-a", 0.75),
+        )
     ]
     return setup_from_payload(payload)

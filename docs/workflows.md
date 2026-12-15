@@ -52,7 +52,6 @@ flowchart LR
 | Public and not-yet-public source-status views | Main pipeline | Produced by `setup import --study`. |
 | Authored insurance terms and `financial` views | Supported | Authored setups only; contextual setups carry no financial inputs. |
 | Negative-binomial counts at a fixed variance-to-mean ratio | Exploratory | The `count_family` comparison arm (`FREQ-POISSON`). |
-| Shared gamma intensity and Gaussian count-copula dependence stresses | Exploratory | Authored setups only; each runs with a matched independent control (`DEP-RESIDUAL-FACTOR`). |
 
 ## Scripts
 

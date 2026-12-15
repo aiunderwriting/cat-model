@@ -262,7 +262,7 @@ def _respondents(
                     )
             parts = [(analytic, None)]
             if annual is not None:
-                occurrence = at_least_one_probability(incident, state.count_experiment)
+                occurrence = at_least_one_probability(incident)
                 if occurrence is not None and occurrence[0] > 0:
                     parts.append((annual, occurrence[0]))
             for part, probability in parts:
