@@ -17,13 +17,14 @@ The [runbook](../runbook.md) gives the commands for a study. See [reading result
 `catmodel results summary --results path/to/results.json --output summary` reads both results files without recomputing statistics. Open [an example summary](../tests/fixtures/summary/golden-poisson-summary.md).
 
 1. **Check the evidence.** The label under the title and above each table distinguishes stipulated inputs, synthetic answers, LLM judgments, mixtures and missing evidence. Treat stipulated or synthetic examples as software checks. If the basis is missing, don't infer one.
-2. **Check the scope.** The study lists the period, scenarios, currency, entities and deployments. Studied models are the subjects of the questions. Respondents answer them. The counts distinguish models, samples integrated over paths and samples at individual nodes.
-3. **Read the headline.** The table rounds expected annual loss (EAL) to two significant figures for [societal harm and lab loss](incident-accounting.md). If the plan requests neither, it shows the requested gross, net resource cost and insurance measures.
-4. **Check the gaps.** The last sections explain withheld and missing items, then list applicable model limitations, unexecuted comparisons, scenario coverage gaps and setup notes.
+2. **Check what ran.** The opening statement covers run completion, planned alternatives, requested views for the reference arm and sensitivity families. It names missing arms and views. An arm with missing views still ran. A withheld statistic does not make its view unavailable.
+3. **Check the scope.** The study lists the period, scenarios, currency, entities and deployments. Studied models are the subjects of the questions. Respondents answer them. The counts distinguish models, samples integrated over paths and samples at individual nodes.
+4. **Read the headline.** The table rounds expected annual loss (EAL) to two significant figures for [societal harm and lab loss](incident-accounting.md). If the plan requests neither, it shows the requested gross, net resource cost and insurance measures.
+5. **Check the gaps.** Missing and withheld items are grouped by reason, with the affected views and levels. The limitations section lists what this run and setup omit, groups [registered gaps](../registries/coverage_gaps.yaml) by type, materiality and bias direction, and links to the [model-wide limitations](limitations.md). The assumption register explains the [admission threshold](../assumptions.md#pop-admission) and [exposure bases](../assumptions.md#freq-chain-exposure). The full limitations remain in `results.json`.
 
 ### Status and coverage
 
-**`partial` describes comparison coverage.** A successful run can report an EAL even when some sensitivity analyses never ran. The [quickstart](../README.md#quickstart) is one example. Read `coverage.comparisons` and `coverage.sensitivity_families` to see what ran, then check the status of each number.
+**`partial` describes comparison coverage.** A successful run can report an EAL even when some sensitivity analyses never ran. The [quickstart](../README.md#quickstart) is one example. The opening statement counts complete and partial families out of the applicable catalog. It excludes `inapplicable` families and counts `unavailable` and `not_requested` families as unrun. See `coverage.comparisons` and `coverage.sensitivity_families` for details.
 
 | Status | Meaning | How to use it |
 | --- | --- | --- |
@@ -43,6 +44,8 @@ A view's ranking can be `available`, `unavailable` (incomplete coverage or missi
 The headline's p5–p95 band describes uncertainty in EAL under independent count ranks. The minimum and maximum sample EALs show variation among respondents. Neither range predicts the loss in a single year.
 
 The summary breaks EAL down by scenario and risk domain. Where the data allow, it includes counts by [severity tier](taxonomy.md#severity-tiers), respondent dispersion, sensitivity comparisons, cross-checks, follow-up effects, excluded samples and [plausibility flags](../methodology.md#sensitivity-validation-and-communication). Aggregate (AEP) and occurrence (OEP) tables show 1-in-10, 100, 200 and 250 losses. Keep the **illustrative** label on these and on VaR and TVaR.
+
+The [tail table](../tests/fixtures/summary/golden-poisson-summary.md#tail-value-at-risk-illustrative) includes every reduced level, including levels added on replay. Each estimate shares a cell with its 95% numerical interval. The table also gives the TVaR control-variate coefficient β, its basis and years strictly above VaR. When a statistic is withheld, the gaps section gives the smallest batch count or relative half-width where relevant.
 
 `summary.csv` has one row per reported value or label.
 

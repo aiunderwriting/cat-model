@@ -20,11 +20,13 @@ row names it.
 import csv
 import io
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from catmodel.contracts.contextual_risk import ContextualRiskInstrument
 from catmodel.contracts.incident import counts_lab_loss
 from catmodel.output_paths import require_new_evidence_output
 from catmodel.results.plausibility import (
@@ -43,6 +45,8 @@ from catmodel.results.result_disclosures import (
 )
 from catmodel.results.results_file import load_results, require_exhibits
 from catmodel.results.scenario_contributions import view_reason
+from catmodel.scenarios.coverage_register import COVERAGE_REGISTER_RELATIVE_PATH
+from catmodel.setup.contextual_node import LAB_LOSS_TAIL_LIMITATION
 
 # Return periods of the aggregate (AEP) and occurrence (OEP) rows.
 RETURN_PERIODS = (10, 100, 200, 250)
@@ -147,11 +151,16 @@ _COEFFICIENT_BASES = {
     "infinite_variance": "infinite variance",
     "no_exact_mean": "no exact mean",
 }
-# Why the 1-in-N losses, the occurrence statistics, VaR and TVaR are labelled
-# illustrative (docs/limitations.md, items 3 and 5).
-_ILLUSTRATIVE = (
-    "they depend on the governed tail shapes, the caps and the conditional "
-    "independence of scenarios far more than the expected annual loss does"
+# Summaries are often outside the checkout.
+_REPO = "https://github.com/aiunderwriting/cat-model/blob/main"
+_GUIDE = f"{_REPO}/docs/setup-run-results.md"
+_METHOD = f"{_REPO}/methodology.md"
+_LAB_DEFINITIONS = (
+    ContextualRiskInstrument.model_fields["lab_compensation_definition"].default,
+    ContextualRiskInstrument.model_fields[
+        "lab_annual_business_loss_definition"
+    ].default,
+    LAB_LOSS_TAIL_LIMITATION,
 )
 # Each risk domain's display name. The codes are those of
 # ``catmodel.scenarios.taxonomy_registry``, and each name says what
@@ -186,7 +195,7 @@ def _estimator(estimator: Mapping[str, Any] | None) -> str:
     basis = _COEFFICIENT_BASES.get(str(estimator.get("coefficient_basis")))
     if coefficient is None or basis is None:
         return _DASH
-    return f"β = {coefficient:.3g} ({basis})"
+    return f"{coefficient:.3g} ({basis})"
 
 
 def _number(value: object) -> float | None:
@@ -222,6 +231,10 @@ def _money(value: object, status: str = "available", digits: int = 3) -> str:
 def _share(value: object) -> str:
     number = _number(value)
     return _DASH if number is None else f"{100 * number:.1f}%"
+
+
+def _names(names: Sequence[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names)
 
 
 def _counted(count: int, one: str, many: str) -> str:
@@ -329,18 +342,45 @@ def _probability(value: object, status: str = "available") -> str:
     return f"{number:.4g}"
 
 
-def _interval(interval: object, status: str = "available") -> str:
-    """A statistic's numerical interval, which shares the statistic's status:
-    the bounds of a withheld statistic are withheld with it."""
-    if status == "withheld":
-        return _WITHHELD
-    if (
-        not isinstance(interval, Sequence)
-        or len(interval) != 2
-        or status in {"unavailable", "not_requested"}
-    ):
-        return _DASH
-    return f"{_money(interval[0])} to {_money(interval[1])}"
+def _tail_estimate(value: object, interval: object, status: str) -> str:
+    """The estimate and interval share a status. Suppress both together."""
+    estimate = _money(value, status)
+    if status != "available":
+        return estimate
+    if not isinstance(interval, Sequence) or len(interval) != 2:
+        return f"{estimate} ({_DASH})"
+    return f"{estimate} ({_money(interval[0])}–{_money(interval[1])})"
+
+
+def _withholding(reason: str) -> tuple[str, str]:
+    """Separate the common gate reason from the figure for one statistic.
+
+    The results file records reasons as prose. Keep unrecognised reasons
+    verbatim rather than inferring why the gate withheld a statistic.
+    """
+    support = re.fullmatch(
+        r"Unconverged at (\d+) years per state: the sparsest of (\d+) batches has (\d+) years "
+        r"at or above the VaR, and a converged statistic needs at least (\d+) in each\.",
+        reason,
+    )
+    if support:
+        years, batches, count, minimum = support.groups()
+        return (
+            f"Fewest years at or above VaR in {batches} batches ({years} years per state, minimum {minimum} per batch)",
+            count,
+        )
+    width = re.fullmatch(
+        r"Unconverged at (\d+) years per state: its 95% batch-means half-width is (\S+) "
+        r"of the estimate, above the (\S+) tolerance\.",
+        reason,
+    )
+    if width:
+        years, actual, limit = width.groups()
+        return (
+            f"95% batch-means half-width exceeds {limit} ({years} years per state)",
+            actual,
+        )
+    return reason, ""
 
 
 def _sampling_z(value: object, noise: float) -> str:
@@ -362,6 +402,14 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
     ]
     lines.extend("| " + " | ".join(row) + " |" for row in rows)
     return lines
+
+
+def _group_rows(rows: Sequence[Sequence[str]]) -> list[list[str]]:
+    """List views or arms together when all their displayed cells agree."""
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for name, *cells in rows:
+        groups.setdefault(tuple(cells), []).append(name)
+    return [[", ".join(names), *cells] for cells, names in groups.items()]
 
 
 def _date(instant: str) -> str:
@@ -417,7 +465,6 @@ class _Summary:
         self.reference = report["analysis_spec"]["reference_arm"]
         arm = report["arms"][self.reference]
         self.metrics: Mapping[str, Any] = arm.get("metrics", {})
-        self.arm_reason = arm.get("reason")
         # The header requires the study; a section rendered alone does not.
         self.study: Mapping[str, Any] = report.get("study") or {}
         currencies = {row["currency"] for row in self.study.get("monetary_bases", ())}
@@ -535,48 +582,89 @@ class _Summary:
         return (
             f"{_counted(len(by_model), one, many)} ("
             + ", ".join(f"`{model}`" for model in by_model)
-            + f") in {_counted(model_samples, 'model sample', 'model samples')}, "
-            "each one sample of one model with its trajectory nodes or "
-            f"coordinates integrated. At single nodes they give {exhibit['samples']} "
-            f"samples, {exhibit['excluded_samples']} of them excluded.{note}"
+            + f") in {_counted(model_samples, 'model sample', 'model samples')}. "
+            f"Across nodes, {exhibit['excluded_samples']} of {exhibit['samples']} samples were excluded.{note}"
         )
 
-    def _sensitivity_coverage(self) -> str:
-        """How many comparison families ran, counted over the result's
-        ``coverage.sensitivity_families``: a family is complete, partial or
-        not run (its status ``unavailable`` or ``not_requested``), and an
-        inapplicable family is counted apart from the others."""
-        families = self.report.get("coverage", {}).get("sensitivity_families") or []
-        if not families:
-            return "not recorded"
-        statuses = [row["status"] for row in families]
-        inapplicable = statuses.count("inapplicable")
-        complete = statuses.count("complete")
-        partial = statuses.count("partial")
-        applicable = len(statuses) - inapplicable
-        text = (
-            f"{complete} complete, {partial} partial and "
-            f"{applicable - complete - partial} not run, of "
-            + _counted(
-                applicable,
-                "applicable comparison family",
-                "applicable comparison families",
+    def _run_summary(self) -> str:
+        """Execution and reference views are independent of catalog coverage.
+
+        A partial arm ran but lacks views. A partial family can include both
+        executed comparisons and requirements the setup could not meet.
+        """
+        coverage = self.report.get("coverage", {})
+        comparisons = coverage.get("comparisons", {})
+        planned = comparisons.get("required_alternative_arms", [])
+        arms = self.report["arms"]
+        missing = set(comparisons.get("missing_arms", ()))
+        missing.update(
+            name
+            for name in (self.reference, *planned)
+            if name not in arms or arms[name].get("status") == "unavailable"
+        )
+        sentences = ["Run incomplete." if missing else "Run finished."]
+        if self.reference in missing:
+            sentences.append(f"Reference arm `{self.reference}` was not reduced.")
+
+        absent = [arm for arm in planned if arm in missing]
+        alternatives = _counted(
+            len(planned), "planned alternative", "planned alternatives"
+        )
+        if not planned:
+            sentences.append("No alternatives were planned.")
+        elif absent:
+            sentences.append(
+                f"{len(planned) - len(absent)} of {alternatives} ran. The run lacks results for {_names(absent)}."
             )
-        )
-        if inapplicable:
-            text += f"; {inapplicable} more inapplicable"
-        status = self.report["status"]
-        return f"{text}. The results file's `status` is `{status}`" + (
-            ", which describes this coverage and not a failed run."
-            if status == "partial"
-            else "."
-        )
+        elif len(planned) == 1:
+            sentences.append("The planned alternative ran.")
+        else:
+            sentences.append(f"All {alternatives} ran.")
+
+        requested = [
+            row for row in coverage.get("views", ()) if row["status"] != "not_requested"
+        ]
+        unavailable = [row["view"] for row in requested if row["status"] != "available"]
+        views = _counted(len(requested), "requested view", "requested views")
+        if not requested:
+            sentences.append("No views were requested.")
+        elif unavailable:
+            sentences.append(
+                f"The reference arm has {len(requested) - len(unavailable)} of {views}. It lacks {_names(unavailable)}."
+            )
+        elif len(requested) == 1:
+            sentences.append("The requested view is available for the reference arm.")
+        else:
+            sentences.append(f"All {views} are available for the reference arm.")
+        for arm, names in comparisons.get("missing_views", {}).items():
+            if arm != self.reference:
+                sentences.append(f"Alternative `{arm}` lacks {_names(names)}.")
+
+        statuses = [row["status"] for row in coverage.get("sensitivity_families", ())]
+        inapplicable = statuses.count("inapplicable")
+        applicable = len(statuses) - inapplicable
+        complete, partial = statuses.count("complete"), statuses.count("partial")
+        families = _counted(applicable, "applicable family", "applicable families")
+        if not statuses:
+            sentences.append("Sensitivity coverage was not recorded.")
+        elif not applicable:
+            sentences.append("No sensitivity families applied.")
+        elif not (complete or partial):
+            sentences.append(f"No sensitivity comparisons ran (0 of {families}).")
+        elif partial and missing:
+            sentences.append(
+                f"Sensitivity coverage is complete for {complete} of {families}, with gaps in {partial}."
+            )
+        else:
+            sentences.append(
+                f"Sensitivity comparisons ran in {complete + partial} of {families} ({complete} in full, {partial} in part)."
+            )
+        return " ".join(sentences)
 
     def header(self) -> None:
         """The evidence basis, then the study the result describes, its
         respondents, what ran and its identity."""
         study = self.report["study"]
-        coverage = self.report.get("coverage", {})
         scenarios = study["scenario_ids"]
         lines = [
             ("Setup", f"`{study['setup_id']}` (scope `{study['scope_id']}`)"),
@@ -621,9 +709,6 @@ class _Summary:
         respondents = self._respondents()
         if respondents is not None:
             lines.append(("Respondents", respondents))
-        views = coverage.get("views") or []
-        requested = [row for row in views if row["status"] != "not_requested"]
-        available = sum(row["status"] == "available" for row in requested)
         lines += [
             (
                 "Currency and monetary basis",
@@ -632,17 +717,7 @@ class _Summary:
                     for row in study["monetary_bases"]
                 ),
             ),
-            (
-                "Reference arm",
-                f"`{self.reference}`"
-                + (
-                    f"; {available} of {_counted(len(requested), 'requested view', 'requested views')} available"
-                    if views
-                    else ""
-                )
-                + (f"; unavailable: {self.arm_reason}" if self.arm_reason else ""),
-            ),
-            ("Sensitivity coverage", self._sensitivity_coverage()),
+            ("Reference arm", f"`{self.reference}`"),
             ("Analysis", f"`{self.report['analysis_sha256'][:12]}`"),
         ]
         self.lines += [
@@ -650,51 +725,35 @@ class _Summary:
             "",
             f"> {self.basis.statement}",
             "",
+            self._run_summary(),
+            "",
             *(f"- **{label}:** {text}" for label, text in lines),
             "",
         ]
 
     def _read_first(self) -> list[str]:
-        """What a reader needs before quoting the headline, each item only
-        where it applies to this result: what the numbers count, that the lab
-        is hypothetical, and that elicited answers enter at face value."""
-        study = self.report["study"]
-        scenarios = study["scenario_ids"]
-        labs = [row for row in study["entities"] if row["kind"] == "lab"]
-        unavailable = [
-            row["scenario_id"]
-            for row in self.report.get("coverage", {}).get("scenarios") or []
-            if row["status"] == "unavailable"
-        ]
+        """Scope and assumptions that matter to this headline."""
+        labs = [row for row in self.study["entities"] if row["kind"] == "lab"]
+        unavailable = sum(
+            row["status"] == "unavailable"
+            for row in self.report.get("coverage", {}).get("scenarios", ())
+        )
         items = [
-            "**What is counted.** The incidents of this setup's "
-            + _counted(len(scenarios), "scenario", "scenarios")
-            + f" in one study year, {_date(study['period_start'])} to {_date(study['period_end'])}"
+            "**What is counted.** Only the study year and scenarios above. "
             + (
-                ", for " + " and ".join(row["display_name"] for row in labs)
-                if labs
-                else ""
-            )
-            + ". It is not a total for AI, for other labs or for other years: every population outside the setup is unquantified, not counted as zero"
-            + (
-                f", and {_counted(len(unavailable), 'scenario of the setup is', 'scenarios of the setup are')} unavailable in this result"
+                f"{_counted(unavailable, 'scenario is', 'scenarios are')} unavailable. "
                 if unavailable
                 else ""
             )
-            + f". See `{LIMITATIONS_DOCUMENT}#{SELECTED_POPULATIONS_ANCHOR}`."
+            + f"[Other populations]({_REPO}/{LIMITATIONS_DOCUMENT}#{SELECTED_POPULATIONS_ANCHOR}) remain unquantified."
         ]
         if labs and all(row["status"] == "hypothetical" for row in labs):
             items.append(
-                "**Hypothetical lab.** "
-                + " and ".join(row["display_name"] for row in labs)
-                + (" is" if len(labs) == 1 else " are")
-                + " stipulated, not observed: the deployments, their scales and the safeguards are assumptions of the setup, and the result describes no actual company."
-                + f" See `{LIMITATIONS_DOCUMENT}#{HYPOTHETICAL_LAB_ANCHOR}`."
+                f"**Hypothetical lab.** [Deployments, scales and safeguards]({_REPO}/{LIMITATIONS_DOCUMENT}#{HYPOTHETICAL_LAB_ANCHOR}) are assumptions."
             )
         if self.basis.kind in {"elicited", "mixed_synthetic"}:
             items.append(
-                "**Judgments at face value.** The respondents' answers enter with no correction for overconfidence or for a bias the respondents share. A shared bias multiplies every count by the same factor. Societal harm's EAL moves in proportion. The lab's loss and gross loss move less than in proportion where they count the lab's annual business loss, which is charged once in a year with at least one incident, however many there are."
-                + f" See `{LIMITATIONS_DOCUMENT}#{LLM_JUDGMENT_ANCHOR}`."
+                f"**Judgments at face value.** The model makes no correction for [overconfidence or shared bias]({_REPO}/{LIMITATIONS_DOCUMENT}#{LLM_JUDGMENT_ANCHOR})."
             )
         return items
 
@@ -845,32 +904,19 @@ class _Summary:
             )
             table.append(cells)
         columns = ["Measure", "View", "EAL"]
-        reading = [
-            "How to read it: EAL is the expected annual loss, the mean under the model's own judgments with no margin for risk; the headline rounds it to two significant figures and the tables below to three."
-        ]
         if banded:
             columns.append("Parameter band, independent ranks, p5 to p95")
-            reading.append(
-                "The parameter band gives the 5th and 95th percentiles of the EAL when each count law is held at one rank for every year, with the ranks of different rank groups independent, which is the model's assumption, and the capability forecast integrated. It shows the count laws' and the respondents' stated uncertainty about the EAL only. It is not a range of annual losses and is neither a confidence nor a predictive interval; the EAL parameter band section gives the comonotone case beside it."
-            )
         if sampled:
             columns.append("Model-sample EALs, lowest to highest")
-            reading.append(
-                "The model-sample range is the lowest and the highest EAL among the model samples, each one sample of one respondent model with its trajectory nodes or coordinates integrated. It shows how far the samples lie apart, which is dispersion and not an uncertainty bound, and several samples can come from one model."
-            )
-        reading.append(
-            "P(L > 0) is the probability of any loss in a year. A 1-in-N loss is the annual loss exceeded with probability 1/N in a single year of the predictive law, whose years each read fresh parameter ranks; it is not the loss exceeded once in N years under a persistent but unknown rate. A dash marks a value that is unavailable or not requested, and a range that the result does not hold reads `unavailable` or `not reported`. `withheld` marks a statistic the simulation cannot support: its value and its numerical interval are left out of this summary, and summary.csv and the results file keep the value with its status and reason. The last sections say what is missing and why."
-        )
         self.lines += [
             "## Headline",
-            "",
-            "Read before quoting a number:",
             "",
             *(f"- {item}" for item in self._read_first()),
             "",
             *_table((*columns, "Status"), table),
             "",
-            " ".join(reading),
+            f"[Expected annual loss (EAL)]({_GUIDE}#readable-summary) is rounded to two significant figures here. "
+            "A dash means unavailable or not requested. `withheld` means the simulation could not support the estimate.",
             "",
         ]
 
@@ -901,9 +947,9 @@ class _Summary:
         sized = anchor is not None and "by_scenario" in anchor
         unanswered = self._unanswered_notes()
         self.lines += [
-            f"Measure `{measure}`."
+            f"[Scenario contributions]({_METHOD}#scenario-contributions) to `{measure}` EAL."
             + (
-                f" The large-incident share is the share of a scenario's expected gross loss from incidents of at least {self._large_loss_level(anchor)}, under the run's laws; it is a share of gross loss whatever the measure."
+                f" Large-incident share uses gross loss from incidents of at least {self._large_loss_level(anchor)} as a fraction of gross EAL."
                 if sized
                 else ""
             ),
@@ -987,7 +1033,7 @@ class _Summary:
                 notes.append(f"large-incident share: {reason}")
         table.append([*cells, " ".join(notes)])
         self.lines += _table((*header, "Note"), table)
-        self.lines += ["", section["limitations"], ""]
+        self.lines.append("")
         if anchor is not None and not sized:
             # Withheld for a reweighted result.
             self.lines += [f"Large-incident shares unavailable: {anchor['reason']}", ""]
@@ -1073,7 +1119,7 @@ class _Summary:
             if axis["axis"] != "risk_domain"
         )
         self.lines += [
-            f"{section['limitations']} summary.csv holds the same sums by {others}.",
+            f"`summary.csv` also groups EAL by {others}.",
             "",
         ]
 
@@ -1154,15 +1200,12 @@ class _Summary:
         self.lines += [
             "## Risk domains by severity tier",
             "",
-            f"Measure `{section['measure']}`. Each row adds up one risk domain's scenarios: their EALs, and their expected annual numbers of incidents whose gross loss is at least "
-            + " and at least ".join(amount for amount, _ in tiers)
-            + " under the run's laws, from the large-loss anchor exhibit."
+            f"Totals for `{section['measure']}` and annual incident counts by [gross loss tier]({_REPO}/docs/taxonomy.md#severity-tiers)."
             + (
-                f" The count at {very} rests on the governed tail shape beyond {large}; the respondents' stated count at that level enters no run law."
+                f" Counts at {very} depend on the tail shape beyond {large}."
                 if very is not None
                 else ""
-            )
-            + f" The plausibility checks give each scenario's counts at {large}.",
+            ),
             "",
             *_table(
                 (
@@ -1204,26 +1247,29 @@ class _Summary:
 
     def exceedance(self) -> None:
         """The annual aggregate and the largest-occurrence losses at each
-        return period, both labelled illustrative (``_ILLUSTRATIVE``)."""
+        return period, both labelled illustrative."""
         views = sorted(
             view for view in self.metrics if not view.startswith("scenario::")
         )
-        for title, gloss, chosen in (
+        for title, chosen in (
             (
                 "Annual aggregate loss (AEP)",
-                f"The total loss in a year, exceeded with probability 1/N in a single predictive year. The 1-in-N losses are illustrative: {_ILLUSTRATIVE}.",
                 [v for v in views if not v.startswith("oep_")],
             ),
             (
                 "Largest single occurrence in a year (OEP)",
-                f"The largest single loss in a year, exceeded with probability 1/N in a single predictive year. Occurrence statistics are illustrative: {_ILLUSTRATIVE}.",
                 [v for v in views if v.startswith("oep_")],
             ),
         ):
-            self.lines += [f"## {title}, illustrative", "", gloss, ""]
+            self.lines += [f"## {title}, illustrative", ""]
             if not chosen:
                 self.lines += ["No view of this kind was requested.", ""]
                 continue
+            if title.startswith("Annual aggregate"):
+                self.lines += [
+                    f"[1-in-N losses]({_REPO}/docs/research-results.md#curves-and-uncertainty) are single-year quantiles at 1 − 1/N. P(L > 0) is the probability of a loss.",
+                    "",
+                ]
             table = []
             for view in chosen:
                 eal, eal_status, eal_reason = self.statistic(
@@ -1287,9 +1333,9 @@ class _Summary:
             return
         independent = band["method"]["independent"]
         self.lines += [
-            "Report only. Count-law and respondent uncertainty, with the capability forecast integrated: the EAL with each rank group's count law (one scenario at one source status) held at one rank for every year instead of integrated over it, each respondent's trajectory nodes integrated by their weights at those ranks, and the respondents mixed by weight. Its mean is the EAL. The base forecast's rate is integrated; the forecast arms show how the EAL moves under alternative forecast laws. *Independent* ranks are the model's assumption; *comonotone* ranks give every rank group the same rank, which gives the larger mean of the worst 1−p share (TVaR_p) and the smaller mean of the best. A quantile under an intermediate dependence need not lie between the two, and negative dependence between ranks is not covered. The band is not a range of annual losses and is neither a confidence nor a predictive interval; the 1-in-N losses above are single-year predictive statistics, whose ranks are redrawn every year.",
-            "",
-            f"Independent quantiles are Monte Carlo over ranks alone ({independent['samples_per_epistemic_group']:,} per respondent, seed {independent['seed']}); a quantile whose 95% half-width is above {_share(independent['tolerance'])} of it is withheld. Comonotone quantiles are exact within their reported error bounds.",
+            f"The [band]({_METHOD}#pooling-and-parameter-uncertainty) reflects uncertainty in counts and respondents' judgments. "
+            f"Independent ranks use {independent['samples_per_epistemic_group']:,} draws per respondent (seed {independent['seed']}). "
+            f"Quantiles with 95% half-width above {_share(independent['tolerance'])} are withheld. Comonotone ranks move together.",
             "",
         ]
         if band.get("incomplete_epistemic_groups"):
@@ -1470,7 +1516,7 @@ class _Summary:
         self.lines += [
             "## Respondent dispersion",
             "",
-            "Report only. The pooled EAL is the weighted mean of each respondent's own EAL, one model sample with its trajectory nodes or coordinates integrated, and a mean follows its largest terms. This table shows how far the respondents lie apart and how much of the pooled EAL the largest one carries. The weighted median is the least respondent EAL at or below which half the respondent weight lies: a reading of how typical the pooled figure is, not an alternative estimate, and medians do not add across scenarios or views.",
+            f"Each [respondent]({_GUIDE}#readable-summary) represents one model sample. The last column identifies the largest contributor to the pooled EAL.",
             "",
         ]
         self.lines += _table(
@@ -1489,7 +1535,7 @@ class _Summary:
         self.lines.append("")
         if self._unanswered() is not None:
             self.lines += [
-                "A respondent whose model does not answer a scenario carries other models' answers to it, another sample's at each trajectory node (Excluded samples), scaled by its own category answers where the study asks category questions. For that scenario the respondents are therefore not independent, and they tend to lie closer together here than independent answers would.",
+                "Borrowed answers can reduce the apparent spread between respondents. See Excluded samples.",
                 "",
             ]
 
@@ -1505,7 +1551,8 @@ class _Summary:
             self.lines += [f"Unavailable: {record['reason']}", ""]
             return
         self.lines += [
-            f"Report only (`NUM-RESPONDENT-SAMPLING`). How far each EAL could move if the respondents were sampled again: the kept samples of each trajectory node (or coordinate) and respondent model, {record['samples']} samples in {record['groups']} groups of at least {record['smallest_group']}, are treated as independent draws, and the standard error follows from each group's weight and the unbiased variance of its samples' EALs. An effect with |z| below {record['noise_z']:g}, its change over that standard error, is within respondent-sampling noise. It excludes the choice and weighting of respondent models, a bias every sample of a model shares, and quadrature, simulation and integration error.",
+            f"[Sampling standard errors]({_REPO}/assumptions.md#num-respondent-sampling) use {record['samples']} samples in {record['groups']} groups of at least {record['smallest_group']}. "
+            f"Changes with |z| below {record['noise_z']:g} are within sampling noise.",
             "",
         ]
         table = []
@@ -1529,7 +1576,7 @@ class _Summary:
                 ]
             )
         self.lines += _table(
-            ("View", "EAL", "Sampling SE", "SE / EAL", "Reason"), table
+            ("View", "EAL", "Sampling SE", "SE / EAL", "Reason"), _group_rows(table)
         )
         self.lines.append("")
         quadrature = summary.get("trajectory_quadrature") or {}
@@ -1537,7 +1584,7 @@ class _Summary:
             return
         noise = record["noise_z"]
         self.lines += [
-            f"Trajectory quadrature indicator in `{quadrature['view']}`: each arm's EAL under the full rule ({quadrature['interior_nodes']} interior nodes) and the embedded rule ({quadrature['embedded_interior_nodes']}) on the same samples. Where |z| is below {noise:g}, the indicator does not distinguish integration error from respondent-sampling noise.",
+            f"[Trajectory quadrature]({_METHOD}#trajectory-quadrature) compares `{quadrature['view']}` EAL on the same samples using {quadrature['interior_nodes']} interior nodes and an embedded rule with {quadrature['embedded_interior_nodes']}.",
             "",
         ]
         table = []
@@ -1596,7 +1643,7 @@ class _Summary:
                 "z",
                 "Reading",
             ),
-            table,
+            _group_rows(table),
         )
         self.lines.append("")
 
@@ -1634,14 +1681,12 @@ class _Summary:
         self.lines.append("")
 
     def tvar(self) -> None:
-        """Each view's VaR and TVaR at every reduced level, labelled
-        illustrative (``_ILLUSTRATIVE``)."""
+        """Each view's VaR and TVaR at every reduced level."""
         self.lines += [
             "## Tail value at risk, illustrative",
             "",
-            f"VaR and TVaR are illustrative: {_ILLUSTRATIVE}.",
-            "",
-            "TVaR is the mean loss in the worst years beyond the VaR. It is estimated as the average of the worst simulated years plus β times the analytic EAL less the simulated years' mean, over one minus the level (a control variate), and is at least the VaR. β is 0 for a view without an analytic EAL (no exact mean), leaving the sample tail mean, which is biased low for heavy tails; 1 when the law has no finite variance, so only the part below the VaR comes from the years; and otherwise the regression coefficient that minimizes the estimate's variance. Years beyond VaR counts the simulated years with loss above the VaR. Intervals are 95% batch-means intervals for simulation error, widened for a numerically integrated EAL by β times its certified error bound over one minus the level, and a TVaR whose half-width exceeds the tail gate's tolerance is withheld.",
+            f"At level α, [VaR]({_REPO}/docs/glossary.md#terms) is the loss quantile and TVaR averages the worst 1 − α of years. "
+            f"[Intervals]({_METHOD}#numerical-execution-and-outputs) measure numerical error. β is the control-variate coefficient.",
             "",
         ]
         table = []
@@ -1658,10 +1703,14 @@ class _Summary:
                     [
                         f"`{view}`",
                         level,
-                        _money(tail.get("var"), var_status),
-                        _interval(tail.get("var_numerical_interval_95"), var_status),
-                        _money(value, status),
-                        _interval(tail.get("tvar_numerical_interval_95"), status),
+                        _tail_estimate(
+                            tail.get("var"),
+                            tail.get("var_numerical_interval_95"),
+                            var_status,
+                        ),
+                        _tail_estimate(
+                            value, tail.get("tvar_numerical_interval_95"), status
+                        ),
                         _estimator(estimator),
                         str(count) if count is not None else _DASH,
                     ]
@@ -1700,11 +1749,9 @@ class _Summary:
                 (
                     "View",
                     "Level",
-                    "VaR",
-                    "VaR interval",
-                    "TVaR",
-                    "TVaR interval",
-                    "Estimator",
+                    "VaR (95% interval)",
+                    "TVaR (95% interval)",
+                    "β (basis)",
                     "Years beyond VaR",
                 ),
                 table,
@@ -1770,7 +1817,7 @@ class _Summary:
             )
             self.lines += [
                 "",
-                f"Sampling z is each change over its respondent-sampling standard error (`NUM-RESPONDENT-SAMPLING`); a change with |z| below {noise:g} is within respondent-sampling noise. A dash marks a change whose standard error is zero or unavailable; summary.csv gives each row's reason.",
+                f"Sampling z divides the change by its sampling standard error. |z| below {noise:g} indicates sampling noise. See `summary.csv` for missing values.",
             ]
             if tornado.get("extrapolation_note"):
                 self.lines += ["", tornado["extrapolation_note"]]
@@ -1821,7 +1868,7 @@ class _Summary:
             executed = bracket["references"]["executed"]
             comonotone = bracket["references"]["comonotone"]
             self.lines += [
-                f"Dependence bracket in `{bracket['view']}`. *Executed* is the simulated coupling of the scenarios. *Comonotone* lines up every scenario's bad years within each simulated state, the worst case for TVaR given each scenario's own distribution; it is not a bound on VaR. A value is withheld where the bracket's own tail gate withholds its reference at that level, or where the view's own VaR or TVaR at that level is withheld.",
+                f"Dependence bracket in `{bracket['view']}`. [Aligning bad years]({_METHOD}#dependence-and-capability-mixture) gives the comonotone upper bound for TVaR only. Both tail gates apply.",
                 "",
             ]
             table = []
@@ -1925,7 +1972,7 @@ class _Summary:
         scenario's pool, and how many scenarios one model answers."""
         single = unanswered["leaves_on_one_model"]
         self.lines += [
-            f"Unanswered scenarios (`POOL-UNANSWERED-SCENARIOS`). A model whose samples lacking a scenario's direct answer exceed the control's share of its samples, over every node, does not answer that scenario. Its answers to it are set aside at every node, and each of its samples uses instead the whole case of a sample of a model that answers, by a fixed rotation; such a scenario excludes no sample. Scenarios answered by one model: {single} of the {len(unanswered['by_leaf'])} listed.",
+            f"Samples borrow answers for [unanswered scenarios]({_REPO}/assumptions.md#pool-unanswered-scenarios). Scenarios answered by one model: {single} of the {len(unanswered['by_leaf'])} listed.",
             "",
         ]
         table = []
@@ -1968,11 +2015,7 @@ class _Summary:
             ),
             table,
         )
-        self.lines += [
-            "",
-            "How to read it: such a scenario's direct and chain answers are all the answering models'. Where the study asks category questions, each borrowing sample's own category answers, and its answers to the category's other scenarios, still scale the borrowed counts through its category pools, so the scenario's EAL is not free of the other model's judgment. Borrowed answers repeat a donor's, so the samples are not independent. Results therefore report no respondent-sampling standard error and no EAL parameter band for an EAL or a change that weights a borrowing sample, and no standard deviation of the samples' EALs at a trajectory node that holds one. The share in parentheses is one over the number of answering models; the rotation balances the answering samples and not the models, so a model that keeps more samples holds a larger share.",
-            "",
-        ]
+        self.lines.append("")
         for leaf in unanswered["by_leaf"].values():
             for model, row in leaf["answering_models"].items():
                 self.row(
@@ -1999,21 +2042,17 @@ class _Summary:
                 if count
             )
             self.lines += [
-                f"{_counted(declared['cases'], 'direct answer', 'direct answers')} declared the lab's own loss unavailable ({parts}). Such a leaf has every law but the lab's. The answer excludes no sample and changes no weight, so the welfare views, which count no part of the lab's loss, are as if it had been given. The views that count the lab's own loss are computed on the samples that give it: the lab-loss views and the gross views, since gross adds the lab's annual business loss. "
+                f"{_counted(declared['cases'], 'direct answer', 'direct answers')} declared the lab's loss unavailable ({parts}). "
+                f"[Welfare weights are unchanged]({_REPO}/assumptions.md#pool-excluded-samples). "
                 + (
-                    _counted(
-                        declared["left_out_samples"],
-                        "sample whose states read such an answer, its own or that of a sample whose answers it uses, is",
-                        "samples whose states read such an answer, their own or that of a sample whose answers they use, are",
-                    )
-                    + " left out of those views ("
-                    + "; ".join(
+                    f"Lab-loss and gross views omit {_counted(declared['left_out_samples'], 'sample', 'samples')} ("
+                    + ", ".join(
                         f"`{model}` {count}"
                         for model, count in declared["left_out_by_model"].items()
                     )
-                    + "): there each weighs zero and its model's other samples at the node share its weight. A respondent that declares the lab's loss unavailable may be one that would have judged it larger or less knowable."
+                    + ")."
                     if declared["disposition"] == "samples_left_out"
-                    else f"No sample is left out of those views, because leaving out the samples whose states read such an answer would breach an import guard ({declared['withheld_because']}); their states hold every other law, and the lab-loss views and the gross views are unavailable."
+                    else f"Lab-loss and gross views are unavailable because excluding those samples would breach an import guard ({declared['withheld_because']})."
                 ),
                 "",
             ]
@@ -2127,16 +2166,11 @@ class _Summary:
         self.lines += [
             "## Excluded samples",
             "",
-            f"A call is exhausted when all {calls['parse_attempts']} of its validation attempts returned a response that failed validation, a provider's refusal or output-limit stop included. {_counted(calls['calls'], 'call was', 'calls were')} exhausted"
+            f"{_counted(calls['calls'], 'call', 'calls')} exhausted all {calls['parse_attempts']} attempts"
             + (f" (last attempt by cause: {causes})" if causes else "")
-            + ". A sample (a respondent at one trajectory node, or at every coordinate of a fixed-anchor setup) whose leaf's direct question was exhausted"
-            + (
-                ", other than for a scenario its model does not answer (below),"
-                if unanswered
-                else ""
-            )
-            + " has no law for that leaf and is excluded"
-            + f": {record['excluded_samples']} of {record['samples']} samples ({_share(record['excluded_share'])}; {_share(record['excluded_share_weighted'])} of the reference weight), against the frozen control {_share(record['max_excluded_sample_share'])} for the study and for each model. By model: {models}. At each node a model keeps its equal share, split equally among its remaining samples. Other exhausted calls exclude nothing; the answers they would have revised stand. Excluded samples may differ systematically from the ones kept: refusals are content-linked and may concentrate on high-severity leaves, output-limit stops on the longest reasoning.",
+            + f". [Exclusions]({_METHOD}#pooling-and-parameter-uncertainty) affected {record['excluded_samples']} of {record['samples']} samples "
+            f"({_share(record['excluded_share'])} of samples, {_share(record['excluded_share_weighted'])} of reference weight). "
+            f"The study and each model have a {_share(record['max_excluded_sample_share'])} limit. {models}.",
             "",
         ]
         for statistic in ("samples", "excluded_samples", "excluded_share"):
@@ -2263,13 +2297,12 @@ class _Summary:
         large = f"{currency}{_money(levels.get('large_loss'))}"
         very = levels.get("very_large_loss")
         self.lines += [
-            f"Report only. Each view's EAL, over the scenarios that ask the large-loss counts, under the run's laws and under analytic alternatives of the anchor at {large}: the anchor ignored (the p99-only tail, a design comparison, not a lower bound), every shaping share's conditional odds of reaching it scaled down and up, and the two-anchor tail"
+            f"[Analytic EAL comparisons]({_METHOD}#conditional-severity) for scenarios with an anchor at {large}."
             + (
-                f", which also passes each law through its stated count at {currency}{_money(very)} wherever that count is coherent. No reference law reads the count at {currency}{_money(very)}, so the last column shows what the stated count would do to EAL."
+                f" Only the two-anchor tail uses coherent stated counts at {currency}{_money(very)}."
                 if very is not None
-                else "."
-            )
-            + " EAL effects only: no tail statistic is recomputed.",
+                else ""
+            ),
             "",
         ]
         alternatives = total["eal_alternatives"]
@@ -2382,7 +2415,8 @@ class _Summary:
             return
         flags = table["flags"]
         self.lines += [
-            f"Report only. Welfare EAL as a share of world output, {_money(output['value'])} {output['currency']} in {output['year']} (`{output['status']}`; {output['citation']}). A scenario above {_percent(flags['leaf_share'])} or a total above {_percent(flags['total_share'])} is flagged for review (thresholds `{flags['status']}`); a flag changes no result.",
+            f"World output is {_money(output['value'])} {output['currency']} in {output['year']} (`{output['status']}`, {output['citation']}). "
+            f"[Review flags]({_REPO}/assumptions.md#num-plausibility) mark scenarios above {_percent(flags['leaf_share'])} or a total above {_percent(flags['total_share'])} (`{flags['status']}`).",
             "",
         ]
         if table.get("reference_year_note"):
@@ -2429,7 +2463,7 @@ class _Summary:
         large = self._large_loss_level(anchor)
         flags = table.flags
         self.lines += [
-            f"Report only. Expected annual incidents of at least {large} in each scenario that asks that count, and in total: as the respondents stated them, after pooling and under the run's laws, with the probability of at least one such incident in the year under the run's laws. A scenario at or above {flags.leaf_annual_count:g} a year or a total at or above {flags.total_annual_count:g} a year under the run's laws is flagged for review (thresholds `{flags.status}`).",
+            f"[Annual incident counts]({_GUIDE}#readable-summary) at or above {large}. Flags mark modelled counts of at least {flags.leaf_annual_count:g} per scenario or {flags.total_annual_count:g} in total (`{flags.status}`).",
             "",
         ]
         rows = [
@@ -2457,11 +2491,7 @@ class _Summary:
                 for name, row in rows
             ],
         )
-        self.lines += [
-            "",
-            "How to read it: a count is the expected number of separate admitted incidents of at least that gross loss for the study's lab in the study year, each one root cause as its scenario defines it. The three counts can differ: the count after pooling is the stated count after the leaf EAL cross-check, scaled with the pool of the direct and chain counts, and it sets a run law's tail only where the level lies above the law's p99; elsewhere the stated loss quantiles set what the law gives at that level. The count under the run's laws also carries the factor of the taxonomy parents' pools, which scales every count of a leaf alike. Set the counts under the run's laws against how many incidents of that size the public record attributes to any one developer's models in a year. A flag prompts review of the judgments behind a count and changes no result.",
-            "",
-        ]
+        self.lines.append("")
         for _, row in rows:
             for statistic in LARGE_INCIDENT_STATISTICS:
                 value = row.values[statistic]
@@ -2513,7 +2543,7 @@ class _Summary:
         self.lines += [
             "## Leaf EAL cross-check",
             "",
-            f"Each leaf's direct EAL mean is compared with the EAL implied by its count and severity means. A gap above {check['crosscheck_ratio']:g} times (`eal_gap`) triggers one cross-check call. Cases by trigger: "
+            f"A gap above {check['crosscheck_ratio']:g} times triggers a call (`eal_gap`). Cases by trigger: "
             + ", ".join(
                 f"{count} {trigger}"
                 for trigger, count in check["cases_by_trigger"].items()
@@ -2522,7 +2552,7 @@ class _Summary:
             + ", ".join(f"{count} {status}" for status, count in statuses.items())
             + f". {check['eal_crosscheck_unresolved']} declined or remain apart after revision; {check['eal_crosscheck_exhausted']} cross-check calls exhausted their validation attempts.",
             "",
-            f"The table sets three figures for each leaf side by side, in `{view}`. Direct EAL is the respondent's direct judgment and implied EAL is what its own count and severity answers give; both are means after any revision, weighted over the leaf's cases as the run weights its states. Run EAL is the leaf's expected annual loss in the run, whose count pools the direct count with the chain count and carries the factor of the taxonomy parents' pools. The run never simulates the direct EAL, and no figure here says which is right. Leaves are ordered by how far the direct EAL lies from the run's. Each case that was asked is a row of `summary.csv`.",
+            f"Compare direct `{view}` judgments with EAL implied by count and severity, then with [pooled run EAL]({_METHOD}#pooling-and-parameter-uncertainty). See `summary.csv` for individual cases.",
             "",
         ]
         leaves = [
@@ -2629,7 +2659,7 @@ class _Summary:
         self.lines += [
             "## Effect of follow-up calls",
             "",
-            f"Each row puts back the answers one kind of follow-up call replaced and keeps every other stored answer. Later calls were asked about the replaced answers, so a row is a comparison within this capture, not the result of a collection without that follow-up. EAL in `{view}`, integrated over parameter ranks and before any taxonomy parent's pool. No tail statistic is recomputed.",
+            f"Each row restores the answers replaced by that [follow-up]({_GUIDE}#contextual-comparisons) and shows `{view}` EAL before parent pooling.",
             "",
         ]
         table = []
@@ -2733,7 +2763,7 @@ class _Summary:
         self.lines += [
             "## Effect of the taxonomy parents' pools",
             "",
-            f"Each taxonomy parent's own answer is pooled with what is beneath it by a fixed rule, with no further call: the answer weighs one over the parent's height plus one, and the pool's factor scales the count of every leaf beneath the parent. A parent case is one parent at one coordinate for one kept respondent. Of {pooled + not_pooled:,} parent cases, {pooled:,} were pooled and {not_pooled:,} were not; a parent that is not pooled leaves what is beneath it unchanged. EAL in `{view}`, integrated over parameter ranks. No tail statistic is recomputed.",
+            f"[Parent pooling]({_METHOD}#pooling-and-parameter-uncertainty) applied to {pooled:,} of {pooled + not_pooled:,} parent cases for `{view}` EAL.",
             "",
         ]
         self.lines += _table(
@@ -2756,7 +2786,7 @@ class _Summary:
         )
         self.lines += [
             "",
-            f"With every category's own answer standing for its category, weight one at every parent, the EAL is {_money(eal['expected_annual_loss_parents_only'])}. Before the pools the category answers weigh zero, so these are the two ends of their weight; across levels the run's EAL need not lie between them. A dash marks an EAL that is unavailable; summary.csv gives its reason.",
+            f"Giving every parent answer weight one yields EAL of {_money(eal['expected_annual_loss_parents_only'])}. The run's EAL can fall outside the two extremes. See `summary.csv` for missing values.",
             "",
         ]
         for statistic, count in (
@@ -2787,39 +2817,57 @@ class _Summary:
         )
 
     def gaps(self) -> None:
+        """Group equal reasons without changing individual CSV rows."""
         self.lines += ["## Unavailable, withheld and not requested", ""]
-        grouped: dict[tuple[str, str, str], list[str]] = {}
-        # Withheld statistics, one line for each view; summary.csv gives
-        # every statistic's own reason.
-        withheld: dict[str, list[str]] = {}
-        if self.arm_reason:
-            grouped.setdefault(
-                ("Reference arm", "unavailable", self.arm_reason), []
-            ).append(self.reference)
+        grouped: dict[tuple[str, str], dict[str, list[str]]] = {}
+
+        def gap(kind: str, status: str, reason: str, name: str) -> None:
+            names = grouped.setdefault((kind, status), {}).setdefault(reason, [])
+            if name not in names:
+                names.append(name)
+
+        for arm, result in self.report["arms"].items():
+            if result.get("reason"):
+                gap("Arm", "unavailable", result["reason"], arm)
+
+        withheld: dict[str, dict[str, list[str]]] = {}
+        counts: dict[str, int] = {}
         for view, metric in sorted(self.metrics.items()):
             if metric.get("status") != "available":
-                grouped.setdefault(
-                    ("View", "unavailable", view_reason(metric, "")), []
-                ).append(view)
+                gap("View", "unavailable", view_reason(metric, ""), view)
                 continue
             if view.startswith("scenario::"):
                 # Scenario EAL gaps are in the scenario table.
                 continue
             for name, status in sorted(metric.get("statistics", {}).items()):
                 if status["status"] == "withheld":
-                    withheld.setdefault(view, []).append(name)
+                    counts[view] = counts.get(view, 0) + 1
+                    reason, detail = _withholding(
+                        status["reason"] or "No reason recorded"
+                    )
+                    label = name.replace("tvar::", "TVaR ").replace("var::", "VaR ")
+                    if detail:
+                        label += f" ({detail})"
+                    withheld.setdefault(reason, {}).setdefault(view, []).append(label)
                 elif status["status"] != "available":
-                    grouped.setdefault(
-                        ("Statistic", status["status"], status["reason"]), []
-                    ).append(f"{view} {name}")
+                    gap(
+                        "Statistic",
+                        status["status"],
+                        status["reason"],
+                        f"{view} {name}",
+                    )
         coverage = self.report.get("coverage", {})
         for key, (field, statistic, kind) in _COVERAGE.items():
             for row in coverage.get(key, []):
                 if row["status"] in {"available", "complete", "included"}:
                     continue
-                grouped.setdefault(
-                    (kind, row["status"], row.get("reason") or ""), []
-                ).append(row[field])
+                reason = row.get("reason") or ""
+                if key == "sensitivity_families":
+                    reason = reason.replace(
+                        f"--comparison-family {row[field]} or",
+                        "`--comparison-family <name>` or",
+                    )
+                gap(kind, row["status"], reason, row[field])
                 self.row(
                     "coverage",
                     None,
@@ -2829,47 +2877,96 @@ class _Summary:
                     reason=row.get("reason"),
                 )
         for kind, reason, name in self._large_incident_gaps():
-            grouped.setdefault((kind, "unavailable", reason), []).append(name)
-        items = [
-            f"Statistic withheld in `{view}` ({len(names)}): {', '.join(f'`{name}`' for name in names)}"
-            for view, names in withheld.items()
-        ]
-        if items:
-            total = sum(len(names) for names in withheld.values())
-            items.append(
-                f"{_counted(total, 'statistic is', 'statistics are')} withheld in all: the simulation did not pin {'it' if total == 1 else 'them'} down, so no value is shown above. summary.csv gives each one's value, status and reason."
+            gap(kind, "unavailable", reason, name)
+
+        if withheld:
+            self.lines += [
+                f"**{_counted(sum(counts.values()), 'statistic', 'statistics')} withheld.** "
+                + ", ".join(f"`{view}` ({count})" for view, count in counts.items()),
+                "",
+            ]
+        for reason, views in withheld.items():
+            affected: dict[str, list[str]] = {}
+            for view, names in views.items():
+                affected.setdefault(", ".join(names), []).append(view)
+            details = ". ".join(
+                f"{_names(group)} — {names}" for names, group in affected.items()
             )
-        items += [
-            f"{kind} {status.replace('_', ' ')} ({len(names)}): {', '.join(f'`{name}`' for name in names)} — {reason}"
-            for (kind, status, reason), names in grouped.items()
-        ]
-        self.lines += [f"- {item}" for item in items] or [
-            "Nothing is unavailable, withheld or not requested."
-        ]
-        self.lines.append("")
+            self.lines.append(f"- **{reason.rstrip('.')}.** {details}.")
+        if withheld:
+            self.lines.append("")
+        for (kind, status), reasons in grouped.items():
+            if kind == "Sensitivity family":
+                count = sum(map(len, reasons.values()))
+                self.lines += [
+                    f"**Sensitivity families {status.replace('_', ' ')} ({count})**",
+                    "",
+                ]
+                self.lines.extend(
+                    f"- {_names(names)} — {reason}" for reason, names in reasons.items()
+                )
+            else:
+                for reason, names in reasons.items():
+                    self.lines.append(
+                        f"- {kind} {status.replace('_', ' ')} ({len(names)}) — {_names(names)}. {reason}"
+                    )
+            self.lines.append("")
+        if not grouped and not withheld:
+            self.lines += ["Nothing is unavailable, withheld or not requested.", ""]
 
     def limitations(self) -> None:
-        """The result's limitations that apply to its study, the most
-        material group first and numbered through
-        (``grouped_limitations``)."""
-        self.lines += ["## Limitations", ""]
-        if not self.report.get("limitations"):
-            self.lines += ["The results file lists no limitations.", ""]
-            return
+        """Keep run and setup disclosures. Cite shared text once."""
         self.lines += [
-            "The most material come first. The results file lists the same items with the setup's first.",
+            "## Limitations",
+            "",
+            f"See [model-wide limitations]({_REPO}/{LIMITATIONS_DOCUMENT}) and `results.json` for the full disclosures.",
             "",
         ]
-        index = 0
         for group in grouped_limitations(self.report):
-            self.lines += [f"### {group.title}", "", group.note, ""]
-            for row in group.rows:
-                index += 1
-                reference = (
-                    f" See `{row['reference']}`." if row.get("reference") else ""
+            if group.rows[0]["source"] == "model":
+                continue
+            # Omit only the standard lab definitions, keeping authored replacements.
+            rows = [row for row in group.rows if row["text"] not in _LAB_DEFINITIONS]
+            if not rows:
+                continue
+            self.lines += [f"### {group.title}", ""]
+            gaps: dict[str, list[str]] = {}
+            diagnostics: dict[tuple[str, str], list[str]] = {}
+            for row in rows:
+                text, reference = row["text"], row.get("reference")
+                if reference == COVERAGE_REGISTER_RELATIVE_PATH.as_posix():
+                    # Only the selected scenarios vary in a register entry.
+                    gap = re.fullmatch(
+                        r"Registered coverage gap (\S+) of (.+?) \(([^)]+)\): .+", text
+                    )
+                    if gap:
+                        key, scenarios, details = gap.groups()
+                        gaps.setdefault(details, []).append(f"`{key}` ({scenarios})")
+                        continue
+                # Combine scenarios only when every reported figure agrees.
+                diagnostic = re.fullmatch(
+                    r"Diagnostic only: (\d+) captured (\S+) (.+)", text
                 )
+                if diagnostic:
+                    count, scenario, detail = diagnostic.groups()
+                    diagnostics.setdefault((count, detail), []).append(scenario)
+                    continue
                 self.lines.append(
-                    f"{index}. {row['text']}{reference} _({row['source']})_"
+                    f"- {text}"
+                    + (f" [Details]({_REPO}/{reference})" if reference else "")
+                )
+            if gaps:
+                self.lines += [
+                    f"The [coverage register]({_REPO}/{COVERAGE_REGISTER_RELATIVE_PATH}) gives each gap's rationale and sensitivity treatment. Affected scenarios appear in parentheses.",
+                    "",
+                ]
+                for details, entries in gaps.items():
+                    heading = details.replace("_", " ").replace(";", ",").capitalize()
+                    self.lines.append(f"- **{heading}**")
+                    self.lines.extend(f"  - {entry}" for entry in entries)
+            for (count, detail), scenarios in diagnostics.items():
+                self.lines.append(
+                    f"- Diagnostic only. For each of {_names(scenarios)}, {count} captured {detail}"
                 )
             self.lines.append("")
 

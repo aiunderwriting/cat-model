@@ -6,10 +6,9 @@ Poisson ``lambda = 0.5`` incidents, ground-up loss 10 or 100 with probabilities
 test recomputes those values independently of the engine (closed forms and a
 Panjer recursion), then runs ``setup build``, ``run``, ``results replay`` and
 ``results export`` and compares the replay, which adds the two hand-derived
-tail levels. ``summary.md`` of the run's own results, which is what the three
-commands of the README quickstart write, is compared with its reviewed
-snapshot, ``tests/fixtures/summary/golden-poisson-summary.md``. The run's and
-the replay's results files are checked against their JSON Schema documents.
+tail levels. The README quickstart's replay summary is compared with its
+reviewed snapshot, ``tests/fixtures/summary/golden-poisson-summary.md``.
+The run's and the replay's results files are checked against their JSON Schema documents.
 
 The analytic gross EAL is deterministic. Empirical quantities use five standard
 errors of their estimator under the exact law at the planned simulation count.
@@ -274,14 +273,11 @@ def golden_outputs(tmp_path_factory) -> GoldenOutputs:
         "--output",
         root / "export",
     )
-    # The README quickstart's summary: of the run's own results, at the
-    # default tail levels. The replay's two added levels are checked
-    # numerically below and are not in it.
     invoke(
         "results",
         "summary",
         "--results",
-        root / "run" / "results.json",
+        root / "replay" / "results.json",
         "--output",
         root / "summary",
     )
@@ -428,7 +424,7 @@ def _without_analysis_digest(markdown: str) -> str:
 
 @pytest.mark.stochastic
 def test_golden_poisson_summary_matches_its_reviewed_snapshot(golden_outputs):
-    """The readable summary of the seeded golden run: its study header,
+    """The readable summary of the seeded golden replay: its study header,
     headline, tables, statuses and reasons. Figures are rounded for display,
     so a last-bit difference between platforms does not change them.
     ``tests/fixtures/summary/README.md`` says how to regenerate the snapshot."""

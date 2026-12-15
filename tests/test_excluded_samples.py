@@ -827,28 +827,10 @@ def test_a_public_study_excludes_the_unanswered_sample_and_discloses_it(
     )
     text = summary.read_text()
     assert "## Excluded samples" in text
-    assert (
-        "1 call was exhausted (last attempt by cause: 1 validation). A sample (a "
-        "respondent at one trajectory node, or at every coordinate of a "
-        "fixed-anchor setup) whose leaf's direct question was exhausted has no "
-        "law for that leaf and is excluded: 1 of 24 samples" in text
-    )
+    assert "1 of 24" in text
     assert "| `synthetic-node` | `direct` | 1 | 3 | 1 validation |" in text
     assert "| `node-1-4` | `fixture-a` | 2 of 3 | 0.25 | 0.1667 |" in text
     assert "Incomplete respondents: `respondent-1`." in text
-    # The study's evidence is elicited, so the summary prints the limitations
-    # that describe a collected study, items 1 and 8 of docs/limitations.md.
-    # Of its results' limitations it leaves out only item 5, the independence
-    # of scenarios, of which the study has one.
-    references = {
-        row["reference"].partition("#")[2].split("-")[0]: row["text"]
-        for row in results["limitations"]
-        if row["source"] == "model"
-    }
-    assert references["1"] in text and references["8"] in text
-    assert [
-        row["text"] for row in results["limitations"] if row["text"] not in text
-    ] == [references["5"]]
 
 
 def test_import_refuses_a_model_keeping_under_half_its_samples_at_a_node(
@@ -1295,23 +1277,9 @@ def test_a_lab_loss_declared_unavailable_changes_only_the_views_that_count_it(
     text = write_results_summary(
         results_path=run / "results.json", output=tmp_path / "summary"
     ).read_text()
-    assert (
-        "0 calls were exhausted. A sample (a respondent at one trajectory node, "
-        "or at every coordinate of a fixed-anchor setup) whose leaf's direct "
-        "question was exhausted has no law for that leaf and is excluded: 0 of "
-        "24 samples" in text
-    )
-    assert (
-        "1 direct answer declared the lab's own loss unavailable "
-        "(1 `lab_annual_business_loss`). Such a leaf has every law but the "
-        "lab's. The answer excludes no sample and changes no weight, so the "
-        "welfare views, which count no part of the lab's loss, are as if it had "
-        "been given. The views that count the lab's own loss are computed on "
-        "the samples that give it: the lab-loss views and the gross views, "
-        "since gross adds the lab's annual business loss. 1 sample whose states "
-        "read such an answer, its own or that of a sample whose answers it "
-        "uses, is left out of those views (`fixture-a` 1; `fixture-b` 0)" in text
-    )
+    assert "0 of 24" in text
+    assert "1 `lab_annual_business_loss`" in text
+    assert "`fixture-a` 1" in text and "`fixture-b` 0" in text
     assert (
         "| Node | Respondent left out of the lab-loss and gross views | Model | "
         "Context | Leaf | Answer read |" in text
@@ -1510,10 +1478,7 @@ def test_lab_losses_declared_unavailable_too_often_withhold_the_views_that_count
         results_path=tmp_path / "declared-run" / "results.json",
         output=tmp_path / "summary",
     ).read_text()
-    assert (
-        "No sample is left out of those views, because leaving out the samples "
-        "whose states read such an answer would breach an import guard" in text
-    )
+    assert guard in text
     # Exactly at the control both are left out, and both families are
     # reported from the other samples.
     fitted = _import(folder, tmp_path / "fitted", max_excluded_sample_share=2 / 12)

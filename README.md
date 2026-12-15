@@ -25,19 +25,18 @@ Unstudied populations remain [unquantified](docs/taxonomy-coverage.md#research-s
 
 ## Quickstart
 
+### Check a result by hand
+
+The [golden Poisson example](config/setups/golden-poisson/README.md) simulates 20,000 years with stipulated inputs and needs no API key. **Gross expected annual loss is USD 14** (0.5 incidents per year × USD 28 per incident).
+
+At levels 0.95 and 0.98, the [replay's tail table](tests/fixtures/summary/golden-poisson-summary.md#tail-value-at-risk-illustrative) shows gross value at risk (VaR) of **USD 100 and USD 110**. The insured payment (`financial`) has VaR of **USD 50** at both levels.
+
 Use Linux or macOS, Python 3.13–3.15 and [uv](https://docs.astral.sh/uv/) 0.9.17 or newer. Interfaces may change without notice.
 
 ```sh
 git clone https://github.com/aiunderwriting/cat-model.git
 cd cat-model
 uv sync --frozen
-```
-
-### Check a result by hand
-
-The [golden Poisson example](config/setups/golden-poisson/README.md) uses stipulated inputs and needs no API key. At 0.5 incidents per year and USD 28 per incident on average, **gross EAL is USD 14**.
-
-```sh
 out=$(mktemp -d)
 uv run --frozen catmodel setup build \
   --spec config/setups/golden-poisson/setup.json \
@@ -45,13 +44,13 @@ uv run --frozen catmodel setup build \
   --evidence config/setups/golden-poisson/evidence \
   --setup-id golden-poisson --output "$out/setup"
 uv run --frozen catmodel run --setup "$out/setup" --output "$out/run"
+uv run --frozen catmodel results replay --setup "$out/setup" \
+  --capture "$out/run/capture" --level 0.95 --level 0.98 --output "$out/replay"
 uv run --frozen catmodel results summary \
-  --results "$out/run/results.json" --output "$out/summary"
+  --results "$out/replay/results.json" --output "$out/summary"
 ```
 
-Open `$out/summary/summary.md` or [read the saved report](tests/fixtures/summary/golden-poisson-summary.md). The evidence label identifies the inputs as stipulated. The headline shows gross loss (`gross`) and insured payment (`financial`).
-
-A successful run can still have [status `partial`](docs/setup-run-results.md#status-and-coverage). Here it means no sensitivity comparisons ran. The simulation was too short to estimate [17 tail statistics](config/setups/golden-poisson/README.md#tolerances-and-statuses) precisely, so they appear as `withheld`.
+Open `$out/summary/summary.md`. Replay reuses the simulated years and adds 16 statistics at the two levels above, all available. The original run withholds 17 of its 60 statistics because [some default tail levels have too few supporting years or too much variation across batches](config/setups/golden-poisson/README.md#tolerances-and-statuses).
 
 ### Try a study
 

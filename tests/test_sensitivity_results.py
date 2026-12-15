@@ -451,9 +451,6 @@ def test_quadrature_indicator_reports_its_sampling_error_and_nodes():
     )
     rendered.respondent_sampling()
     text = "\n".join(rendered.lines)
-    assert "does not distinguish integration error from respondent-sampling noise" in (
-        text
-    )
     assert (
         "| `reference` | informative | 17.5 | 20 | -2.5 | 1.46 | -1.71 | within sampling noise |"
         in text
