@@ -29,9 +29,11 @@ uv run --frozen catmodel run --setup "$out/setup" --output "$out/run"
 uv run --frozen catmodel results replay --setup "$out/setup" \
   --capture "$out/run/capture" --level 0.95 --level 0.98 \
   --output "$out/replay"
+uv run --frozen catmodel results summary \
+  --results "$out/replay/results.json" --output "$out/summary"
 ```
 
-Compare `$out/replay/results.json` with the calculations below. The [saved summary](../../../tests/fixtures/summary/golden-poisson-summary.md) shows the original run.
+Compare `$out/replay/results.json` with the calculations below. The [saved summary](../../../tests/fixtures/summary/golden-poisson-summary.md) shows the replay at the default levels plus 0.95 and 0.98.
 
 ## Hand derivation
 
@@ -114,14 +116,14 @@ The largest single payment is 50 with probability `1 − exp(−0.1)` and 0 othe
 
 ## Tolerances and statuses
 
-**Both replay levels pass.** The [tail gate](../../../assumptions.md#num-tail-gate) uses 16 batches of 1,250 years. Expected 95% half-widths for TVaR fall inside the 10% tolerance.
+**Both added levels pass.** All four views have available VaR and TVaR at 0.95 and 0.98. The [tail gate](../../../assumptions.md#num-tail-gate) uses 16 batches of 1,250 years. Expected 95% half-widths for TVaR fall inside the 10% tolerance.
 
 | Level | Gross | Payout |
 | ---: | ---: | ---: |
 | 0.95 | ±1.7% | ±2.0% |
 | 0.98 | ±3.4% | ±4.4% |
 
-**The [quickstart](../../../README.md#quickstart) withholds 17 statistics at the default levels.** At 0.9, the quantile can change from one batch to another because `F(20) ≈ 0.8977` and `F(30) ≈ 0.9041`. At the highest levels, some batches have fewer than 10 years at or above VaR. `summary.csv` gives each reason.
+**The [quickstart](../../../README.md#quickstart) retains 17 withheld statistics from the original 60.** At 0.9, the quantile can change from one batch to another because `F(20) ≈ 0.8977` and `F(30) ≈ 0.9041`. At the highest levels, some batches have fewer than 10 years at or above VaR. `summary.csv` gives each reason.
 
 The [regression test](../../../tests/test_golden_poisson.py) independently computes the distributions. It checks analytic gross EAL to floating-point precision, zero exceedance probabilities exactly and simulated VaR against the stated loss amounts. Other estimates must lie within five standard errors of their theoretical values.
 

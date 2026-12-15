@@ -91,6 +91,10 @@ def test_the_demo_takes_a_synthetic_study_from_questions_to_a_summary(
     assert offline_demo.MODEL_ID in summary
     assert "Evidence basis: synthetic answers" in summary
     assert "not a risk estimate" in summary
+    assert (
+        "assumptions.md#acc-lab-annual-business-loss"
+        in summary.split("### Setup notes")[1]
+    )
     chart = (output / "model-run" / "tornado.svg").read_text(encoding="utf-8")
     assert "Basis: synthetic answers, not a risk estimate." in chart
     with (output / "summary" / "summary.csv").open(

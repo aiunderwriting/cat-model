@@ -61,7 +61,7 @@ def test_lint_detects_broken_anchor_and_moved_file(tmp_path: Path) -> None:
     assert any("renamed.md" in error for error in errors)
 
 
-def test_result_limitation_references_name_limitations_headings():
+def test_result_references_name_document_headings():
     from catmodel.results.result_disclosures import (
         BASE_CASE_ANCHOR,
         HYPOTHETICAL_LAB_ANCHOR,
@@ -69,11 +69,14 @@ def test_result_limitation_references_name_limitations_headings():
         LLM_JUDGMENT_ANCHOR,
         MODEL_LIMITATIONS,
         SELECTED_POPULATIONS_ANCHOR,
+        SMALL_EVENT_ANCHOR,
     )
+    from catmodel.results.results_summary import SummaryLink
 
     headings = anchors(_PROJECT_ROOT / LIMITATIONS_DOCUMENT)
     referenced = [
         BASE_CASE_ANCHOR,
+        SMALL_EVENT_ANCHOR,
         # The summary's evidence basis and headline cite these three.
         HYPOTHETICAL_LAB_ANCHOR,
         LLM_JUDGMENT_ANCHOR,
@@ -81,3 +84,6 @@ def test_result_limitation_references_name_limitations_headings():
         *(anchor for anchor, _ in MODEL_LIMITATIONS),
     ]
     assert [anchor for anchor in referenced if anchor not in headings] == []
+    for target in SummaryLink:
+        path, anchor = target.split("#")
+        assert anchor in anchors(_PROJECT_ROOT / path), target

@@ -1,6 +1,6 @@
 # Readable-summary snapshot
 
-`golden-poisson-summary.md` is the `summary.md` that the [README quickstart](../../../README.md#quickstart) writes for the [golden Poisson example](../../../config/setups/golden-poisson/README.md): the summary of its run, by the quickstart's own three commands, with the 12-digit analysis digest in its header replaced by `<analysis>`. The digest covers the reducer's provenance, whose Python, platform and package versions differ between CI runners. `tests/test_golden_poisson.py` runs the example through the CLI and compares its summary with this file, so a change to the summary's layout, wording, statuses or rounding, or to the seeded run, shows up as a reviewed diff.
+`golden-poisson-summary.md` is the [README quickstart](../../../README.md#quickstart) report for the [golden Poisson example](../../../config/setups/golden-poisson/README.md). It summarizes the replay at the default levels plus 0.95 and 0.98. To keep the snapshot independent of the checkout and CI runner, the header uses `<analysis>` for the analysis digest and documentation links use `main` for the reducer commit. `tests/test_golden_poisson.py` runs the example through the CLI and compares its summary with this file.
 
 Regenerate it only for a reviewed, intentional change, and say in the pull request what changed and why. From the repository root, with new output directories:
 
@@ -11,10 +11,14 @@ uv run --frozen catmodel setup build \
   --evidence config/setups/golden-poisson/evidence \
   --setup-id golden-poisson --output /tmp/golden-setup
 uv run --frozen catmodel run --setup /tmp/golden-setup --output /tmp/golden-run
+uv run --frozen catmodel results replay --setup /tmp/golden-setup \
+  --capture /tmp/golden-run/capture --level 0.95 --level 0.98 \
+  --output /tmp/golden-replay
 uv run --frozen catmodel results summary \
-  --results /tmp/golden-run/results.json --output /tmp/golden-summary
-sed -E 's/(\*\*Analysis:\*\* `)[0-9a-f]{12}(`)/\1<analysis>\2/' \
+  --results /tmp/golden-replay/results.json --output /tmp/golden-summary
+sed -E -e 's/(\*\*Analysis:\*\* `)[0-9a-f]{12}(`)/\1<analysis>\2/' \
+  -e 's@/blob/[0-9a-f]{40}/@/blob/main/@g' \
   /tmp/golden-summary/summary.md > tests/fixtures/summary/golden-poisson-summary.md
 ```
 
-The snapshot is what a reader of the README sees, withheld tail statistics included: the README says how many there are and why. The two tail levels the example derives by hand, 0.95 and 0.98, are not in it; `tests/test_golden_poisson.py` checks them numerically in a replay of the run.
+The [hand derivation](../../../config/setups/golden-poisson/README.md#hand-derivation) gives the values that the test checks numerically in a replay of the run.
