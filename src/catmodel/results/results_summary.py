@@ -23,6 +23,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -151,16 +152,11 @@ _COEFFICIENT_BASES = {
     "infinite_variance": "infinite variance",
     "no_exact_mean": "no exact mean",
 }
-# Summaries are often outside the checkout.
-_REPO = "https://github.com/aiunderwriting/cat-model/blob/main"
-_GUIDE = f"{_REPO}/docs/setup-run-results.md"
-_METHOD = f"{_REPO}/methodology.md"
 _LAB_DEFINITIONS = (
     ContextualRiskInstrument.model_fields["lab_compensation_definition"].default,
     ContextualRiskInstrument.model_fields[
         "lab_annual_business_loss_definition"
     ].default,
-    LAB_LOSS_TAIL_LIMITATION,
 )
 # Each risk domain's display name. The codes are those of
 # ``catmodel.scenarios.taxonomy_registry``, and each name says what
@@ -459,10 +455,37 @@ def _variant_unanswered(unanswered: Mapping[str, Any] | None) -> str:
     )
 
 
+class SummaryLink(StrEnum):
+    """Headings the summary cites in the repository documentation."""
+
+    SUMMARY = "docs/setup-run-results.md#readable-summary"
+    COMPARISONS = "docs/setup-run-results.md#contextual-comparisons"
+    SCENARIOS = "methodology.md#scenario-contributions"
+    POOLING = "methodology.md#pooling-and-parameter-uncertainty"
+    QUADRATURE = "methodology.md#trajectory-quadrature"
+    INTERVALS = "methodology.md#numerical-execution-and-outputs"
+    DEPENDENCE = "methodology.md#dependence-and-capability-mixture"
+    SEVERITY = "methodology.md#conditional-severity"
+    TIERS = "docs/taxonomy.md#severity-tiers"
+    CURVES = "docs/research-results.md#curves-and-uncertainty"
+    GLOSSARY = "docs/glossary.md#terms"
+    SAMPLING = "assumptions.md#num-respondent-sampling"
+    UNANSWERED = "assumptions.md#pool-unanswered-scenarios"
+    EXCLUSIONS = "assumptions.md#pool-excluded-samples"
+    FLAGS = "assumptions.md#num-plausibility"
+    BUSINESS_LOSS = "assumptions.md#acc-lab-annual-business-loss"
+
+
 class _Summary:
     def __init__(self, report: Mapping[str, Any]) -> None:
         self.report = report
         self.reference = report["analysis_spec"]["reference_arm"]
+        # Replay may use a different revision from the original simulation.
+        reducer = report["analysis_spec"].get("reducer_provenance") or {}
+        commit = reducer.get("commit") if reducer.get("tree_state") == "clean" else None
+        self.repo = (
+            f"https://github.com/aiunderwriting/cat-model/blob/{commit or 'main'}"
+        )
         arm = report["arms"][self.reference]
         self.metrics: Mapping[str, Any] = arm.get("metrics", {})
         # The header requires the study; a section rendered alone does not.
@@ -653,7 +676,8 @@ class _Summary:
             sentences.append(f"No sensitivity comparisons ran (0 of {families}).")
         elif partial and missing:
             sentences.append(
-                f"Sensitivity coverage is complete for {complete} of {families}, with gaps in {partial}."
+                f"Sensitivity comparisons were complete for {complete} of {families}, "
+                f"incomplete for {partial} and not run for {applicable - complete - partial}."
             )
         else:
             sentences.append(
@@ -745,15 +769,15 @@ class _Summary:
                 if unavailable
                 else ""
             )
-            + f"[Other populations]({_REPO}/{LIMITATIONS_DOCUMENT}#{SELECTED_POPULATIONS_ANCHOR}) remain unquantified."
+            + f"[Other populations]({self.repo}/{LIMITATIONS_DOCUMENT}#{SELECTED_POPULATIONS_ANCHOR}) remain unquantified."
         ]
         if labs and all(row["status"] == "hypothetical" for row in labs):
             items.append(
-                f"**Hypothetical lab.** [Deployments, scales and safeguards]({_REPO}/{LIMITATIONS_DOCUMENT}#{HYPOTHETICAL_LAB_ANCHOR}) are assumptions."
+                f"**Hypothetical lab.** [Deployments, scales and safeguards]({self.repo}/{LIMITATIONS_DOCUMENT}#{HYPOTHETICAL_LAB_ANCHOR}) are assumptions."
             )
         if self.basis.kind in {"elicited", "mixed_synthetic"}:
             items.append(
-                f"**Judgments at face value.** The model makes no correction for [overconfidence or shared bias]({_REPO}/{LIMITATIONS_DOCUMENT}#{LLM_JUDGMENT_ANCHOR})."
+                f"**Judgments at face value.** The model makes no correction for [overconfidence or shared bias]({self.repo}/{LIMITATIONS_DOCUMENT}#{LLM_JUDGMENT_ANCHOR})."
             )
         return items
 
@@ -915,7 +939,7 @@ class _Summary:
             "",
             *_table((*columns, "Status"), table),
             "",
-            f"[Expected annual loss (EAL)]({_GUIDE}#readable-summary) is rounded to two significant figures here. "
+            f"[Expected annual loss (EAL)]({self.repo}/{SummaryLink.SUMMARY}) is rounded to two significant figures here. "
             "A dash means unavailable or not requested. `withheld` means the simulation could not support the estimate.",
             "",
         ]
@@ -947,7 +971,7 @@ class _Summary:
         sized = anchor is not None and "by_scenario" in anchor
         unanswered = self._unanswered_notes()
         self.lines += [
-            f"[Scenario contributions]({_METHOD}#scenario-contributions) to `{measure}` EAL."
+            f"[Scenario contributions]({self.repo}/{SummaryLink.SCENARIOS}) to `{measure}` EAL."
             + (
                 f" Large-incident share uses gross loss from incidents of at least {self._large_loss_level(anchor)} as a fraction of gross EAL."
                 if sized
@@ -1200,7 +1224,7 @@ class _Summary:
         self.lines += [
             "## Risk domains by severity tier",
             "",
-            f"Totals for `{section['measure']}` and annual incident counts by [gross loss tier]({_REPO}/docs/taxonomy.md#severity-tiers)."
+            f"Totals for `{section['measure']}` and annual incident counts by [gross loss tier]({self.repo}/{SummaryLink.TIERS})."
             + (
                 f" Counts at {very} depend on the tail shape beyond {large}."
                 if very is not None
@@ -1267,7 +1291,7 @@ class _Summary:
                 continue
             if title.startswith("Annual aggregate"):
                 self.lines += [
-                    f"[1-in-N losses]({_REPO}/docs/research-results.md#curves-and-uncertainty) are single-year quantiles at 1 − 1/N. P(L > 0) is the probability of a loss.",
+                    f"[1-in-N losses]({self.repo}/{SummaryLink.CURVES}) are single-year quantiles at 1 − 1/N. P(L > 0) is the probability of a loss.",
                     "",
                 ]
             table = []
@@ -1333,7 +1357,7 @@ class _Summary:
             return
         independent = band["method"]["independent"]
         self.lines += [
-            f"The [band]({_METHOD}#pooling-and-parameter-uncertainty) reflects uncertainty in counts and respondents' judgments. "
+            f"The [band]({self.repo}/{SummaryLink.POOLING}) reflects uncertainty in counts and respondents' judgments. "
             f"Independent ranks use {independent['samples_per_epistemic_group']:,} draws per respondent (seed {independent['seed']}). "
             f"Quantiles with 95% half-width above {_share(independent['tolerance'])} are withheld. Comonotone ranks move together.",
             "",
@@ -1516,7 +1540,7 @@ class _Summary:
         self.lines += [
             "## Respondent dispersion",
             "",
-            f"Each [respondent]({_GUIDE}#readable-summary) represents one model sample. The last column identifies the largest contributor to the pooled EAL.",
+            f"Each [respondent]({self.repo}/{SummaryLink.SUMMARY}) represents one model sample. The last column identifies the largest contributor to the pooled EAL.",
             "",
         ]
         self.lines += _table(
@@ -1551,7 +1575,7 @@ class _Summary:
             self.lines += [f"Unavailable: {record['reason']}", ""]
             return
         self.lines += [
-            f"[Sampling standard errors]({_REPO}/assumptions.md#num-respondent-sampling) use {record['samples']} samples in {record['groups']} groups of at least {record['smallest_group']}. "
+            f"[Sampling standard errors]({self.repo}/{SummaryLink.SAMPLING}) use {record['samples']} samples in {record['groups']} groups of at least {record['smallest_group']}. "
             f"Changes with |z| below {record['noise_z']:g} are within sampling noise.",
             "",
         ]
@@ -1584,7 +1608,7 @@ class _Summary:
             return
         noise = record["noise_z"]
         self.lines += [
-            f"[Trajectory quadrature]({_METHOD}#trajectory-quadrature) compares `{quadrature['view']}` EAL on the same samples using {quadrature['interior_nodes']} interior nodes and an embedded rule with {quadrature['embedded_interior_nodes']}.",
+            f"[Trajectory quadrature]({self.repo}/{SummaryLink.QUADRATURE}) compares `{quadrature['view']}` EAL on the same samples using {quadrature['interior_nodes']} interior nodes and an embedded rule with {quadrature['embedded_interior_nodes']}.",
             "",
         ]
         table = []
@@ -1685,8 +1709,8 @@ class _Summary:
         self.lines += [
             "## Tail value at risk, illustrative",
             "",
-            f"At level α, [VaR]({_REPO}/docs/glossary.md#terms) is the loss quantile and TVaR averages the worst 1 − α of years. "
-            f"[Intervals]({_METHOD}#numerical-execution-and-outputs) measure numerical error. β is the control-variate coefficient.",
+            f"At level α, [VaR]({self.repo}/{SummaryLink.GLOSSARY}) is the loss quantile and TVaR averages the worst 1 − α of years. "
+            f"[Intervals]({self.repo}/{SummaryLink.INTERVALS}) measure numerical error. β is the control-variate coefficient.",
             "",
         ]
         table = []
@@ -1868,7 +1892,7 @@ class _Summary:
             executed = bracket["references"]["executed"]
             comonotone = bracket["references"]["comonotone"]
             self.lines += [
-                f"Dependence bracket in `{bracket['view']}`. [Aligning bad years]({_METHOD}#dependence-and-capability-mixture) gives the comonotone upper bound for TVaR only. Both tail gates apply.",
+                f"Dependence bracket in `{bracket['view']}`. [Aligning bad years]({self.repo}/{SummaryLink.DEPENDENCE}) gives the comonotone upper bound for TVaR only. Both tail gates apply.",
                 "",
             ]
             table = []
@@ -1972,7 +1996,7 @@ class _Summary:
         scenario's pool, and how many scenarios one model answers."""
         single = unanswered["leaves_on_one_model"]
         self.lines += [
-            f"Samples borrow answers for [unanswered scenarios]({_REPO}/assumptions.md#pool-unanswered-scenarios). Scenarios answered by one model: {single} of the {len(unanswered['by_leaf'])} listed.",
+            f"Samples borrow answers for [unanswered scenarios]({self.repo}/{SummaryLink.UNANSWERED}). Scenarios answered by one model: {single} of the {len(unanswered['by_leaf'])} listed.",
             "",
         ]
         table = []
@@ -2043,7 +2067,7 @@ class _Summary:
             )
             self.lines += [
                 f"{_counted(declared['cases'], 'direct answer', 'direct answers')} declared the lab's loss unavailable ({parts}). "
-                f"[Welfare weights are unchanged]({_REPO}/assumptions.md#pool-excluded-samples). "
+                f"[Welfare weights are unchanged]({self.repo}/{SummaryLink.EXCLUSIONS}). "
                 + (
                     f"Lab-loss and gross views omit {_counted(declared['left_out_samples'], 'sample', 'samples')} ("
                     + ", ".join(
@@ -2168,7 +2192,7 @@ class _Summary:
             "",
             f"{_counted(calls['calls'], 'call', 'calls')} exhausted all {calls['parse_attempts']} attempts"
             + (f" (last attempt by cause: {causes})" if causes else "")
-            + f". [Exclusions]({_METHOD}#pooling-and-parameter-uncertainty) affected {record['excluded_samples']} of {record['samples']} samples "
+            + f". [Exclusions]({self.repo}/{SummaryLink.POOLING}) affected {record['excluded_samples']} of {record['samples']} samples "
             f"({_share(record['excluded_share'])} of samples, {_share(record['excluded_share_weighted'])} of reference weight). "
             f"The study and each model have a {_share(record['max_excluded_sample_share'])} limit. {models}.",
             "",
@@ -2297,7 +2321,7 @@ class _Summary:
         large = f"{currency}{_money(levels.get('large_loss'))}"
         very = levels.get("very_large_loss")
         self.lines += [
-            f"[Analytic EAL comparisons]({_METHOD}#conditional-severity) for scenarios with an anchor at {large}."
+            f"[Analytic EAL comparisons]({self.repo}/{SummaryLink.SEVERITY}) for scenarios with an anchor at {large}."
             + (
                 f" Only the two-anchor tail uses coherent stated counts at {currency}{_money(very)}."
                 if very is not None
@@ -2416,7 +2440,7 @@ class _Summary:
         flags = table["flags"]
         self.lines += [
             f"World output is {_money(output['value'])} {output['currency']} in {output['year']} (`{output['status']}`, {output['citation']}). "
-            f"[Review flags]({_REPO}/assumptions.md#num-plausibility) mark scenarios above {_percent(flags['leaf_share'])} or a total above {_percent(flags['total_share'])} (`{flags['status']}`).",
+            f"[Review flags]({self.repo}/{SummaryLink.FLAGS}) mark scenarios above {_percent(flags['leaf_share'])} or a total above {_percent(flags['total_share'])} (`{flags['status']}`).",
             "",
         ]
         if table.get("reference_year_note"):
@@ -2463,7 +2487,7 @@ class _Summary:
         large = self._large_loss_level(anchor)
         flags = table.flags
         self.lines += [
-            f"[Annual incident counts]({_GUIDE}#readable-summary) at or above {large}. Flags mark modelled counts of at least {flags.leaf_annual_count:g} per scenario or {flags.total_annual_count:g} in total (`{flags.status}`).",
+            f"[Annual incident counts]({self.repo}/{SummaryLink.SUMMARY}) at or above {large}. Flags mark modelled counts of at least {flags.leaf_annual_count:g} per scenario or {flags.total_annual_count:g} in total (`{flags.status}`).",
             "",
         ]
         rows = [
@@ -2552,7 +2576,7 @@ class _Summary:
             + ", ".join(f"{count} {status}" for status, count in statuses.items())
             + f". {check['eal_crosscheck_unresolved']} declined or remain apart after revision; {check['eal_crosscheck_exhausted']} cross-check calls exhausted their validation attempts.",
             "",
-            f"Compare direct `{view}` judgments with EAL implied by count and severity, then with [pooled run EAL]({_METHOD}#pooling-and-parameter-uncertainty). See `summary.csv` for individual cases.",
+            f"Compare direct `{view}` judgments with EAL implied by count and severity, then with [pooled run EAL]({self.repo}/{SummaryLink.POOLING}). See `summary.csv` for individual cases.",
             "",
         ]
         leaves = [
@@ -2659,7 +2683,7 @@ class _Summary:
         self.lines += [
             "## Effect of follow-up calls",
             "",
-            f"Each row restores the answers replaced by that [follow-up]({_GUIDE}#contextual-comparisons) and shows `{view}` EAL before parent pooling.",
+            f"Each row restores the answers replaced by that [follow-up]({self.repo}/{SummaryLink.COMPARISONS}) and shows `{view}` EAL before parent pooling.",
             "",
         ]
         table = []
@@ -2763,7 +2787,7 @@ class _Summary:
         self.lines += [
             "## Effect of the taxonomy parents' pools",
             "",
-            f"[Parent pooling]({_METHOD}#pooling-and-parameter-uncertainty) applied to {pooled:,} of {pooled + not_pooled:,} parent cases for `{view}` EAL.",
+            f"[Parent pooling]({self.repo}/{SummaryLink.POOLING}) applied to {pooled:,} of {pooled + not_pooled:,} parent cases for `{view}` EAL.",
             "",
         ]
         self.lines += _table(
@@ -2919,7 +2943,7 @@ class _Summary:
         self.lines += [
             "## Limitations",
             "",
-            f"See [model-wide limitations]({_REPO}/{LIMITATIONS_DOCUMENT}) and `results.json` for the full disclosures.",
+            f"See [model-wide limitations]({self.repo}/{LIMITATIONS_DOCUMENT}) and `results.json` for the full disclosures.",
             "",
         ]
         for group in grouped_limitations(self.report):
@@ -2930,18 +2954,30 @@ class _Summary:
             if not rows:
                 continue
             self.lines += [f"### {group.title}", ""]
-            gaps: dict[str, list[str]] = {}
+            gaps: dict[tuple[int, str], list[str]] = {}
             diagnostics: dict[tuple[str, str], list[str]] = {}
             for row in rows:
                 text, reference = row["text"], row.get("reference")
+                if text == LAB_LOSS_TAIL_LIMITATION:
+                    text = (
+                        f"[Annual business loss]({self.repo}/{SummaryLink.BUSINESS_LOSS}) "
+                        "may be understated at high incident-count ranks. The model assumes "
+                        "conditional independence from societal severity. The effect of "
+                        "that assumption has not been assessed."
+                    )
                 if reference == COVERAGE_REGISTER_RELATIVE_PATH.as_posix():
                     # Only the selected scenarios vary in a register entry.
                     gap = re.fullmatch(
-                        r"Registered coverage gap (\S+) of (.+?) \(([^)]+)\): .+", text
+                        r"Registered coverage gap (\S+) of (.+?) "
+                        r"\(([^;]+; (high|medium|low) materiality; [^)]+)\): .+",
+                        text,
                     )
                     if gap:
-                        key, scenarios, details = gap.groups()
-                        gaps.setdefault(details, []).append(f"`{key}` ({scenarios})")
+                        key, scenarios, details, materiality = gap.groups()
+                        priority = ("high", "medium", "low").index(materiality)
+                        gaps.setdefault((priority, details), []).append(
+                            f"`{key}` ({scenarios})"
+                        )
                         continue
                 # Combine scenarios only when every reported figure agrees.
                 diagnostic = re.fullmatch(
@@ -2953,14 +2989,14 @@ class _Summary:
                     continue
                 self.lines.append(
                     f"- {text}"
-                    + (f" [Details]({_REPO}/{reference})" if reference else "")
+                    + (f" [Details]({self.repo}/{reference})" if reference else "")
                 )
             if gaps:
                 self.lines += [
-                    f"The [coverage register]({_REPO}/{COVERAGE_REGISTER_RELATIVE_PATH}) gives each gap's rationale and sensitivity treatment. Affected scenarios appear in parentheses.",
+                    f"The [coverage register]({self.repo}/{COVERAGE_REGISTER_RELATIVE_PATH}) gives each gap's rationale and sensitivity treatment. Affected scenarios appear in parentheses.",
                     "",
                 ]
-                for details, entries in gaps.items():
+                for (_, details), entries in sorted(gaps.items()):
                     heading = details.replace("_", " ").replace(";", ",").capitalize()
                     self.lines.append(f"- **{heading}**")
                     self.lines.extend(f"  - {entry}" for entry in entries)

@@ -4,6 +4,7 @@ the readable summary's study header."""
 
 import copy
 import json
+import re
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
@@ -677,7 +678,15 @@ def test_a_withheld_statistic_shows_no_value_or_interval_in_any_table():
     # 1-in-10 is available, 1-in-100 withheld and the other two not reduced.
     assert "| `welfare` | 2.5B | — | 7B | withheld | — | — |" in lines
     tails = markdown.split("## Tail value at risk")[1].split("\n## ")[0]
-    assert all(value in tails for value in ("7B", "6.3B", "7.7B", "withheld"))
+    # Read the level, VaR and TVaR cells for this view only.
+    cells = [
+        line.split(" | ")[1:4]
+        for line in tails.splitlines()
+        if line.startswith("| `welfare` |")
+    ]
+    assert cells[0][0] == "0.9" and cells[0][2] == "withheld"
+    assert re.findall(r"[\d.]+B", cells[0][1]) == ["7B", "6.3B", "7.7B"]
+    assert cells[1] == ["0.99", "withheld", "withheld"]
     assert "| 0.9 | 7B | withheld | 7B | withheld |" in lines
     assert "| 0.99 | withheld | withheld | withheld | withheld |" in lines
     # No withheld amount is printed anywhere, in parentheses or otherwise.
@@ -931,9 +940,6 @@ def _limitations_report(evidence, scenario_ids):
         ),
     )
     report["limitations"] = result_limitations(cast(RunSetup, package), report)
-    assert [
-        (row["source"], _limitations_item(row)) for row in report["limitations"]
-    ] == list(_LIMITATIONS)
     if evidence is not None:
         report["analysis_spec"]["capture_provenance"] = {
             "current_assessment": {"evidence": evidence}
@@ -943,9 +949,17 @@ def _limitations_report(evidence, scenario_ids):
 
 def test_the_summary_keeps_study_limitations_and_links_to_the_model_wide_ones():
     report = _limitations_report([_evidence("stipulation")], ("leak",))
+    assert [
+        (row["source"], _limitations_item(row)) for row in report["limitations"]
+    ] == list(_LIMITATIONS)
+    revision = "a" * 40
+    report["analysis_spec"]["reducer_provenance"] = {
+        "tree_state": "clean",
+        "commit": revision,
+    }
     listed = copy.deepcopy(report["limitations"])
     section = results_summary(report)[0].split("## Limitations")[1]
-    assert "docs/limitations.md" in section
+    assert f"/blob/{revision}/docs/limitations.md" in section
     for row in listed:
         assert (row["text"] in section) == (row["source"] != "model")
     assert report["limitations"] == listed
@@ -956,17 +970,11 @@ def test_registered_coverage_gaps_precede_the_setup_notes():
         applicable_limitations,
         grouped_limitations,
     )
-    from catmodel.scenarios.coverage_register import COVERAGE_REGISTER_RELATIVE_PATH
 
-    report = _limitations_report([_collection("preliminary")], ("leak", "spill"))
-    notes = [{"source": "setup", "text": f"Forecast note {n}."} for n in range(40)]
-    gap = {
-        "source": "setup",
-        "text": "Registered coverage gap leak_population of leak (high materiality).",
-        "reference": COVERAGE_REGISTER_RELATIVE_PATH.as_posix(),
-    }
-    # As a setup lists them: the gap after its notes, all before the rest.
-    report["limitations"] = [*notes, gap, *report["limitations"]]
+    # Let result_limitations format the real register entries for these scenarios.
+    report = _limitations_report(
+        [_collection("preliminary")], ("component_tampering", "model_asset_compromise")
+    )
     groups = grouped_limitations(report)
     assert [group.title for group in groups] == [
         "Model-wide",
@@ -974,15 +982,65 @@ def test_registered_coverage_gaps_precede_the_setup_notes():
         "Registered coverage gaps",
         "Setup notes",
     ]
-    assert groups[2].rows == [gap]
-    assert groups[3].rows[:40] == notes
+    assert groups[3].rows == [report["limitations"][0]]
     flat = [row for group in groups for row in group.rows]
     applicable = applicable_limitations(report)
-    assert len(flat) == len(applicable) == 51
+    assert len(flat) == len(applicable)
     assert all(row in flat for row in applicable)
 
     section = results_summary(report)[0].split("## Limitations")[1]
-    assert section.index(gap["text"]) < section.index(notes[0]["text"])
+    gaps, notes = section.split("### Setup notes")
+    assert report["limitations"][0]["text"] in notes
+    # The register puts the denominators first. The summary groups them
+    # under one heading, between the high and low materiality gaps.
+    headings = [line for line in gaps.splitlines() if line.startswith("- **")]
+    assert [re.findall(r"\b(high|medium|low)\b", line) for line in headings] == [
+        ["high"],
+        ["medium"],
+        ["low"],
+    ]
+    high, medium, low = (gaps.index(heading) for heading in headings)
+    assert "reported_mechanism_evidence_population" in gaps[high:medium]
+    for name in ("component_tampering", "model_asset_compromise"):
+        assert name in gaps[high:medium]
+        assert name in gaps[medium:low]
+    assert "rare_below_admission" in gaps[low:]
+
+
+def test_tail_diagnostics_combine_only_matching_counts_and_shapes():
+    from catmodel.elicitation.contextual_risk import (
+        contextual_tail_diagnostic_limitations,
+    )
+    from test_support.contextual_risk import (
+        fixture_artifact,
+        governed_contextual_instrument,
+        scenario_node_answer,
+    )
+
+    pair = ("component_tampering", "model_asset_compromise")
+    other_shape = "compromise_critical_infrastructure"
+    more_answers = "output_reliance_software"
+    names = (*pair, other_shape, more_answers)
+    report = _limitations_report([_collection("preliminary")], names)
+    captures = []
+    for instrument in (
+        governed_contextual_instrument((*pair, other_shape)),
+        governed_contextual_instrument((more_answers,), ("first", "second")),
+    ):
+        artifact = fixture_artifact(
+            instrument, lambda prompt: scenario_node_answer(prompt.node)
+        )
+        captures.append((artifact, instrument))
+    for text in contextual_tail_diagnostic_limitations(captures):
+        report["limitations"].append({"source": "setup", "text": text})
+
+    notes = results_summary(report)[0].split("### Setup notes")[1]
+    rows = [line for line in notes.splitlines() if "total_loss" in line]
+    assert {tuple(name for name in names if name in row) for row in rows} == {
+        pair,
+        (other_shape,),
+        (more_answers,),
+    }
 
 
 def _collection(review: str) -> dict:
@@ -1228,9 +1286,11 @@ def _headline_report(evidence):
         ],
         "sensitivity_families": [
             {"family_id": "tail_shape", "status": "complete"},
+            {"family_id": "lab_loss_cap", "status": "complete"},
             {"family_id": "public_forecast", "status": "partial", "reason": "r"},
             {"family_id": "count_family", "status": "unavailable", "reason": "r"},
             {"family_id": "severity_cap", "status": "not_requested", "reason": "r"},
+            {"family_id": "model_pooling", "status": "not_requested", "reason": "r"},
             {"family_id": "uncapped", "status": "inapplicable", "reason": "r"},
         ],
         "scenarios": [
@@ -1239,6 +1299,38 @@ def _headline_report(evidence):
         ],
     }
     return report
+
+
+def test_opening_distinguishes_a_missing_arm_from_an_arm_missing_a_view():
+    report = _headline_report([_collection("preliminary")])
+    comparisons = report["coverage"]["comparisons"]
+    comparisons["required_alternative_arms"] = ["lower", "higher", "cap", "forecast"]
+    for name in comparisons["required_alternative_arms"]:
+        report["arms"][name] = {"status": "reduced", "metrics": {}}
+
+    def opening():
+        # First paragraph after the title and evidence banner.
+        return results_summary(report)[0].split("\n\n")[2].split(". ")
+
+    finished = opening()
+    assert "`higher`" not in " ".join(finished)
+    # Three of six applicable families ran, two fully and one in part.
+    assert re.findall(r"\d+", finished[-1]) == ["3", "6", "2", "1"]
+
+    report["arms"]["higher"] = {"status": "partial", "metrics": {}}
+    comparisons["missing_views"] = {"higher": ["welfare"]}
+    partial = opening()
+    assert partial[:2] == finished[:2]
+    assert any("`higher`" in line and "`welfare`" in line for line in partial)
+
+    comparisons["missing_views"] = {}
+    report["arms"]["higher"] = {"status": "unavailable", "reason": "No capture."}
+    missing = opening()
+    assert missing[0] != finished[0]
+    assert "`higher`" in " ".join(missing) and "`lower`" not in " ".join(missing)
+    assert re.findall(r"\d+", missing[1]) == ["3", "4"]
+    # Two complete, one incomplete and three unrun. The seventh is inapplicable.
+    assert re.findall(r"\d+", missing[-1]) == ["2", "6", "1", "3"]
 
 
 def test_headline_reports_coverage_and_distinguishes_the_two_eal_ranges():

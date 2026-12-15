@@ -415,10 +415,9 @@ def test_golden_poisson_cli_outputs_match_the_hand_derivation(golden_outputs, vi
         )
 
 
-def _without_analysis_digest(markdown: str) -> str:
-    """The summary with its analysis digest replaced by ``<analysis>``: the
-    digest covers the reducer's provenance, whose Python, platform and package
-    versions differ between CI runners."""
+def _without_provenance(markdown: str) -> str:
+    """Keep the snapshot independent of the checkout and runner."""
+    markdown = re.sub(r"/blob/[0-9a-f]{40}/", "/blob/main/", markdown)
     return re.sub(r"(\*\*Analysis:\*\* `)[0-9a-f]{12}(`)", r"\1<analysis>\2", markdown)
 
 
@@ -428,9 +427,7 @@ def test_golden_poisson_summary_matches_its_reviewed_snapshot(golden_outputs):
     headline, tables, statuses and reasons. Figures are rounded for display,
     so a last-bit difference between platforms does not change them.
     ``tests/fixtures/summary/README.md`` says how to regenerate the snapshot."""
-    rendered = _without_analysis_digest(
-        golden_outputs.summary.read_text(encoding="utf-8")
-    )
+    rendered = _without_provenance(golden_outputs.summary.read_text(encoding="utf-8"))
     assert "<analysis>" in rendered
     assert rendered == SUMMARY_SNAPSHOT.read_text(encoding="utf-8"), (
         f"{golden_outputs.summary} differs from {SUMMARY_SNAPSHOT}"

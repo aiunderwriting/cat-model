@@ -826,10 +826,10 @@ def test_a_public_study_excludes_the_unanswered_sample_and_discloses_it(
         results_path=output / "results.json", output=tmp_path / "summary"
     )
     text = summary.read_text()
-    assert "## Excluded samples" in text
-    assert "1 of 24" in text
-    assert "| `synthetic-node` | `direct` | 1 | 3 | 1 validation |" in text
-    assert "| `node-1-4` | `fixture-a` | 2 of 3 | 0.25 | 0.1667 |" in text
+    excluded = text.split("## Excluded samples", 1)[1].split("\n## ", 1)[0]
+    assert "1 of 24" in excluded
+    assert "| `synthetic-node` | `direct` | 1 | 3 | 1 validation |" in excluded
+    assert "| `node-1-4` | `fixture-a` | 2 of 3 | 0.25 | 0.1667 |" in excluded
     assert "Incomplete respondents: `respondent-1`." in text
 
 
@@ -1277,9 +1277,10 @@ def test_a_lab_loss_declared_unavailable_changes_only_the_views_that_count_it(
     text = write_results_summary(
         results_path=run / "results.json", output=tmp_path / "summary"
     ).read_text()
-    assert "0 of 24" in text
-    assert "1 `lab_annual_business_loss`" in text
-    assert "`fixture-a` 1" in text and "`fixture-b` 0" in text
+    excluded = text.split("## Excluded samples", 1)[1].split("\n## ", 1)[0]
+    assert "0 of 24" in excluded
+    assert "1 `lab_annual_business_loss`" in excluded
+    assert "`fixture-a` 1" in excluded and "`fixture-b` 0" in excluded
     assert (
         "| Node | Respondent left out of the lab-loss and gross views | Model | "
         "Context | Leaf | Answer read |" in text

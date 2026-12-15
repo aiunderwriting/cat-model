@@ -14,13 +14,13 @@ The [runbook](../runbook.md) gives the commands for a study. See [reading result
 
 ## Readable summary
 
-`catmodel results summary --results path/to/results.json --output summary` reads both results files without recomputing statistics. Open [an example summary](../tests/fixtures/summary/golden-poisson-summary.md).
+`catmodel results summary --results path/to/results.json --output summary` reads both results files without recomputing statistics. Open [an example summary](../tests/fixtures/summary/golden-poisson-summary.md). Documentation links use the reducer's recorded commit for a clean checkout and `main` otherwise.
 
 1. **Check the evidence.** The label under the title and above each table distinguishes stipulated inputs, synthetic answers, LLM judgments, mixtures and missing evidence. Treat stipulated or synthetic examples as software checks. If the basis is missing, don't infer one.
 2. **Check what ran.** The opening statement covers run completion, planned alternatives, requested views for the reference arm and sensitivity families. It names missing arms and views. An arm with missing views still ran. A withheld statistic does not make its view unavailable.
 3. **Check the scope.** The study lists the period, scenarios, currency, entities and deployments. Studied models are the subjects of the questions. Respondents answer them. The counts distinguish models, samples integrated over paths and samples at individual nodes.
 4. **Read the headline.** The table rounds expected annual loss (EAL) to two significant figures for [societal harm and lab loss](incident-accounting.md). If the plan requests neither, it shows the requested gross, net resource cost and insurance measures.
-5. **Check the gaps.** Missing and withheld items are grouped by reason, with the affected views and levels. The limitations section lists what this run and setup omit, groups [registered gaps](../registries/coverage_gaps.yaml) by type, materiality and bias direction, and links to the [model-wide limitations](limitations.md). The assumption register explains the [admission threshold](../assumptions.md#pop-admission) and [exposure bases](../assumptions.md#freq-chain-exposure). The full limitations remain in `results.json`.
+5. **Check the gaps.** Missing and withheld items are grouped by reason, with the affected views and levels. The limitations section lists [registered gaps](../registries/coverage_gaps.yaml) from high to low materiality, grouped by type and bias direction. It also covers run and setup limitations and links to the [model-wide limitations](limitations.md). The assumption register explains the [admission threshold](../assumptions.md#pop-admission), [exposure bases](../assumptions.md#freq-chain-exposure) and [annual business loss](../assumptions.md#acc-lab-annual-business-loss). The full limitations remain in `results.json`.
 
 ### Status and coverage
 
