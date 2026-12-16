@@ -17,6 +17,6 @@ Compare the direct question for [models that aren't public yet](not-yet-public.d
 The [example test](../../tests/test_example_questions.py) renders the prompts from committed inputs. Regenerate only after an intentional change to the questions or those inputs. Use a clean checkout and a new output directory.
 
 ```sh
-uv run --frozen python scripts/run_hypothetical_lab_study.py ../hfl-dry-run --dry-run
+uv run --frozen catmodel study config/studies/hypothetical-frontier-lab ../hfl-dry-run --dry-run
 uv run --frozen python scripts/render_example_questions.py ../hfl-dry-run/public-study
 ```

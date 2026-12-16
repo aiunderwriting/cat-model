@@ -609,51 +609,18 @@ async def collect_study(
         await asyncio.wait({watch})
 
 
-def _prepare_collection(
-    *,
-    instrument: ContextualRiskInstrument,
-    source_bundle: Path,
-    run_directory: Path,
-    profile: str,
-    model_profile: ModelProfile,
-) -> list[ModelSpec]:
-    """Freeze one collection's sources, plan and initial requests, after
-    deleting any temporary file an interrupted write left in it; return its
-    models.
-
-    The plan records the profile's name, the profiles file it was read from
-    unless that was the packaged example, and its selected models and
-    settings."""
+def collection_plan_files(
+    instrument: ContextualRiskInstrument, profile: str, model_profile: ModelProfile
+) -> tuple[list[ModelSpec], dict[str, object]]:
+    """The selected models and the JSON files a dry run freezes for one context."""
     from catmodel.config import settings
 
-    if run_directory.resolve().is_relative_to(source_bundle.resolve()):
-        raise ValueError(
-            "elicitation outputs cannot be written into the upstream source bundle"
-        )
-    if run_directory.is_symlink() or (
-        run_directory.exists() and any(p.is_symlink() for p in run_directory.rglob("*"))
-    ):
-        raise ValueError("contextual capture cannot follow symbolic links")
-    remove_temporary_files(run_directory)
-    snapshot = capture_source_bundle_snapshot(source_bundle)
-    validate_contextual_sources(instrument, snapshot)
     expected = {r.model_id for r in instrument.respondents}
     selected = [spec for spec in model_profile.models if spec.model_id in expected]
     if {spec.model_id for spec in selected} != expected:
         raise ValueError("instrument models must belong to the selected profile")
     execution = model_profile.execution_settings(
         selected, max_output_tokens=settings.ELICITATION_MAX_TOKENS
-    )
-    run_directory.mkdir(parents=True, exist_ok=True)
-    for name, data in snapshot.files.items():
-        path = run_directory / "source-bundle" / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Build provenance lies outside the bundle identity; a resumed run
-        # keeps the record it first froze.
-        if name != PROVENANCE_PATH or not path.exists():
-            freeze_bytes(path, data)
-    freeze_json(
-        run_directory / "contextual-instrument.json", instrument.model_dump(mode="json")
     )
     requests = contextual_requests(instrument)
     plan: dict[str, object] = {
@@ -676,11 +643,55 @@ def _prepare_collection(
     }
     if model_profile.profiles_file is not None:
         plan["profiles_file"] = model_profile.profiles_file.model_dump(mode="json")
-    freeze_json(run_directory / "collection-plan.json", plan)
-    for request in requests:
-        path = run_directory / "calls" / frozen_call_key(request) / "request.json"
+    return selected, {
+        "contextual-instrument.json": instrument.model_dump(mode="json"),
+        "collection-plan.json": plan,
+        **{
+            f"calls/{frozen_call_key(request)}/request.json": request
+            for request in requests
+        },
+    }
+
+
+def _prepare_collection(
+    *,
+    instrument: ContextualRiskInstrument,
+    source_bundle: Path,
+    run_directory: Path,
+    profile: str,
+    model_profile: ModelProfile,
+) -> list[ModelSpec]:
+    """Freeze one collection's sources, plan and initial requests, after
+    deleting any temporary file an interrupted write left in it; return its
+    models.
+
+    The plan records the profile's name, the profiles file it was read from
+    unless that was the packaged example, and its selected models and
+    settings."""
+    if run_directory.resolve().is_relative_to(source_bundle.resolve()):
+        raise ValueError(
+            "elicitation outputs cannot be written into the upstream source bundle"
+        )
+    if run_directory.is_symlink() or (
+        run_directory.exists() and any(p.is_symlink() for p in run_directory.rglob("*"))
+    ):
+        raise ValueError("contextual capture cannot follow symbolic links")
+    remove_temporary_files(run_directory)
+    snapshot = capture_source_bundle_snapshot(source_bundle)
+    validate_contextual_sources(instrument, snapshot)
+    selected, files = collection_plan_files(instrument, profile, model_profile)
+    run_directory.mkdir(parents=True, exist_ok=True)
+    for name, data in snapshot.files.items():
+        path = run_directory / "source-bundle" / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        freeze_json(path, request)
+        # Build provenance lies outside the bundle identity; a resumed run
+        # keeps the record it first froze.
+        if name != PROVENANCE_PATH or not path.exists():
+            freeze_bytes(path, data)
+    for name, payload in files.items():
+        path = run_directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        freeze_json(path, payload)
     return selected
 
 

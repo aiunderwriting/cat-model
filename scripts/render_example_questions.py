@@ -3,7 +3,7 @@
     uv run --frozen python scripts/render_example_questions.py ../hfl-dry-run/public-study
 
 The study is the 15-node hypothetical-frontier-lab plan: the ``public-study``
-directory that ``scripts/run_hypothetical_lab_study.py`` writes, for which
+directory that ``catmodel study`` writes, for which
 ``--dry-run`` is enough. The files show one scenario's questions at the
 forecast's median trajectory, and as diffs what changes for the lab's
 not-yet-public models and on the fastest trajectory. Paragraphs are wrapped
