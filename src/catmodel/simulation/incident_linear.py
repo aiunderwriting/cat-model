@@ -91,10 +91,11 @@ class LinearProjection:
     direct_labs: dict[str, tuple[str, float | None]]
 
     def touched(self) -> "LinearProjection":
-        """This projection on the views an event can make nonzero: a nonzero
-        coefficient or a direct lab amount. Every other view is zero for every
-        event, so reducing it would add +0.0 to annual sums that start at +0.0
-        and change none of them."""
+        """Keep requested gross views and any view with a nonzero coefficient
+        or a direct lab amount. Both ``gross`` and ``oep_gross`` read
+        ``component_totals``, which can hold an identified gross total even
+        when the outcome lists no components.
+        """
         return LinearProjection(
             {
                 view: weights

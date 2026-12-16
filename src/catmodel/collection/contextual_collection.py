@@ -619,6 +619,17 @@ def collection_plan_files(
     selected = [spec for spec in model_profile.models if spec.model_id in expected]
     if {spec.model_id for spec in selected} != expected:
         raise ValueError("instrument models must belong to the selected profile")
+    multi_branch_nodes = [
+        node.node_id for node in instrument.collectible_nodes if len(node.branches) > 1
+    ]
+    if multi_branch_nodes:
+        logger.warning(
+            "These nodes have multiple outcome branches. If more than one branch "
+            "has positive probability, setup import marks the node unavailable "
+            "and may withhold pooled results.",
+            context_id=instrument.context_id,
+            node_ids=multi_branch_nodes,
+        )
     execution = model_profile.execution_settings(
         selected, max_output_tokens=settings.ELICITATION_MAX_TOKENS
     )

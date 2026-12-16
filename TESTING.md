@@ -93,7 +93,7 @@ Build fresh test bundles with real checksums using [synthetic evidence](test_sup
 
 `uv run --frozen python scripts/check_incident_wheel.py --output ../wheel-check` builds and installs a wheel with hash-locked dependencies in a separate environment. Use a new output directory. Pass `--wheel path/to/package.whl` to reuse a build.
 
-The check runs outside the checkout with sockets blocked and provider keys omitted. It checks packaged resources, a conditional query and replay, and the golden Poisson example against its hand calculation. A separate insurance example checks defense costs outside the policy limit.
+The check runs outside the checkout with sockets blocked and provider keys omitted. It checks packaged resources, a conditional query and replay, and the golden Poisson example against its hand calculation. A temporary copy of that example adds a law override with incomplete payment information. The check verifies that both arms survive replay and that only the alternative lacks a payout estimate. A separate insurance example checks defense costs outside the policy limit.
 
 ## Source-distribution check
 

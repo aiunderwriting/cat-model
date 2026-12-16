@@ -78,7 +78,7 @@ uv run --frozen catmodel results replay --setup "$out/setup" \
 
 `setup build --spec` takes a flat JSON object with all values inline. Specify annual rates explicitly. Converting `P(N ≥ 1) = p` to `−log(1 − p)` assumes a conditional Poisson count.
 
-Each law gives the expected annual count (`reference_annual_rate`), count family and optional `parameter_rank`. Its `kernel` holds one `outcome` and any `lab_losses` per incident. Annual business losses are separate. The law records any source model, revision and public status together. Its `domain` distinguishes a local law, optionally restricted to an `anchor_score`, from an annual kernel conditional on a public trajectory. Import marks a node unavailable if more than one outcome branch has positive probability.
+Each law gives the expected annual count (`reference_annual_rate`), count family and optional `parameter_rank`. Its `kernel` holds one `outcome` and any `lab_losses` per incident. Annual business losses are separate. The law records any source model, revision and public status together. Its `domain` distinguishes a local law, optionally restricted to an `anchor_score`, from an annual kernel conditional on a public trajectory.
 
 The saved `setup.json` (schema 2) cannot serve as `--spec`. It stores repeated `severity_laws`, `mark_kernels`, `public_trajectories` and `texts` once, keyed by SHA-256. An alternative's `overrides` is null or points to `alternatives/<digest>.json` so the loader can read one arm at a time.
 
@@ -177,6 +177,8 @@ The [headline schema](../contracts/results/results.schema.json) and [diagnostics
 | `--run-directory path/to/collection` | A fixed-anchor setup for conditional analysis, with only the reference arm |
 
 Import validates the source bundle, prompts, collection settings, raw attempts and fitted inputs, then compiles the annual incident distributions. Insurance terms require [authored inputs](#inputs-and-saved-setups).
+
+For custom instruments, `capability-risk collect --dry-run` warns about nodes with multiple outcome branches before any provider call. Import marks a node unavailable if more than one branch has positive probability at the requested score. This can leave pooled results unavailable. Branches with zero probability do not count.
 
 ### Contextual comparisons
 

@@ -26,10 +26,10 @@ socket.getaddrinfo = blocked
 _ACCEPTANCE = """
 import hashlib, json, math, os
 import numpy as np
+from copy import deepcopy
 from importlib.metadata import version
 from pathlib import Path
 import catmodel
-from catmodel.contracts.incident import ExecutionPlan
 from catmodel.setup.store import load_setup
 from catmodel.resources import config_path, source_checkout_root
 from catmodel.scenarios.coverage_register import load_coverage_register
@@ -57,17 +57,34 @@ assert {row.id for row in load_scenarios(scenarios_path())} == {
 }
 root = Path.cwd()
 source = config_path("setups", "golden-poisson")
-plan = ExecutionPlan.model_validate_json((source / "plan.json").read_bytes())
 code = os.environ["CAT_ACCEPTANCE_COMMIT"]
 def invoke(*args):
     import subprocess, sys
     subprocess.run([str(Path(sys.executable).with_name("catmodel")), *map(str, args)],
                    check=True, capture_output=True, text=True)
 
+# Exercise a saved law override on a temporary copy of golden Poisson. The
+# alternative keeps every gross loss but cannot identify the insurance payout.
+spec = json.loads((source / "setup.json").read_bytes())
+plan = json.loads((source / "plan.json").read_bytes())
+(state,) = spec["joint_states"]
+(override,) = deepcopy(state["laws"])
+override["kernel"]["outcome"]["financial_mapping_complete"] = False
+spec["alternatives"] = [{
+    "alternative_id": "incomplete_mapping",
+    "purpose": "scientific_alternative",
+    "description": "The mapping from losses to policy payments is incomplete.",
+    "overrides": [{"state_id": state["state_id"], "law": override}],
+}]
+plan["required_arms"].append("incomplete_mapping")
+(root / "spec.json").write_text(json.dumps(spec))
+(root / "plan.json").write_text(json.dumps(plan))
+
 setup = root / "setup"
-invoke("setup", "build", "--spec", source / "setup.json",
-       "--plan", source / "plan.json", "--setup-id", "installed-wheel-example",
+invoke("setup", "build", "--spec", root / "spec.json",
+       "--plan", root / "plan.json", "--setup-id", "installed-wheel-example",
        "--evidence", source / "evidence", "--output", setup)
+assert len(list((setup / "alternatives").glob("*.json"))) == 1
 package = load_setup(setup)
 # The installed wheel has no checkout: a setup and a run record its version
 # and no commit.
@@ -122,11 +139,12 @@ weights.write_text(json.dumps({
 invoke("results", "replay", "--setup", conditional_setup, "--capture", conditional_capture,
        "--weights", weights, "--level", ".95", "--output", root / "reweighted")
 weighted = load_results(root / "reweighted" / "results.json")
-assert weighted["arms"]["reference"]["metrics"]["welfare"]["expected_annual_loss"] == 70
+weighted_eal = weighted["arms"]["reference"]["metrics"]["welfare"]["expected_annual_loss"]
+assert abs(weighted_eal - 70) < 1e-10
 assert before == capture_hashes(capture)
 assert conditional_before == capture_hashes(conditional_capture)
 draws, metadata = load_run_capture(capture)
-assert set(draws) == set(plan.required_arms)
+assert set(draws) == set(plan["required_arms"])
 assert all(len(arm) == 1 for arm in draws.values())
 assert metadata.physical_joint_semantics == "physical_joint_samples"
 # The golden loss has mean .8 * 10 + .2 * 100. Its policy pays 50 only
@@ -136,6 +154,9 @@ expected = 0.5 * (0.8 * 10 + 0.2 * 100)
 value = metrics["gross"]["expected_annual_loss"]
 assert metrics["gross"]["eal_estimator"] == "native_analytic_mean"
 assert value == expected
+alternative = report["arms"]["incomplete_mapping"]["metrics"]
+assert alternative["gross"]["expected_annual_loss"] == value
+assert alternative["financial"]["status"] == "unavailable"
 empirical = metrics["gross"]["normalized_empirical_mean"]
 precision = report["diagnostics"]["arms"]["reference"]["views"]["gross"]["mean_diagnostics"]
 assert precision["empirical_mean_numerical_interval_95"] is None

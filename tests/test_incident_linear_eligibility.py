@@ -122,6 +122,44 @@ def _plan(views):
     )
 
 
+def _simulate_identified_gross(monkeypatch, amount, *, complete=False):
+    payload = study_payload()
+    outcome = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]
+    outcome.update(identified_gross_total=500, composition_complete=complete)
+    if amount is None:
+        outcome["components"] = []
+    else:
+        outcome["components"][0]["amount"] = amount
+    compiled = compile_incident_state(setup_from_payload(payload), "state")
+    monkeypatch.setattr(runtime, "_origin_counts", lambda *_: {"origin": np.array([2])})
+    return runtime.simulate_incident_state(
+        _plan(("gross", "oep_gross")), compiled, response_sha256="a" * 64
+    )
+
+
+@pytest.mark.parametrize("amount", [None, 100])
+def test_identified_gross_counts_each_incident_even_with_missing_components(
+    monkeypatch, amount
+):
+    draw, _, _ = _simulate_identified_gross(monkeypatch, amount)
+    assert draw.annual_losses["gross"].tolist() == [1000]
+    assert draw.annual_losses["oep_gross"].tolist() == [500]
+
+
+@pytest.mark.parametrize(
+    "amount, complete, error",
+    [
+        (501, False, "known components exceed the identified gross total"),
+        (499, True, "complete components disagree with identified gross"),
+    ],
+)
+def test_components_must_agree_with_identified_gross(
+    monkeypatch, amount, complete, error
+):
+    with pytest.raises(ValueError, match=error):
+        _simulate_identified_gross(monkeypatch, amount, complete=complete)
+
+
 def _paired_state(*, reverse=False):
     payload = study_payload()
     payload["entities"].append(

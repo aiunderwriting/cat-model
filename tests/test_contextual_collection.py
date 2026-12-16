@@ -7,9 +7,11 @@ import shutil
 from typing import cast
 
 import pytest
+import structlog
 
 from catmodel.collection.contextual_collection import (
     collect_contextual_risk,
+    collection_plan_files,
     run_contextual_collection,
 )
 from catmodel.config import PROFILES_ENV, ExecutionSettings, ModelProfile, settings
@@ -99,6 +101,31 @@ profiles:
         reasoning_effort: low
         max_output_tokens: 100000
 """
+
+
+@pytest.mark.parametrize("second_branch", [False, True])
+def test_plan_warns_about_multiple_outcome_branches_without_changing_the_instrument(
+    second_branch,
+):
+    spec = contextual_instrument().model_dump(mode="json")
+    node = spec["nodes"][0]
+    if second_branch:
+        node["branches"].append({"branch_id": "two", "definition": "Another outcome"})
+    instrument = ContextualRiskInstrument.model_validate(spec)
+    profile = ModelProfile.model_validate(
+        safe_load(FIXTURE_PROFILES)["profiles"]["mine"]
+    )
+    with structlog.testing.capture_logs() as logs:
+        _, files = collection_plan_files(instrument, "mine", profile)
+    assert files["contextual-instrument.json"] == spec
+    warnings = [entry for entry in logs if entry["log_level"] == "warning"]
+    if second_branch:
+        (warning,) = warnings
+        assert warning["node_ids"] == [node["node_id"]]
+        assert "more than one branch has positive probability" in warning["event"]
+        assert "unavailable" in warning["event"]
+    else:
+        assert not warnings
 
 
 def test_plan_records_a_supplied_profiles_file_beside_the_profile(
