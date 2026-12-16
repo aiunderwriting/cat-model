@@ -1,6 +1,6 @@
 # Incident loss ownership and financial views
 
-A setup freezes each incident law with its physical origins, members and loss components. Shared losses and component identity come from explicit component IDs, never from matching provider names, marginal distributions or simulation row numbers.
+A setup freezes each incident law with its physical origin, one outcome and the loss components of that outcome. Shared losses and component identity come from explicit component IDs, never from matching provider names, marginal distributions or simulation row numbers.
 
 ## Loss and view definitions
 
@@ -36,7 +36,7 @@ Contextual setups give every provider-borne component lab weight one and every o
 Σ_episodes min(provider-borne + compensation, cap) + 1{N ≥ 1} · min(annual business loss, cap)
 ```
 
-Limited liability bounds what the lab can bear. The excess falls on creditors, counterparties or victims and leaves `welfare` unchanged, because `welfare` counts the resource loss whoever bears it. Authored setups can add an episode-level aggregate lab law (`AggregateLabLossLaw`); one episode's lab loss is then `min(Σ amount × lab weight + aggregate amount, episode_cap)`.
+Limited liability bounds what the lab can bear. The excess falls on creditors, counterparties or victims and leaves `welfare` unchanged, because `welfare` counts the resource loss whoever bears it. The incident kernel stores the cap in `lab_losses` alongside an aggregate amount of zero. Authored setups can supply a fixed or random aggregate amount (`AggregateLabLossLaw`). One episode's lab loss is then `min(Σ amount × lab weight + aggregate amount, episode_cap)`.
 
 The annual business loss is not part of any component or of any incident's gross severity, so admission and every per-incident law are unchanged. Besides the lab's own views, it adds to `gross` and `scenario::<id>::gross`: gross counts every party's loss, transfers included, and the lab is a party. It does not enter `welfare`, `net_resource_cost`, their scenario and source-status views or `oep_gross`. Lost revenue and franchise value are largely transfers to competitors and customers, not resource costs to society, and the annual amount is not an occurrence. Because gross counts it, a sample whose answers declare the lab's loss unavailable is left out of the gross views as it is of the lab-loss views (`POOL-EXCLUDED-SAMPLES`).
 

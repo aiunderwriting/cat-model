@@ -42,13 +42,8 @@ def _capture(
                     "entity_id": "other-model",
                     "origin_id": "independent-annual-origin",
                     "reference_annual_rate": 3,
-                    "response": {
-                        **law["response"],
-                        "domain": "conditional_annual_kernel",
-                        "points": [{"value": 0, "multiplier": 1}],
-                        "extrapolation": "flat",
-                        "held_fixed": "Independent other-model annual kernel held fixed across the queried model scores.",
-                    },
+                    "domain": "conditional_annual_kernel",
+                    "anchor_score": None,
                 }
             )
         study = setup_from_payload(payload)
@@ -206,6 +201,7 @@ def _alternative_grid(stresses=("stress",)):
     for row, weight in zip(source, (0.25, 0.75)):
         row["state_id"] = row["state_id"].split(":")[-1]
         row["weight"] = weight
+        row["laws"][0].pop("anchor_score")
     base["joint_states"] = source
     base["conditional_contexts"] = []
     override = source[0]["laws"][0]
@@ -230,7 +226,7 @@ def _alternative_grid(stresses=("stress",)):
                 simulations=7,
                 seed=31,
                 requested_views=("welfare", "lab_loss::lab"),
-                numerical_controls={"max_campaign_members_per_year": 300},
+                numerical_controls={"max_vectorized_events_per_year": 300},
                 required_state_ids_by_arm={arm: ("state", "second") for arm in arms},
             ),
             setup_id="conditional-grid",
@@ -281,7 +277,7 @@ def test_alternative_grid_keeps_explicit_state_support_weights_and_laws(tmp_path
     assert expanded.execution.simulations == 7
     assert expanded.execution.seed == 31
     assert expanded.execution.numerical_controls == {
-        "max_campaign_members_per_year": 300
+        "max_vectorized_events_per_year": 300
     }
     support = {row.state_id for row in expanded.joint_states}
     assert all(

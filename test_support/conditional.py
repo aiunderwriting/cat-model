@@ -48,7 +48,7 @@ def materialize_constant_eci_grid(
     integer_max: int,
     forecast_weights: Mapping[int, float],
 ) -> RunSetup:
-    """Evaluate an authored constant-path response at each integer before mixing."""
+    """Give each integer score its own joint state before mixing."""
     if (
         isinstance(integer_min, bool)
         or isinstance(integer_max, bool)
@@ -224,9 +224,9 @@ def conditional_study(*, lab_loss=True, two_templates=False):
         }
     ]
     payload["populations"][0]["deployment_ids"] = ["deployment"]
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     if lab_loss:
         component["lab_loss_weights"] = {"lab": 0.4}
     if two_templates:
@@ -262,4 +262,19 @@ def conditional_study(*, lab_loss=True, two_templates=False):
         forecast_weights={0: 0.5, 1: 0, 2: 0.5},
     )
 
-    return expanded
+    # The same fixed rates as the stipulated conditional example.
+    rates = (1, 4, 16)
+    states = []
+    for state in expanded.joint_states:
+        eci = int(state.entity_paths[0].knots[0].value)
+        laws = tuple(
+            law.model_copy(
+                update={
+                    "anchor_score": eci,
+                    "reference_annual_rate": rates[eci] * law.reference_annual_rate,
+                }
+            )
+            for law in state.laws
+        )
+        states.append(state.model_copy(update={"laws": laws}))
+    return replace(expanded, joint_states=tuple(states))

@@ -22,9 +22,8 @@ def _case():
     payload["joint_states"] = payload["joint_states"][:1]
     payload["joint_states"][0]["weight"] = 1
     for state in payload["joint_states"]:
-        kernel = state["laws"][0]["segments"][0]["kernel"]
-        kernel["cluster"]["support"] = [{"count": 1, "probability": 1}]
-        kernel["member_outcomes"][0]["components"][0].update(
+        kernel = state["laws"][0]["kernel"]
+        kernel["outcome"]["components"][0].update(
             amount=None,
             severity=native_severity_from_sampler(_source()).model_dump(mode="json"),
             rank_group_id="severity",

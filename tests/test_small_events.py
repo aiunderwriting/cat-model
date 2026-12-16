@@ -13,12 +13,10 @@ from scipy.special import ndtri
 from catmodel.contracts.components import AggregateLabLossLaw, ComponentAmountLaw
 from catmodel.contracts.elicitation import Quantiles
 from catmodel.contracts.incident import (
-    ClusterCount,
     ExecutionPlan,
     JointMarkOutcome,
     MarkKernel,
     ParameterRankLaw,
-    UnitCountMass,
 )
 from catmodel.contracts.native_severity import native_severity_from_sampler
 from catmodel.elicitation.epistemic import epistemic_mean
@@ -69,44 +67,30 @@ SHARES = {"third_party": 0.8, "provider": 0.15, "transfer": 0.05}
 VIEWS = ("gross", "oep_gross", "welfare", "lab_loss::lab", "scenario::scenario::gross")
 
 
-def _kernel(
-    *, severity=GROSS, cap=None, lab_cap=1e12, member=1.0, scale=1.0, shares=None
-):
+def _kernel(*, severity=GROSS, cap=None, lab_cap=1e12, scale=1.0, shares=None):
     law = native_severity_from_sampler(
         severity if cap is None else replace(severity, severity_cap=cap)
     )
-    support = [UnitCountMass(count=1, probability=member)]
-    if member < 1:
-        support.append(UnitCountMass(count=0, probability=1 - member))
     return MarkKernel(
-        cluster=ClusterCount(family="finite", support=tuple(support)),
-        shared_probability=1,
-        unit_probability=1,
-        gate_meaning="One qualified incident",
-        selection_assumption="One member",
-        displacement_assumption="No displacement",
-        campaign_lab_losses=(
+        lab_losses=(
             AggregateLabLossLaw(
                 lab_id="lab",
                 severity=native_severity_from_sampler(AGGREGATE_LAB),
                 episode_cap=lab_cap,
             ),
         ),
-        member_outcomes=(
-            JointMarkOutcome(
-                probability=1,
-                components=tuple(
-                    ComponentAmountLaw(
-                        component_id=name,
-                        nature="transfer" if name == "transfer" else "resource_cost",
-                        lab_loss_weights={"lab": 1.0} if name == "provider" else {},
-                        scenario_ids=("scenario",),
-                        severity=law,
-                        rank_group_id="total",
-                        post_multiplier=share * scale,
-                    )
-                    for name, share in (shares or SHARES).items()
-                ),
+        outcome=JointMarkOutcome(
+            components=tuple(
+                ComponentAmountLaw(
+                    component_id=name,
+                    nature="transfer" if name == "transfer" else "resource_cost",
+                    lab_loss_weights={"lab": 1.0} if name == "provider" else {},
+                    scenario_ids=("scenario",),
+                    severity=law,
+                    rank_group_id="total",
+                    post_multiplier=share * scale,
+                )
+                for name, share in (shares or SHARES).items()
             ),
         ),
     )
@@ -123,9 +107,9 @@ def _state(rate, **kernel):
             "status": "hypothetical",
         }
     )
-    payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"] = _kernel(
-        **kernel
-    ).model_dump(mode="json")
+    payload["joint_states"][0]["laws"][0]["kernel"] = _kernel(**kernel).model_dump(
+        mode="json"
+    )
     compiled = compile_incident_state(setup_from_payload(payload), "state")
     return replace(
         compiled,
@@ -155,9 +139,7 @@ def _run(compiled, years, **controls):
 
 
 def _law(**kernel):
-    law = single_member_law(_kernel(**kernel))
-    assert law is not None
-    return law
+    return single_member_law(_kernel(**kernel))
 
 
 def _midpoint_moments(sampler, upper, scale, points=2_000_000):
@@ -223,17 +205,6 @@ def test_a_heavy_aggregate_lab_law_can_keep_only_its_zero_atom_small():
     )
 
 
-def test_gate_moments_count_gated_out_events_as_zero():
-    law = _law(member=0.6)
-    split = SmallEventLaw(law, SmallEventControls()).split(50_000.0)
-    assert not isinstance(split, str)
-    member = 0.6 * split.rank_gross / (0.4 + 0.6 * split.rank_gross)
-    assert split.small_member_probability == pytest.approx(member)
-    mean, _ = _midpoint_moments(GROSS, split.rank_gross, 1.0)
-    assert split.gross_moments[0] == pytest.approx(member * mean, rel=1e-6)
-    assert split.large_gross_probability == pytest.approx(0.6 * (1 - split.rank_gross))
-
-
 def test_caps_bound_the_split_and_a_cap_at_the_floor_refuses():
     free = SmallEventLaw(_law(), SmallEventControls()).split(50_000.0)
     assert not isinstance(free, str) and free.split_point > 3e6
@@ -254,16 +225,14 @@ def test_caps_bound_the_split_and_a_cap_at_the_floor_refuses():
 
 def test_ineligible_kernels_are_drawn_event_by_event():
     payload = _kernel().model_dump(mode="json")
-    components = payload["member_outcomes"][0]["components"]
+    components = payload["outcome"]["components"]
     components[1]["rank_group_id"] = "independent"
     law = single_member_law(MarkKernel.model_validate(payload))
-    assert law is not None
     reason = SmallEventLaw(law, SmallEventControls()).split(1e5)
     assert isinstance(reason, str) and "one severity draw" in reason
     components[1]["rank_group_id"] = "total"
     components[1].update(amount=5.0, severity=None, rank_group_id=None)
     law = single_member_law(MarkKernel.model_validate(payload))
-    assert law is not None
     reason = SmallEventLaw(law, SmallEventControls()).split(1e5)
     assert isinstance(reason, str) and "one severity draw" in reason
 
@@ -283,7 +252,7 @@ def test_low_rates_keep_todays_event_by_event_path_bit_for_bit():
 
 @pytest.mark.parametrize("lab_cap", [1e12, 4e6], ids=["free", "lab-capped"])
 def test_summed_and_individual_bodies_share_large_events_and_two_moments(lab_cap):
-    compiled = _state(4_000.0, lab_cap=lab_cap, member=0.9)
+    compiled = _state(4_000.0, lab_cap=lab_cap)
     years = 1_500
     summed, summed_allocation = _run(
         compiled, years, max_vectorized_events_per_year=10**5
@@ -297,8 +266,7 @@ def test_summed_and_individual_bodies_share_large_events_and_two_moments(lab_cap
     assert summed_record["large_events"] == individual_record["large_events"]
     assert summed_allocation.summed_small_initiators > 0
     assert individual_allocation.summed_small_initiators == 0
-    law = single_member_law(compiled.incidents[0].segments[0].kernel)
-    assert law is not None
+    law = single_member_law(compiled.incidents[0].kernel)
     split = SmallEventLaw(law, SmallEventControls()).split(4_000.0)
     assert not isinstance(split, str)
     small = 4_000.0 * split.small_probability
@@ -328,14 +296,13 @@ def test_summed_and_individual_bodies_share_large_events_and_two_moments(lab_cap
 
 
 def test_summed_bodies_have_the_exact_conditional_mean_and_variance():
-    compiled = _state(4_000.0, member=0.9)
+    compiled = _state(4_000.0)
     (incident,) = compiled.incidents
-    law = single_member_law(incident.segments[0].kernel)
-    assert law is not None
+    law = single_member_law(incident.kernel)
     years = 6_000
     counts = np.random.default_rng(5).poisson(incident.annual_rate, years)
     splits, _ = runtime._small_event_splits(
-        compiled, {incident.origin_id: {0: law}}, SmallEventControls()
+        compiled, {incident.origin_id: law}, SmallEventControls()
     )
     plans, _ = runtime._small_event_plans(
         compiled,
@@ -364,7 +331,7 @@ def test_summed_bodies_have_the_exact_conditional_mean_and_variance():
 
 
 def test_a_years_draws_do_not_depend_on_how_many_years_are_simulated():
-    compiled = _state(4_000.0, member=0.9)
+    compiled = _state(4_000.0)
     short, _ = _run(compiled, 300)
     long, allocation = _run(compiled, 600)
     assert allocation.summed_small_initiators > 0
@@ -383,15 +350,12 @@ def test_summed_body_reproduces_the_annual_mean_and_variance_of_full_simulation(
 
 
 @pytest.mark.parametrize(
-    ("member", "scale", "rate"),
-    [(1.0, 1.0, 4_000.0), (0.7, 2.0, 4_000.0), (1.0, 1.0, 1_000.0)],
-    ids=["certain", "gated-doubled", "zero-atom-lab-split"],
+    ("scale", "rate"),
+    [(1.0, 4_000.0), (2.0, 4_000.0), (1.0, 1_000.0)],
+    ids=["standard", "doubled", "zero-atom-lab-split"],
 )
-def test_summed_years_match_the_analytic_mean_of_every_view(member, scale, rate):
-    """The analytic EAL is the exact law's mean, so the summed run's annual
-    mean must agree with it: this fixes the cell probabilities and the rank
-    intervals, which a comparison with the audit mode cannot."""
-    compiled = _state(rate, member=member, scale=scale)
+def test_summed_years_match_the_analytic_mean_of_every_view(scale, rate):
+    compiled = _state(rate, scale=scale)
     draw, allocation = _run(compiled, 3_000)
     assert allocation.summed_small_initiators > 0
     for view in ("gross", "welfare", "lab_loss::lab"):
@@ -457,18 +421,17 @@ def _two_status_state():
     )
     payload["populations"].append({**payload["populations"][0], "scenario_id": "other"})
     summed = payload["joint_states"][0]["laws"][0]
-    summed["segments"][0].update(
-        kernel=_kernel(member=0.9).model_dump(mode="json"),
+    summed.update(
+        kernel=_kernel().model_dump(mode="json"),
         source_model_id="model",
         source_model_revision="r1",
         source_public_status="public",
     )
     other = json.loads(json.dumps(summed))
     other.update(origin_id="other", scenario_id="other")
-    segment = other["segments"][0]
-    segment["source_public_status"] = "not_yet_public"
-    segment["kernel"]["campaign_lab_losses"] = []
-    for component in segment["kernel"]["member_outcomes"][0]["components"]:
+    other["source_public_status"] = "not_yet_public"
+    other["kernel"]["lab_losses"] = []
+    for component in other["kernel"]["outcome"]["components"]:
         component.update(lab_loss_weights={}, scenario_ids=["other"])
     payload["joint_states"][0]["laws"].append(other)
     compiled = compile_incident_state(setup_from_payload(payload), "state")
@@ -533,17 +496,16 @@ def test_the_vectorized_budget_counts_individually_drawn_events():
 
 
 def test_body_maximum_has_the_law_of_the_largest_small_event():
-    law = _law(member=0.7)
+    law = _law()
     split = SmallEventLaw(law, SmallEventControls()).split(50_000.0)
     assert not isinstance(split, str)
     rng = np.random.default_rng(3)
     counts = np.full(20_000, 40)
     maxima = split.body_maximum(counts, rng.random(20_000))
-    member = rng.random((20_000, 40)) < split.small_member_probability
     values = GROSS.sample_from_uniforms_uncapped(
         rng.random((20_000, 40)).ravel() * split.rank_gross
     ).reshape(20_000, 40)
-    direct = np.where(member, values, 0.0).max(axis=1)
+    direct = values.max(axis=1)
     assert np.all(maxima < split.split_point)
     for level in (0.1, 0.5, 0.9):
         assert np.quantile(maxima, level) == pytest.approx(
@@ -659,7 +621,7 @@ def test_replay_rederives_small_event_records_and_refuses_changes(
         }
     )
     law = payload["joint_states"][0]["laws"][0]
-    law["segments"][0]["kernel"] = _kernel(member=0.9).model_dump(mode="json")
+    law["kernel"] = _kernel().model_dump(mode="json")
     law["reference_annual_rate"] = 4_000.0
     if ranked:
         count = _lognormal_count(400.0, 3_000.0)
@@ -745,8 +707,8 @@ def test_replay_rederives_a_split_without_a_lab_cap(tmp_path):
         }
     )
     law = payload["joint_states"][0]["laws"][0]
-    kernel = _kernel(member=0.9).model_copy(update={"campaign_lab_losses": ()})
-    law["segments"][0]["kernel"] = kernel.model_dump(mode="json")
+    kernel = _kernel().model_copy(update={"lab_losses": ()})
+    law["kernel"] = kernel.model_dump(mode="json")
     law["reference_annual_rate"] = 4_000.0
     package = build_setup(
         destination=tmp_path / "package",
@@ -855,10 +817,10 @@ def _two_origin_state():
         }
     )
     first = payload["joint_states"][0]["laws"][0]
-    first["segments"][0]["kernel"] = _kernel(member=0.9).model_dump(mode="json")
+    first["kernel"] = _kernel().model_dump(mode="json")
     second = json.loads(json.dumps(first))
     second["origin_id"] = "second"
-    second["segments"][0]["kernel"] = _kernel(
+    second["kernel"] = _kernel(
         severity=ANCHORED,
         shares={"third_party": 0.2, "provider": 0.3, "transfer": 0.5},
     ).model_dump(mode="json")
@@ -874,9 +836,9 @@ def _two_origin_state():
     )
 
 
-def _mean_rate_buckets(incident, prepared, segment):
+def _mean_rate_buckets(incident, prepared):
     """Every year at the reference rate's split, as without rank buckets."""
-    return fixed_rate_buckets(prepared, segment, incident.annual_rate)
+    return fixed_rate_buckets(prepared, incident.annual_rate)
 
 
 def _year_buckets(compiled, years, controls=SmallEventControls()):
@@ -937,7 +899,7 @@ def test_buckets_are_cut_by_rate_ratio_and_share_the_mean_count(
         _state(1.0).incidents[0], annual_rate=256_000.0, parameter_rank=law
     )
     controls = SmallEventControls()
-    buckets = runtime._origin_buckets(incident, SmallEventLaw(_law(), controls), 0)
+    buckets = runtime._origin_buckets(incident, SmallEventLaw(_law(), controls))
     assert not isinstance(buckets, str)
     multiplier = runtime.score_multiplier(law)
     edges = np.array(buckets.edges)
@@ -1052,7 +1014,7 @@ def test_a_wide_count_law_keeps_the_event_budget(count):
     individually drawn events near the target: each bucket with a split spans
     at most the rate ratio, and the lowest bucket, drawn event by event, only
     counts too low to sum."""
-    compiled = _ranked_state(count, mean=256_000.0, member=0.9)
+    compiled = _ranked_state(count, mean=256_000.0)
     years = 1_024
     _, allocation = _run(compiled, years, max_vectorized_events_per_year=300)
     record = allocation.small_events["by_origin"]["origin"]
@@ -1066,13 +1028,13 @@ def test_a_wide_count_law_keeps_the_event_budget(count):
     # year draws more than twice the lowest bucket's highest count.
     assert drawn[scores > ndtri(0.9)].max() < 4 * SmallEventControls().target
     assert drawn.max() < 1_000
-    assert buckets.rates[1] < 500
+    assert drawn.max() < 2 * buckets.rates[1]
 
 
 def test_one_split_at_the_reference_rate_breaks_the_budget_rank_buckets_keep():
     """With one split at the count law's mean, most years of a law with
     p95/p5 = 3,000 have too few small events to sum and draw them all."""
-    compiled = _ranked_state(mean=256_000.0, member=0.9)
+    compiled = _ranked_state(mean=256_000.0)
     years = 1_024
     _, allocation = _run(compiled, years, max_vectorized_events_per_year=300)
     with pytest.MonkeyPatch.context() as patch:
@@ -1089,7 +1051,7 @@ def test_a_bucket_refused_above_a_split_one_draws_every_event(monkeypatch):
     """A refusal a lower count need not share, such as moments that cannot be
     certified, leaves that bucket drawn event by event while cutting goes on
     below it; its years match the fully event-by-event path exactly."""
-    compiled = _ranked_state(_lognormal_count(400.0, 3_000.0), member=0.9)
+    compiled = _ranked_state(_lognormal_count(400.0, 3_000.0))
     original = SmallEventLaw.split
     refused = "The small events' moments cannot be integrated to the tolerance."
 
@@ -1129,7 +1091,7 @@ def test_events_above_a_years_split_point_are_drawn_exactly():
     event-by-event audit runs, so every year whose largest event reaches its
     own split point has the same OEP in both, and a year in a bucket without a
     split draws every event as an origin without any split would."""
-    compiled = _ranked_state(_lognormal_count(400.0, 3_000.0), member=0.9)
+    compiled = _ranked_state(_lognormal_count(400.0, 3_000.0))
     years = 1_024
     summed, summed_allocation = _run(compiled, years)
     individual, individual_allocation = _run(
@@ -1250,7 +1212,7 @@ def test_the_envelope_variance_mixes_the_buckets_by_their_share_of_the_mean():
     """A year's small-event variance is linear in its expected count, so the
     envelope's variance is each bucket's at its share of the mean count; the
     simulated sums' variance about their conditional means matches it."""
-    compiled = _ranked_state(_lognormal_count(8_000.0, 20.0), member=0.9)
+    compiled = _ranked_state(_lognormal_count(8_000.0, 20.0))
     controls = SmallEventControls()
     splits, audit = runtime.small_event_audit(compiled, VIEWS, controls)
     (buckets,) = splits.values()
@@ -1319,7 +1281,7 @@ def test_an_origin_needing_too_many_buckets_is_refused():
 def test_the_split_cache_reuses_splits_and_leaves_draws_unchanged(monkeypatch):
     """A caller's cache for one compiled state reuses its splits at a later
     year count; the draws and records equal those computed afresh."""
-    compiled = _ranked_state(_lognormal_count(400.0, 3_000.0), member=0.9)
+    compiled = _ranked_state(_lognormal_count(400.0, 3_000.0))
     cache: dict = {}
     calls = []
     original = runtime._small_event_splits

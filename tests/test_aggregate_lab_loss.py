@@ -11,7 +11,10 @@ from catmodel.contracts.incident import ExecutionPlan, MarkKernel
 from catmodel.contracts.native_severity import native_severity_from_sampler
 from catmodel.probability.distributions import Distribution
 from catmodel.simulation.incident import compile_incident_state
-from catmodel.simulation.incident_campaigns import campaign_law, draw_episodes
+from catmodel.simulation.incident_linear import (
+    draw_single_member_events,
+    single_member_law,
+)
 from catmodel.simulation.incident_moments import (
     analytic_known_zero_views,
     analytic_linear_eals,
@@ -23,7 +26,7 @@ from test_support.study import _financial_study, study_payload
 LAB = "lab_loss::lab"
 
 
-def _payload(aggregate=None, *, members=3, weights=None):
+def _payload(aggregate=None, *, weights=None):
     payload = study_payload()
     payload["entities"].append(
         {
@@ -36,19 +39,19 @@ def _payload(aggregate=None, *, members=3, weights=None):
     )
     law = payload["joint_states"][0]["laws"][0]
     law["reference_annual_rate"] = 2
-    kernel = law["segments"][0]["kernel"]
-    kernel["cluster"]["support"][0]["count"] = members
-    kernel["member_outcomes"][0]["components"][0]["lab_loss_weights"] = (
+    kernel = law["kernel"]
+    kernel["outcome"]["components"][0]["amount"] = 30
+    kernel["outcome"]["components"][0]["lab_loss_weights"] = (
         {"lab": 1} if weights is None else weights
     )
     if aggregate is not None:
-        kernel["campaign_lab_losses"] = [aggregate.model_dump(mode="json")]
+        kernel["lab_losses"] = [aggregate.model_dump(mode="json")]
     return payload
 
 
-def _compiled(aggregate=None, *, members=3, weights=None):
+def _compiled(aggregate=None, *, weights=None):
     return compile_incident_state(
-        setup_from_payload(_payload(aggregate, members=members, weights=weights)),
+        setup_from_payload(_payload(aggregate, weights=weights)),
         "state",
     )
 
@@ -63,7 +66,7 @@ def _plan(*, views=("gross", "welfare", LAB), years=128):
     )
 
 
-def test_once_per_episode_adds_to_all_member_allocations_and_preserves_harm():
+def test_once_per_episode_adds_to_component_allocations_and_preserves_harm():
     before = _compiled()
     after = _compiled(AggregateLabLossLaw(lab_id="lab", amount=1000))
     plan = _plan()
@@ -76,7 +79,7 @@ def test_once_per_episode_adds_to_all_member_allocations_and_preserves_harm():
     np.testing.assert_array_equal(
         new.annual_losses["welfare"], old.annual_losses["welfare"]
     )
-    # Exactly three USD10 physical members per origin, all borne by the lab,
+    # Exactly one USD30 physical loss per incident, entirely borne by the lab,
     # plus one USD1000 episode amount.
     np.testing.assert_allclose(
         new.annual_losses[LAB], new.annual_losses["gross"] / 30 * 1030, rtol=1e-15
@@ -93,9 +96,7 @@ def test_once_per_episode_adds_to_all_member_allocations_and_preserves_harm():
 
 def test_episode_lab_loss_requires_identified_composition_and_allocations():
     payload = _payload(AggregateLabLossLaw(lab_id="lab", amount=500))
-    outcome = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]
+    outcome = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]
     outcome["components"][0].pop("lab_loss_weights")
     compiled = compile_incident_state(setup_from_payload(payload), "state")
     draws, reasons, _ = simulate_incident_state(
@@ -120,9 +121,10 @@ def test_episode_cap_bounds_allocations_plus_amount_and_never_other_views():
     np.testing.assert_array_equal(
         new.annual_losses[LAB], new.annual_losses["gross"] / 30 * 1010
     )
-    # A cap that can bind makes the lab view nonlinear: no analytic mean.
-    assert LAB not in analytic_linear_eals(binding, plan.requested_views).values
-    assert new.views[LAB].native_mean is None
+    # Each year has two incidents in expectation, each capped at 1010.
+    assert analytic_linear_eals(binding, plan.requested_views).values[LAB] == 2020
+    mean = new.views[LAB].native_mean
+    assert mean is not None and mean.value == 2020
     assert analytic_linear_eals(slack, plan.requested_views).values[LAB] == 2060
 
 
@@ -147,47 +149,36 @@ def test_explicit_zero_and_unavailable_remain_distinct():
 
 def test_lab_draws_do_not_shift_member_or_payment_draws():
     """An episode's aggregate lab amount has its own address, so adding one
-    leaves every member count, amount and payment share unchanged."""
+    leaves every component amount and payment share unchanged."""
     study = _financial_study(shape=0.3)
     compiled = compile_incident_state(study, "low")
     incident = compiled.incidents[0]
-    kernel = incident.segments[0].kernel
+    kernel = incident.kernel
     aggregate = AggregateLabLossLaw(
         lab_id="lab",
         severity=native_severity_from_sampler(Distribution(100, 200, 300, 400, 500)),
     )
     expanded = MarkKernel.model_validate(
-        {**kernel.model_dump(), "campaign_lab_losses": [aggregate.model_dump()]}
+        {**kernel.model_dump(), "lab_losses": [aggregate.model_dump()]}
     )
 
     def draw(selected):
-        return draw_episodes(
-            campaign_law(selected),
+        return draw_single_member_events(
+            single_member_law(selected),
             np.repeat(np.arange(8, dtype=np.int64), 8),
             np.tile(np.arange(8, dtype=np.int64), 8),
             root_seed=8,
             state_id=compiled.state_id,
             origin_id=incident.origin_id,
             payments=True,
-            max_members=100,
         )
 
     old, new = draw(kernel), draw(expanded)
     assert not old.labs and np.all(new.labs["lab"] > 0)
-    assert np.array_equal(old.potential, new.potential)
-    assert np.array_equal(old.realized, new.realized)
-    assert old.realized.sum() > 0
-    assert len(old.marks) == len(new.marks)
-    for before, after in zip(old.marks, new.marks, strict=True):
-        assert before.law == after.law
-        for name in ("event", "member", "totals"):
-            assert np.array_equal(getattr(before, name), getattr(after, name))
-        for left, right in zip(
-            (*before.amounts, *before.payments),
-            (*after.amounts, *after.payments),
-            strict=True,
-        ):
-            assert (left is None and right is None) or np.array_equal(left, right)
+    np.testing.assert_array_equal(old.component_totals, new.component_totals)
+    np.testing.assert_array_equal(old.payment_fraction, new.payment_fraction)
+    for left, right in zip(old.amounts, new.amounts, strict=True):
+        np.testing.assert_array_equal(left, right)
 
 
 @pytest.mark.parametrize("shape", [0.6, 1.2])
@@ -203,7 +194,7 @@ def test_native_mean_and_moment_admission_inspect_the_aggregate(shape):
     assert draw.views["gross"].variance_exists
     assert not draw.views[LAB].variance_exists
     assert draw.views[LAB].mean_exists == (shape < 1)
-    # Two episodes a year, each with three USD10 lab-borne members.
+    # Two episodes a year, each with one USD30 lab-borne loss.
     if shape < 1:
         assert analytic_linear_eals(compiled, (LAB,)).values[LAB] == pytest.approx(
             60
@@ -238,30 +229,10 @@ def test_law_and_setup_refuse_ambiguous_laws_and_invalid_targets():
     with pytest.raises(ValueError, match="declared lab entities"):
         setup_from_payload(payload)
     payload = _payload(AggregateLabLossLaw(lab_id="lab", amount=1))
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    kernel["campaign_lab_losses"] *= 2
+    kernel = payload["joint_states"][0]["laws"][0]["kernel"]
+    kernel["lab_losses"] *= 2
     with pytest.raises(ValueError, match="aggregate lab targets"):
         setup_from_payload(payload)
-
-
-@pytest.mark.parametrize("gate", ["shared_probability", "unit_probability"])
-def test_native_episode_lab_cost_precedes_member_gates(gate):
-    # Native campaign costs belong to the initiating episode even when no
-    # member succeeds. Contextual qualified-episode kernels use gates of one.
-    payload = _payload(AggregateLabLossLaw(lab_id="lab", amount=500))
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    kernel[gate] = 0
-    compiled = compile_incident_state(setup_from_payload(payload), "state")
-    draw, reasons, _ = simulate_incident_state(
-        _plan(), compiled, response_sha256="a" * 64
-    )
-    assert not reasons
-    assert np.all(draw.annual_losses["gross"] == 0)
-    assert np.any(draw.annual_losses[LAB] > 0)
-    assert analytic_linear_eals(compiled, ("gross", LAB)).values == {
-        "gross": 0,
-        LAB: 1000,
-    }
 
 
 def _status_aggregate_payload(*, mixed=False, shape=None):
@@ -279,9 +250,9 @@ def _status_aggregate_payload(*, mixed=False, shape=None):
                     Distribution(1, 2, 3, 4, 5, gpd_shape=shape, gpd_scale=1)
                 ),
             )
-        kernel = law["segments"][0]["kernel"]
-        kernel["campaign_lab_losses"] = [aggregate.model_dump(mode="json")]
-        for component in kernel["member_outcomes"][0]["components"]:
+        kernel = law["kernel"]
+        kernel["lab_losses"] = [aggregate.model_dump(mode="json")]
+        for component in kernel["outcome"]["components"]:
             component["lab_loss_weights"] = {}
     return payload
 
@@ -342,9 +313,9 @@ def test_aggregate_moments_are_scoped_to_origin_status_and_unknown_is_unavailabl
     means = analytic_linear_eals(compiled, views).values
     assert public not in means and LAB not in means and means[private] == 21
 
-    segment = payload["joint_states"][0]["laws"][0]["segments"][0]
+    law = payload["joint_states"][0]["laws"][0]
     for field in ("source_public_status", "source_model_id", "source_model_revision"):
-        segment.pop(field)
+        law.pop(field)
     compiled = compile_incident_state(setup_from_payload(payload), "state")
     draw, reasons, _ = simulate_incident_state(
         _plan(views=views), compiled, response_sha256="a" * 64
@@ -356,19 +327,9 @@ def test_aggregate_moments_are_scoped_to_origin_status_and_unknown_is_unavailabl
     )
 
 
-def _single_member_kernel(aggregate, components, *, cluster=None, shared=1.0):
+def _single_member_kernel(aggregate, components):
     return MarkKernel.model_validate(
-        {
-            "cluster": cluster
-            or {"family": "finite", "support": [{"count": 1, "probability": 1}]},
-            "shared_probability": shared,
-            "unit_probability": 1,
-            "campaign_lab_losses": [aggregate.model_dump(mode="json")],
-            "member_outcomes": [{"probability": 1, "components": components}],
-            "gate_meaning": "One qualified episode.",
-            "selection_assumption": "Fixed.",
-            "displacement_assumption": "None.",
-        }
+        {"lab_losses": [aggregate], "outcome": {"components": components}}
     )
 
 
@@ -480,9 +441,9 @@ def _integrated_lab_state():
         }
     ]
     payload = _payload()
-    payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"] = (
-        _single_member_kernel(aggregate, components).model_dump(mode="json")
-    )
+    payload["joint_states"][0]["laws"][0]["kernel"] = _single_member_kernel(
+        aggregate, components
+    ).model_dump(mode="json")
     return compile_incident_state(setup_from_payload(payload), "state")
 
 
@@ -583,10 +544,10 @@ def test_provider_cells_alone_beyond_the_cap_give_exactly_the_cap():
     kernel = _single_member_kernel(aggregate, components)
     assert capped_episode_lab_mean(kernel, aggregate) == (500, 0.0)
     # Simulated episodes of one USD800 fine each pay the cap alone.
-    payload = _payload(aggregate, members=1)
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    payload = _payload(aggregate)
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component.update(amount=800, nature="transfer")
     draws, reasons, _ = simulate_incident_state(
         _plan(),
@@ -597,70 +558,3 @@ def test_provider_cells_alone_beyond_the_cap_give_exactly_the_cap():
     np.testing.assert_array_equal(
         draws.annual_losses[LAB], draws.annual_losses["gross"] / 800 * 500
     )
-
-
-def test_upper_support_covers_explicit_branches_and_cluster_supports():
-    from catmodel.simulation.incident_moments import _episode_lab_upper_support
-
-    component = {
-        "component_id": "fine",
-        "nature": "transfer",
-        "amount": 10,
-        "lab_loss_weights": {"lab": 1},
-    }
-    aggregate = AggregateLabLossLaw(lab_id="lab", amount=5, episode_cap=1000)
-    single = _single_member_kernel(aggregate, [component])
-    assert _episode_lab_upper_support(single, "lab") == 15
-    several = _single_member_kernel(
-        aggregate,
-        [component],
-        cluster={
-            "family": "finite",
-            "support": [
-                {"count": 2, "probability": 0.5},
-                {"count": 3, "probability": 0.5},
-                {"count": 9, "probability": 0},
-            ],
-        },
-    )
-    assert _episode_lab_upper_support(several, "lab") == 3 * 10 + 5
-    explicit = MarkKernel.model_validate(
-        {
-            "shared_probability": 1,
-            "unit_probability": 1,
-            "campaign_lab_losses": [aggregate.model_dump(mode="json")],
-            "explicit_joint_members": [
-                {
-                    "probability": 0.5,
-                    "members": [
-                        {"probability": 1, "components": [component]},
-                        {"probability": 1, "components": [component]},
-                    ],
-                },
-                {
-                    "probability": 0.5,
-                    "members": [{"probability": 1, "components": [component]}],
-                },
-            ],
-            "gate_meaning": "Explicit members.",
-            "selection_assumption": "Fixed.",
-            "displacement_assumption": "None.",
-        }
-    )
-    # The larger branch: two members of USD 10 each plus the episode amount.
-    assert _episode_lab_upper_support(explicit, "lab") == 25
-    gated = _single_member_kernel(aggregate, [component], shared=0)
-    assert _episode_lab_upper_support(gated, "lab") == 5
-
-
-def test_clustered_episodes_keep_a_simulated_lab_mean_with_finite_variance():
-    compiled = _compiled(
-        AggregateLabLossLaw(lab_id="lab", amount=1000, episode_cap=1010)
-    )
-    draw, reasons, _ = simulate_incident_state(
-        _plan(), compiled, response_sha256="a" * 64
-    )
-    assert not reasons
-    assert draw.views[LAB].native_mean is None
-    # A finite cap bounds every moment, so results report sampling precision.
-    assert draw.views[LAB].variance_exists

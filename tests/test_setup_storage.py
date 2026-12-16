@@ -23,7 +23,6 @@ from catmodel.contracts._setup_codec import (
 )
 from catmodel.contracts._shared_records import (
     _KERNEL,
-    _KERNEL_TEXTS,
     _LAW_TEXTS,
     _TRAJECTORY,
 )
@@ -293,8 +292,8 @@ def test_near_duplicate_severity_laws_stay_separate_entries():
     zero, are different laws: each keeps its own entry and decodes exactly."""
     setup = _public_frontier()
     inline = encode_scientific(setup)
-    kernel = inline["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    components = kernel["member_outcomes"][0]["components"]
+    kernel = inline["joint_states"][0]["laws"][0]["kernel"]
+    components = kernel["outcome"]["components"]
     base = components[0]["severity"]
     assert components[1]["severity"] == components[2]["severity"] == base
     assert components[3]["severity"] == base
@@ -312,9 +311,7 @@ def test_near_duplicate_severity_laws_stay_separate_entries():
     saved = strict_json_loads(saved_setup(changed)[0])
     assert len(saved["severity_laws"]) == len(_saved()["severity_laws"]) + 3
     decoded = encode_scientific(_decode(saved, changed))
-    rows = decoded["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"]
+    rows = decoded["joint_states"][0]["laws"][0]["kernel"]["outcome"]["components"]
     assert rows[1]["severity"]["components"][0]["p50"].hex() == (
         ulp["components"][0]["p50"].hex()
     )
@@ -342,8 +339,6 @@ def test_every_shared_position_names_a_field_of_its_record():
     assert {(*path,) for path in _KERNEL} == _model_paths(IncidentLaw, MarkKernel)
     for path in _LAW_TEXTS:
         assert _model_field(IncidentLaw, path) is RequiredString
-    for path in _KERNEL_TEXTS:
-        assert _model_field(MarkKernel, path) is RequiredString
     ((context, key),) = _TRAJECTORY
     assert _model_field(IncidentLaw, (context,)) == Frozen[dict[str, object]]
     assert key == "public_trajectory"
@@ -377,7 +372,7 @@ def test_strict_decoding_refuses_every_inconsistent_file():
     setup = _public_frontier()
     saved = _saved()
     severity = next(iter(saved["severity_laws"]))
-    kernel_key = saved["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
+    kernel_key = saved["joint_states"][0]["laws"][0]["kernel"]
     without = _copy(saved)
     without["severity_laws"].pop(severity)
     cases = {
@@ -401,7 +396,7 @@ def test_strict_decoding_refuses_every_inconsistent_file():
     # A shared position holding the value itself instead of its key.
     inline_kernel = _copy(saved)
     law = inline_kernel["joint_states"][0]["laws"][0]
-    law["segments"][0]["kernel"] = saved["mark_kernels"][kernel_key]
+    law["kernel"] = saved["mark_kernels"][kernel_key]
     cases["refers to no mark_kernels entry"] = inline_kernel
     inline_text = _copy(saved)
     law = inline_text["joint_states"][0]["laws"][0]
@@ -431,17 +426,12 @@ def _malformed(change):
             "alternative overrides",
         ),
         (lambda saved: saved["joint_states"][0]["laws"].append(3), "joint state laws"),
-        (
-            lambda saved: saved["joint_states"][0]["laws"][0].update(segments={}),
-            "where a list is required",
-        ),
     ],
     ids=[
         "state-without-laws",
         "states-object",
         "overrides-object",
         "law-number",
-        "segments-object",
     ],
 )
 def test_a_malformed_saved_file_is_refused_with_a_value_error(change, message):

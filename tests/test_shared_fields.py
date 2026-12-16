@@ -10,7 +10,6 @@ from catmodel.contracts.elicitation import Quantiles
 from catmodel.contracts.incident import (
     Alternative,
     IncidentLaw,
-    IncidentSegment,
     JointState,
     LawOverride,
     MarkKernel,
@@ -100,7 +99,6 @@ def test_a_subclass_that_is_not_frozen_is_refused():
         Alternative,
         ComponentAmountLaw,
         IncidentLaw,
-        IncidentSegment,
         JointState,
         LawOverride,
         MarkKernel,

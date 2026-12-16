@@ -15,26 +15,10 @@ from test_support.study import (
 )
 
 
-def test_response_cost_once_per_campaign_even_perfect_prevention():
-    study = _study(rate=2, response_cost=10)
-    plan = _plan(30000)
-    compiled = compile_incident_state(study, "low", "contained")
-    draw, unavailable, allocation = simulate_incident_state(
-        plan, compiled, response_sha256="a" * 64
-    )
-    assert not unavailable
-    assert isinstance(allocation.total_initiators, int)
-    assert draw.annual_losses["gross"].sum() == allocation.total_initiators * 10
-    assert np.mean(draw.annual_losses["gross"]) == pytest.approx(20, abs=0.4)
-    assert np.all(
-        draw.annual_losses["gross"] == draw.annual_losses["scenario::loss::gross"]
-    )
-
-
 def test_missing_composition_keeps_unique_gross_and_withholds_dependent_views():
     payload = encode_scientific(_study())
     for state in payload["joint_states"]:
-        outcome = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]
+        outcome = state["laws"][0]["kernel"]["outcome"]
         outcome.update(
             components=[], identified_gross_total=100, composition_complete=False
         )
@@ -46,43 +30,6 @@ def test_missing_composition_keeps_unique_gross_and_withholds_dependent_views():
     assert set(draw.annual_losses) == {"gross"}
     assert "welfare" in unavailable
     assert "scenario::loss::gross" in unavailable
-
-
-def test_initiation_gate_and_cluster_single_count_authority():
-    payload = encode_scientific(_study(rate=1))
-    state = payload["joint_states"][0]
-    state["laws"][0]["segments"][0]["initiation_probability"] = 0.2
-    study = setup_from_payload(payload)
-    compiled = compile_incident_state(study, "low")
-    draw, _, allocation = simulate_incident_state(
-        _plan(30000), compiled, response_sha256="a" * 64
-    )
-    assert isinstance(allocation.sampled_potential_members, int)
-    assert allocation.total_initiators == allocation.sampled_potential_members / 2
-    assert np.mean(draw.annual_losses["gross"]) == pytest.approx(40, abs=2)
-    assert np.all(draw.annual_losses["gross"] % 200 == 0)
-
-
-def test_authored_campaign_and_member_policy_occurrences_reach_financial_transform():
-    plan = _plan(1000).model_copy(update={"requested_views": ("gross", "financial")})
-    common = _financial_study("campaign")
-    split = _financial_study("member")
-    common_draw, _, allocation = simulate_incident_state(
-        plan, compile_incident_state(common, "low"), response_sha256="a" * 64
-    )
-    split_draw, _, _ = simulate_incident_state(
-        plan, compile_incident_state(split, "low"), response_sha256="a" * 64
-    )
-    assert isinstance(allocation.total_initiators, int)
-    # Two physical losses of 50: one policy occurrence pays 100 - 60; separate
-    # occurrences pay zero.
-    assert (
-        common_draw.annual_losses["financial"].sum() == allocation.total_initiators * 40
-    )
-    assert np.all(split_draw.annual_losses["financial"] == 0)
-    np.testing.assert_array_equal(
-        common_draw.annual_losses["gross"], split_draw.annual_losses["gross"]
-    )
 
 
 def test_finite_mean_infinite_variance_remains_point_available():
@@ -101,7 +48,7 @@ def test_finite_mean_infinite_variance_remains_point_available():
     }
 
 
-def test_common_oep_retains_empty_year_atom_and_physical_campaign_scope():
+def test_common_oep_retains_empty_year_atom_and_physical_incident_scope():
     study = _study(rate=1)
     plan = _plan(10000).model_copy(update={"requested_views": ("gross", "oep_gross")})
     draw, unavailable, _ = simulate_incident_state(
@@ -198,7 +145,7 @@ def test_collected_view_names_reduce_physical_scopes_before_annual_terms():
     payload = encode_scientific(_financial_study())
     payload["contracts"][0]["annual_limit"] = 5
     for state in payload["joint_states"]:
-        outcome = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]
+        outcome = state["laws"][0]["kernel"]["outcome"]
         outcome["components"][0]["contributor_ids"] = ["provider-a", "provider-b"]
     study = setup_from_payload(payload)
     plan = _plan(300).model_copy(
@@ -209,7 +156,7 @@ def test_collected_view_names_reduce_physical_scopes_before_annual_terms():
                 "scenario::loss::welfare",
                 "scenario::loss::net_resource_cost",
                 "provider_contribution",
-                "risk_unit::campaign::occurrence_net_financial",
+                "risk_unit::origin::occurrence_net_financial",
                 "financial",
             )
         }
@@ -232,7 +179,7 @@ def test_collected_view_names_reduce_physical_scopes_before_annual_terms():
         draw.annual_losses["provider_contribution"], 2 * gross
     )
     np.testing.assert_array_equal(
-        draw.annual_losses["risk_unit::campaign::occurrence_net_financial"], gross * 0.4
+        draw.annual_losses["risk_unit::origin::occurrence_net_financial"], gross * 0.4
     )
     assert np.all(draw.annual_losses["financial"] <= 5)
 
@@ -245,7 +192,7 @@ def test_native_payment_endpoints_are_exact_complete_joint_marks(mean, recovery_
             "requested_views": (
                 "gross",
                 "financial",
-                "risk_unit::campaign::occurrence_net_financial",
+                "risk_unit::origin::occurrence_net_financial",
             )
         }
     )
@@ -260,7 +207,7 @@ def test_native_payment_endpoints_are_exact_complete_joint_marks(mean, recovery_
         atol=0,
     )
     np.testing.assert_allclose(
-        draw.annual_losses["risk_unit::campaign::occurrence_net_financial"],
+        draw.annual_losses["risk_unit::origin::occurrence_net_financial"],
         mean * draw.annual_losses["gross"],
         rtol=1e-14,
         atol=0,
@@ -290,73 +237,6 @@ def test_native_random_payment_has_uniform_tail_support_and_zero_postscale_resto
     }
     assert np.all(draw.annual_losses["gross"] == 0)
     assert np.all(draw.annual_losses["financial"] == 0)
-
-
-def test_finite_large_population_is_thinned_before_member_work_admission():
-    payload = encode_scientific(
-        _study(rate=2, response_cost=10, unit_probability=1e-08)
-    )
-    for state in payload["joint_states"]:
-        state["laws"][0]["segments"][0]["kernel"]["cluster"]["support"][0]["count"] = (
-            100_000_000
-        )
-    study = setup_from_payload(payload)
-    plan = _plan(1000).model_copy(
-        update={"numerical_controls": {"max_campaign_members_per_year": 10}}
-    )
-    draw, unavailable, allocations = simulate_incident_state(
-        plan, compile_incident_state(study, "low"), response_sha256="a" * 64
-    )
-    assert not unavailable
-    assert np.mean(draw.annual_losses["gross"]) == pytest.approx(220, abs=25)
-    assert allocations.sampled_potential_members > 100_000_000
-    assert allocations.realized_member_work < 10000
-
-
-def test_exact_prevention_skips_unused_population_and_positive_work_is_bounded():
-    payload = encode_scientific(_study(rate=100, response_cost=10, unit_probability=0))
-    for state in payload["joint_states"]:
-        state["laws"][0]["segments"][0]["kernel"]["cluster"]["support"][0]["count"] = (
-            100_000_000
-        )
-    study = setup_from_payload(payload)
-    plan = _plan(1).model_copy(
-        update={
-            "numerical_controls": {
-                "max_campaign_members_per_year": 20,
-                # So the member allowance, not one campaign's, refuses.
-                "max_members_per_campaign": 10**9,
-            }
-        }
-    )
-    draw, unavailable, allocations = simulate_incident_state(
-        plan, compile_incident_state(study, "low"), response_sha256="a" * 64
-    )
-    assert not unavailable
-    assert allocations.realized_member_work == 0
-    assert draw.annual_losses["gross"].sum() == allocations.total_initiators * 10
-    payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "unit_probability"
-    ] = 1
-    positive = setup_from_payload(payload)
-    with pytest.raises(ValueError, match="max_campaign_members_per_year"):
-        simulate_incident_state(
-            plan, compile_incident_state(positive, "low"), response_sha256="a" * 64
-        )
-    one_campaign = plan.model_copy(
-        update={
-            "numerical_controls": {
-                **plan.numerical_controls,
-                "max_members_per_campaign": 1000,
-            }
-        }
-    )
-    with pytest.raises(ValueError, match="members exceed max_members_per_campaign"):
-        simulate_incident_state(
-            one_campaign,
-            compile_incident_state(positive, "low"),
-            response_sha256="a" * 64,
-        )
 
 
 @pytest.mark.parametrize("suffix", ["::gross", "::welfare", "::net_resource_cost"])

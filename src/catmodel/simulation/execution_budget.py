@@ -15,7 +15,6 @@ from catmodel.simulation.tail_gate import doubling_limits
 # How a refusal names the count each allowance bounds.
 _WORK_NAMES = {
     "vectorized_initiators": "individually drawn events",
-    "campaign_members": "campaign members",
 }
 
 

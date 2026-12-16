@@ -12,7 +12,7 @@
       "scale_id": "own_score",
       "quantity_definition": "Own entity score",
       "unit": "stipulated index points",
-      "reference_definition": "Zero is the rate reference",
+      "reference_definition": "Zero is the reference score",
       "measurement_protocol": "Openly stipulated fixture, not measurement."
     }
   ],
@@ -57,7 +57,7 @@
       "scenario_id": "scenario",
       "definition": "Unique test victims",
       "causal_qualification": "Complete origin-owned qualifying harm",
-      "initiating_unit": "campaign",
+      "initiating_unit": "incident",
       "terminal_unit": "victim",
       "severity_unit": "victim ultimate loss",
       "monetary_basis": "USD at study start before recovery",
@@ -100,78 +100,36 @@
           "origin_id": "origin",
           "scenario_id": "scenario",
           "entity_id": "model",
-          "reference_annual_rate": 1.0,
+          "reference_annual_rate": 1,
           "count_family": "poisson",
           "count_variance_to_mean": 1.0,
-          "response": {
-            "domain": "local_entity_state",
-            "interpolation": "log",
-            "extrapolation": "last_slope",
-            "points": [
-              {
-                "value": 0.0,
-                "multiplier": 1.0
-              },
-              {
-                "value": 1.0,
-                "multiplier": 4.0
-              }
-            ],
-            "held_fixed": "Exposure, qualification and complete mark law held fixed."
-          },
-          "segments": [
-            {
-              "start": 0.0,
-              "end": 1.0,
-              "reference_exposure_share": 1.0,
-              "initiation_probability": 1.0,
-              "kernel": {
-                "cluster": {
-                  "family": "finite",
-                  "support": [
-                    {
-                      "count": 1,
-                      "probability": 1.0
-                    }
-                  ]
-                },
-                "shared_probability": 1.0,
-                "unit_probability": 1.0,
-                "member_outcomes": [
-                  {
-                    "probability": 1.0,
-                    "components": [
-                      {
-                        "component_id": "victim_harm",
-                        "bearer_id": "victim",
-                        "nature": "resource_cost",
-                        "contributor_ids": [
-                          "model"
-                        ],
-                        "lab_loss_weights": {
-                          "lab": 0.4
-                        },
-                        "scenario_ids": [
-                          "scenario"
-                        ],
-                        "amount": 10.0,
-                        "rank_scope": "member",
-                        "multiplier": 1.0,
-                        "post_multiplier": 1.0
-                      }
-                    ],
-                    "composition_complete": true,
-                    "overlap_resolved": true
-                  }
-                ],
-                "gate_meaning": "No extra qualification in this fully scoped fixture.",
-                "selection_assumption": "Complete fixed selected population.",
-                "displacement_assumption": "No displacement in this declared fixture."
-              }
+          "qualification_assumption": "Annual count of qualifying incidents at the stipulated ECI.",
+          "anchor_score": 0,
+          "kernel": {
+            "outcome": {
+              "components": [
+                {
+                  "component_id": "victim_harm",
+                  "bearer_id": "victim",
+                  "nature": "resource_cost",
+                  "contributor_ids": [
+                    "model"
+                  ],
+                  "lab_loss_weights": {
+                    "lab": 0.4
+                  },
+                  "scenario_ids": [
+                    "scenario"
+                  ],
+                  "amount": 10.0,
+                  "multiplier": 1.0,
+                  "post_multiplier": 1.0
+                }
+              ],
+              "composition_complete": true,
+              "overlap_resolved": true
             }
-          ],
-          "input_stage": "qualified_initiator",
-          "qualification_assumption": "Already qualifying origins; no second narrative gate."
+          }
         }
       ]
     },
@@ -205,78 +163,36 @@
           "origin_id": "origin",
           "scenario_id": "scenario",
           "entity_id": "model",
-          "reference_annual_rate": 2.0,
+          "reference_annual_rate": 2,
           "count_family": "poisson",
           "count_variance_to_mean": 1.0,
-          "response": {
-            "domain": "local_entity_state",
-            "interpolation": "log",
-            "extrapolation": "last_slope",
-            "points": [
-              {
-                "value": 0.0,
-                "multiplier": 1.0
-              },
-              {
-                "value": 1.0,
-                "multiplier": 4.0
-              }
-            ],
-            "held_fixed": "Exposure, qualification and complete mark law held fixed."
-          },
-          "segments": [
-            {
-              "start": 0.0,
-              "end": 1.0,
-              "reference_exposure_share": 1.0,
-              "initiation_probability": 1.0,
-              "kernel": {
-                "cluster": {
-                  "family": "finite",
-                  "support": [
-                    {
-                      "count": 1,
-                      "probability": 1.0
-                    }
-                  ]
-                },
-                "shared_probability": 1.0,
-                "unit_probability": 1.0,
-                "member_outcomes": [
-                  {
-                    "probability": 1.0,
-                    "components": [
-                      {
-                        "component_id": "victim_harm",
-                        "bearer_id": "victim",
-                        "nature": "resource_cost",
-                        "contributor_ids": [
-                          "model"
-                        ],
-                        "lab_loss_weights": {
-                          "lab": 0.4
-                        },
-                        "scenario_ids": [
-                          "scenario"
-                        ],
-                        "amount": 10.0,
-                        "rank_scope": "member",
-                        "multiplier": 1.0,
-                        "post_multiplier": 1.0
-                      }
-                    ],
-                    "composition_complete": true,
-                    "overlap_resolved": true
-                  }
-                ],
-                "gate_meaning": "No extra qualification in this fully scoped fixture.",
-                "selection_assumption": "Complete fixed selected population.",
-                "displacement_assumption": "No displacement in this declared fixture."
-              }
+          "qualification_assumption": "Annual count of qualifying incidents at the stipulated ECI.",
+          "anchor_score": 0,
+          "kernel": {
+            "outcome": {
+              "components": [
+                {
+                  "component_id": "victim_harm",
+                  "bearer_id": "victim",
+                  "nature": "resource_cost",
+                  "contributor_ids": [
+                    "model"
+                  ],
+                  "lab_loss_weights": {
+                    "lab": 0.4
+                  },
+                  "scenario_ids": [
+                    "scenario"
+                  ],
+                  "amount": 10.0,
+                  "multiplier": 1.0,
+                  "post_multiplier": 1.0
+                }
+              ],
+              "composition_complete": true,
+              "overlap_resolved": true
             }
-          ],
-          "input_stage": "qualified_initiator",
-          "qualification_assumption": "Already qualifying origins; no second narrative gate."
+          }
         }
       ]
     },
@@ -310,78 +226,36 @@
           "origin_id": "origin",
           "scenario_id": "scenario",
           "entity_id": "model",
-          "reference_annual_rate": 1.0,
+          "reference_annual_rate": 4,
           "count_family": "poisson",
           "count_variance_to_mean": 1.0,
-          "response": {
-            "domain": "local_entity_state",
-            "interpolation": "log",
-            "extrapolation": "last_slope",
-            "points": [
-              {
-                "value": 0.0,
-                "multiplier": 1.0
-              },
-              {
-                "value": 1.0,
-                "multiplier": 4.0
-              }
-            ],
-            "held_fixed": "Exposure, qualification and complete mark law held fixed."
-          },
-          "segments": [
-            {
-              "start": 0.0,
-              "end": 1.0,
-              "reference_exposure_share": 1.0,
-              "initiation_probability": 1.0,
-              "kernel": {
-                "cluster": {
-                  "family": "finite",
-                  "support": [
-                    {
-                      "count": 1,
-                      "probability": 1.0
-                    }
-                  ]
-                },
-                "shared_probability": 1.0,
-                "unit_probability": 1.0,
-                "member_outcomes": [
-                  {
-                    "probability": 1.0,
-                    "components": [
-                      {
-                        "component_id": "victim_harm",
-                        "bearer_id": "victim",
-                        "nature": "resource_cost",
-                        "contributor_ids": [
-                          "model"
-                        ],
-                        "lab_loss_weights": {
-                          "lab": 0.4
-                        },
-                        "scenario_ids": [
-                          "scenario"
-                        ],
-                        "amount": 10.0,
-                        "rank_scope": "member",
-                        "multiplier": 1.0,
-                        "post_multiplier": 1.0
-                      }
-                    ],
-                    "composition_complete": true,
-                    "overlap_resolved": true
-                  }
-                ],
-                "gate_meaning": "No extra qualification in this fully scoped fixture.",
-                "selection_assumption": "Complete fixed selected population.",
-                "displacement_assumption": "No displacement in this declared fixture."
-              }
+          "qualification_assumption": "Annual count of qualifying incidents at the stipulated ECI.",
+          "anchor_score": 1,
+          "kernel": {
+            "outcome": {
+              "components": [
+                {
+                  "component_id": "victim_harm",
+                  "bearer_id": "victim",
+                  "nature": "resource_cost",
+                  "contributor_ids": [
+                    "model"
+                  ],
+                  "lab_loss_weights": {
+                    "lab": 0.4
+                  },
+                  "scenario_ids": [
+                    "scenario"
+                  ],
+                  "amount": 10.0,
+                  "multiplier": 1.0,
+                  "post_multiplier": 1.0
+                }
+              ],
+              "composition_complete": true,
+              "overlap_resolved": true
             }
-          ],
-          "input_stage": "qualified_initiator",
-          "qualification_assumption": "Already qualifying origins; no second narrative gate."
+          }
         }
       ]
     },
@@ -415,78 +289,36 @@
           "origin_id": "origin",
           "scenario_id": "scenario",
           "entity_id": "model",
-          "reference_annual_rate": 2.0,
+          "reference_annual_rate": 8,
           "count_family": "poisson",
           "count_variance_to_mean": 1.0,
-          "response": {
-            "domain": "local_entity_state",
-            "interpolation": "log",
-            "extrapolation": "last_slope",
-            "points": [
-              {
-                "value": 0.0,
-                "multiplier": 1.0
-              },
-              {
-                "value": 1.0,
-                "multiplier": 4.0
-              }
-            ],
-            "held_fixed": "Exposure, qualification and complete mark law held fixed."
-          },
-          "segments": [
-            {
-              "start": 0.0,
-              "end": 1.0,
-              "reference_exposure_share": 1.0,
-              "initiation_probability": 1.0,
-              "kernel": {
-                "cluster": {
-                  "family": "finite",
-                  "support": [
-                    {
-                      "count": 1,
-                      "probability": 1.0
-                    }
-                  ]
-                },
-                "shared_probability": 1.0,
-                "unit_probability": 1.0,
-                "member_outcomes": [
-                  {
-                    "probability": 1.0,
-                    "components": [
-                      {
-                        "component_id": "victim_harm",
-                        "bearer_id": "victim",
-                        "nature": "resource_cost",
-                        "contributor_ids": [
-                          "model"
-                        ],
-                        "lab_loss_weights": {
-                          "lab": 0.4
-                        },
-                        "scenario_ids": [
-                          "scenario"
-                        ],
-                        "amount": 10.0,
-                        "rank_scope": "member",
-                        "multiplier": 1.0,
-                        "post_multiplier": 1.0
-                      }
-                    ],
-                    "composition_complete": true,
-                    "overlap_resolved": true
-                  }
-                ],
-                "gate_meaning": "No extra qualification in this fully scoped fixture.",
-                "selection_assumption": "Complete fixed selected population.",
-                "displacement_assumption": "No displacement in this declared fixture."
-              }
+          "qualification_assumption": "Annual count of qualifying incidents at the stipulated ECI.",
+          "anchor_score": 1,
+          "kernel": {
+            "outcome": {
+              "components": [
+                {
+                  "component_id": "victim_harm",
+                  "bearer_id": "victim",
+                  "nature": "resource_cost",
+                  "contributor_ids": [
+                    "model"
+                  ],
+                  "lab_loss_weights": {
+                    "lab": 0.4
+                  },
+                  "scenario_ids": [
+                    "scenario"
+                  ],
+                  "amount": 10.0,
+                  "multiplier": 1.0,
+                  "post_multiplier": 1.0
+                }
+              ],
+              "composition_complete": true,
+              "overlap_resolved": true
             }
-          ],
-          "input_stage": "qualified_initiator",
-          "qualification_assumption": "Already qualifying origins; no second narrative gate."
+          }
         }
       ]
     },
@@ -520,78 +352,36 @@
           "origin_id": "origin",
           "scenario_id": "scenario",
           "entity_id": "model",
-          "reference_annual_rate": 1.0,
+          "reference_annual_rate": 16,
           "count_family": "poisson",
           "count_variance_to_mean": 1.0,
-          "response": {
-            "domain": "local_entity_state",
-            "interpolation": "log",
-            "extrapolation": "last_slope",
-            "points": [
-              {
-                "value": 0.0,
-                "multiplier": 1.0
-              },
-              {
-                "value": 1.0,
-                "multiplier": 4.0
-              }
-            ],
-            "held_fixed": "Exposure, qualification and complete mark law held fixed."
-          },
-          "segments": [
-            {
-              "start": 0.0,
-              "end": 1.0,
-              "reference_exposure_share": 1.0,
-              "initiation_probability": 1.0,
-              "kernel": {
-                "cluster": {
-                  "family": "finite",
-                  "support": [
-                    {
-                      "count": 1,
-                      "probability": 1.0
-                    }
-                  ]
-                },
-                "shared_probability": 1.0,
-                "unit_probability": 1.0,
-                "member_outcomes": [
-                  {
-                    "probability": 1.0,
-                    "components": [
-                      {
-                        "component_id": "victim_harm",
-                        "bearer_id": "victim",
-                        "nature": "resource_cost",
-                        "contributor_ids": [
-                          "model"
-                        ],
-                        "lab_loss_weights": {
-                          "lab": 0.4
-                        },
-                        "scenario_ids": [
-                          "scenario"
-                        ],
-                        "amount": 10.0,
-                        "rank_scope": "member",
-                        "multiplier": 1.0,
-                        "post_multiplier": 1.0
-                      }
-                    ],
-                    "composition_complete": true,
-                    "overlap_resolved": true
-                  }
-                ],
-                "gate_meaning": "No extra qualification in this fully scoped fixture.",
-                "selection_assumption": "Complete fixed selected population.",
-                "displacement_assumption": "No displacement in this declared fixture."
-              }
+          "qualification_assumption": "Annual count of qualifying incidents at the stipulated ECI.",
+          "anchor_score": 2,
+          "kernel": {
+            "outcome": {
+              "components": [
+                {
+                  "component_id": "victim_harm",
+                  "bearer_id": "victim",
+                  "nature": "resource_cost",
+                  "contributor_ids": [
+                    "model"
+                  ],
+                  "lab_loss_weights": {
+                    "lab": 0.4
+                  },
+                  "scenario_ids": [
+                    "scenario"
+                  ],
+                  "amount": 10.0,
+                  "multiplier": 1.0,
+                  "post_multiplier": 1.0
+                }
+              ],
+              "composition_complete": true,
+              "overlap_resolved": true
             }
-          ],
-          "input_stage": "qualified_initiator",
-          "qualification_assumption": "Already qualifying origins; no second narrative gate."
+          }
         }
       ]
     },
@@ -625,78 +415,36 @@
           "origin_id": "origin",
           "scenario_id": "scenario",
           "entity_id": "model",
-          "reference_annual_rate": 2.0,
+          "reference_annual_rate": 32,
           "count_family": "poisson",
           "count_variance_to_mean": 1.0,
-          "response": {
-            "domain": "local_entity_state",
-            "interpolation": "log",
-            "extrapolation": "last_slope",
-            "points": [
-              {
-                "value": 0.0,
-                "multiplier": 1.0
-              },
-              {
-                "value": 1.0,
-                "multiplier": 4.0
-              }
-            ],
-            "held_fixed": "Exposure, qualification and complete mark law held fixed."
-          },
-          "segments": [
-            {
-              "start": 0.0,
-              "end": 1.0,
-              "reference_exposure_share": 1.0,
-              "initiation_probability": 1.0,
-              "kernel": {
-                "cluster": {
-                  "family": "finite",
-                  "support": [
-                    {
-                      "count": 1,
-                      "probability": 1.0
-                    }
-                  ]
-                },
-                "shared_probability": 1.0,
-                "unit_probability": 1.0,
-                "member_outcomes": [
-                  {
-                    "probability": 1.0,
-                    "components": [
-                      {
-                        "component_id": "victim_harm",
-                        "bearer_id": "victim",
-                        "nature": "resource_cost",
-                        "contributor_ids": [
-                          "model"
-                        ],
-                        "lab_loss_weights": {
-                          "lab": 0.4
-                        },
-                        "scenario_ids": [
-                          "scenario"
-                        ],
-                        "amount": 10.0,
-                        "rank_scope": "member",
-                        "multiplier": 1.0,
-                        "post_multiplier": 1.0
-                      }
-                    ],
-                    "composition_complete": true,
-                    "overlap_resolved": true
-                  }
-                ],
-                "gate_meaning": "No extra qualification in this fully scoped fixture.",
-                "selection_assumption": "Complete fixed selected population.",
-                "displacement_assumption": "No displacement in this declared fixture."
-              }
+          "qualification_assumption": "Annual count of qualifying incidents at the stipulated ECI.",
+          "anchor_score": 2,
+          "kernel": {
+            "outcome": {
+              "components": [
+                {
+                  "component_id": "victim_harm",
+                  "bearer_id": "victim",
+                  "nature": "resource_cost",
+                  "contributor_ids": [
+                    "model"
+                  ],
+                  "lab_loss_weights": {
+                    "lab": 0.4
+                  },
+                  "scenario_ids": [
+                    "scenario"
+                  ],
+                  "amount": 10.0,
+                  "multiplier": 1.0,
+                  "post_multiplier": 1.0
+                }
+              ],
+              "composition_complete": true,
+              "overlap_resolved": true
             }
-          ],
-          "input_stage": "qualified_initiator",
-          "qualification_assumption": "Already qualifying origins; no second narrative gate."
+          }
         }
       ]
     }

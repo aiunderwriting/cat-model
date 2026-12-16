@@ -185,17 +185,11 @@ The base law and the forecast alternatives are integrated on the same collected 
 
 Fejér's rule with `n` nodes contains the rule with `(n − 1)/2` nodes, and the sensitivity summary reports each integrated arm's EAL under both. The difference indicates the coarser rule's error and bounds neither rule's. Its indicator is `uninformative` when one node carries more than 95% of the embedded rule's weight, and `exact` for the no-progress point mass.
 
-No capability response is extrapolated without a bound. A fixed-anchor instrument's anchors must cover its integer range, and authored `LocalResponse` curves with `extrapolation: last_slope` continue the top slope for one top-anchor spacing and are flat beyond (`LAST_SLOPE_CAP_SPACINGS`).
+Fixed-anchor instruments cover their full integer range. Import interpolates answers only between anchors and binds each resulting law to its score. A public trajectory has its own annual law.
 
 ## Event populations and frequency
 
-In authored setups (`catmodel setup build`) the count is conditional Poisson with cluster, member and component marks:
-
-```text
-Λ = λ·Σ_j e_j·q_j·(1/|T_j|) ∫_{T_j} response(c(t)) dt
-```
-
-with reference rate λ, exposure segments `T_j` with shares `e_j` and initiation gates `q_j`, and a capability response curve. In contextual setups all but λ are one: respondents state already-qualifying counts.
+For a given state and parameter rank, incidents arrive at a constant rate throughout the study year. The rate counts qualifying incidents. Each incident has one outcome, which may include several loss components. The count is Poisson in the main pipeline. The `count_family` comparison uses a negative binomial with the same mean and a fixed variance-to-mean ratio.
 
 **Direct count.** Every scenario's frequency is the expected annual count of its terminal incidents ([loss taxonomy](#loss-taxonomy)). The direct question asks for p5–p95 of the respondent's uncertainty about it. A missing law is never read as zero.
 

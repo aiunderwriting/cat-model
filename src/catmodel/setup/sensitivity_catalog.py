@@ -391,7 +391,7 @@ UNAVAILABLE_ASSUMPTION_SENSITIVITIES: Mapping[str, str] = {
     "ACC-LAB-ANNUAL-BUSINESS-LOSS": "A business loss that rises with the year's incident count, or a per-incident business loss, needs a new question and new captures. Only public-study setups that select them generate the provider-only bound and the lab-cap alternatives.",
     "ACC-SCOPE": "No loading for unmodeled populations or excluded harms is implemented; omitted scope is disclosed, not quantified.",
     "OBS-ECI-SUFFICIENCY": "A second capability coordinate requires an observable series, a forecast and new paired captures.",
-    "OBS-RESPONSE-FORM": "No route generates response-form alternatives; an authored setup declares its own as alternative arms.",
+    "OBS-RESPONSE-FORM": "The engine cannot run response-curve alternatives. Fixed-anchor studies interpolate answers only within the elicited range.",
     "OBS-CONTEXT-CONTINUATION": "A wider anchor hull or a continuation beyond it changes the frozen question and requires a separately collected instrument.",
     "OBS-CAUSAL": "A reference-held response needs new paired captures on a held trajectory; respondent repeatability, framing and held-out diagnostics have no collection protocol.",
     "POOL-PCHIP": "Fixed-anchor contextual setups execute only their reference arm, so only public-study setups generate the tail-width arms; global lognormal parameter-law fits are not implemented.",

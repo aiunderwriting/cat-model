@@ -41,19 +41,12 @@ def test_budget_uses_each_arms_frozen_support_and_simulation_count():
 
 
 def test_each_work_limit_is_its_allowance_per_year_times_the_years():
-    allowances = work_allowances({"max_campaign_members_per_year": 7})
-    # Every allowance the plan omits takes its own default.
-    assert allowances == {
-        "max_vectorized_events_per_year": 50_000,
-        "max_campaign_members_per_year": 7,
-    }
-    assert work_limits(allowances, 3) == {
-        "vectorized_initiators": 150_000,
-        "campaign_members": 21,
-    }
+    assert work_allowances({}) == {"max_vectorized_events_per_year": 50_000}
+    allowances = work_allowances({"max_vectorized_events_per_year": 7})
+    assert work_limits(allowances, 3) == {"vectorized_initiators": 21}
     for value in (0, 1.5, True, None):
         with pytest.raises(ValueError, match="must be a positive integer"):
-            work_allowances({"max_campaign_members_per_year": value})
+            work_allowances({"max_vectorized_events_per_year": value})
 
 
 @pytest.mark.parametrize("arm", [False, True], ids=["plan", "arm"])
@@ -88,8 +81,6 @@ def _with_controls(controls, arm, **fields):
     "control",
     [
         "max_vectorized_events_per_year",
-        "max_campaign_members_per_year",
-        "max_members_per_campaign",
         "event_batch_size",
     ],
 )
@@ -159,14 +150,14 @@ def test_each_arm_reports_its_states_work_limits_at_its_largest_years():
             "required_arms": ("reference", "contained"),
             "required_state_ids_by_arm": {"contained": ("a",)},
             "numerical_controls": {
-                "max_campaign_members_per_year": 3,
+                "max_vectorized_events_per_year": 3,
                 "tail_gate": {
                     "max_reference_state_years": 80,
                     "max_comparison_state_years": 80,
                 },
             },
             "numerical_controls_by_arm": {
-                "contained": {"max_campaign_members_per_year": 5}
+                "contained": {"max_vectorized_events_per_year": 5}
             },
         }
     )
@@ -179,6 +170,6 @@ def test_each_arm_reports_its_states_work_limits_at_its_largest_years():
         budget["by_arm"][arm]["max_work_per_state"]
         for arm in ("reference", "contained")
     ] == [
-        {"vectorized_initiators": 2_000_000, "campaign_members": 120},
-        {"vectorized_initiators": 4_000_000, "campaign_members": 400},
+        {"vectorized_initiators": 120},
+        {"vectorized_initiators": 400},
     ]

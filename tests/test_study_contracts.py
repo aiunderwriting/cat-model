@@ -4,7 +4,6 @@ import pytest
 from pydantic import ValidationError
 
 from catmodel.contracts.incident import (
-    ClusterCount,
     ExecutionPlan,
     parse_scenario_view,
 )
@@ -27,44 +26,6 @@ def test_initiating_origin_has_one_count_authority() -> None:
     payload["joint_states"][0]["laws"] *= 2
     with pytest.raises(ValidationError, match="initiating origin IDs must be unique"):
         setup_from_payload(payload)
-
-
-def test_qualified_initiation_does_not_repeat_the_gate() -> None:
-    payload = study_payload()
-    payload["joint_states"][0]["laws"][0]["segments"][0]["initiation_probability"] = 0.5
-    with pytest.raises(ValidationError, match="repeat initiation qualification"):
-        setup_from_payload(payload)
-
-
-def test_finite_cluster_retains_real_support() -> None:
-    cluster = ClusterCount.model_validate(
-        {
-            "family": "finite",
-            "support": [
-                {"count": 0, "probability": 0.25},
-                {"count": 4, "probability": 0.75},
-            ],
-        }
-    )
-    assert cluster.expected_count() == 3
-    with pytest.raises(ValidationError, match="sum to one"):
-        ClusterCount.model_validate(
-            {"family": "finite", "support": [{"count": 2, "probability": 0.5}]}
-        )
-    with pytest.raises(ValidationError, match="complete support"):
-        ClusterCount.model_validate({"family": "finite"})
-
-
-@pytest.mark.parametrize(
-    "cluster",
-    [
-        {"family": "geometric", "mean": 2},
-        {"family": "finite", "support": [{"count": 1, "probability": 1}], "mean": 1},
-    ],
-)
-def test_cluster_counts_are_finite_supports_only(cluster) -> None:
-    with pytest.raises(ValidationError):
-        ClusterCount.model_validate(cluster)
 
 
 def test_plan_freezes_all_required_comparison_arms() -> None:
@@ -216,26 +177,13 @@ def test_deployment_cannot_silently_bind_to_lab_frontier() -> None:
         setup_from_payload(payload)
 
 
-def test_fixed_vmr_is_not_silently_used_as_literal_thinning() -> None:
-    payload = study_payload()
-    law = payload["joint_states"][0]["laws"][0]
-    law.update(
-        count_family="negative_binomial",
-        count_variance_to_mean=2,
-        input_stage="attempted_initiator",
-    )
-    law["segments"][0]["initiation_probability"] = 0.5
-    with pytest.raises(ValidationError, match="final qualified annual count"):
-        setup_from_payload(payload)
-
-
 def test_native_severity_and_stipulated_frequency_share_the_neutral_law() -> None:
     from scipy.stats import lognorm
 
     payload = study_payload()
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component.pop("amount")
     knots = dict(
         zip(
@@ -260,13 +208,7 @@ def test_native_severity_and_stipulated_frequency_share_the_neutral_law() -> Non
     )
     study = setup_from_payload(payload)
     assert (
-        study.joint_states[0]
-        .laws[0]
-        .segments[0]
-        .kernel.member_outcomes[0]
-        .components[0]
-        .severity
-        is not None
+        study.joint_states[0].laws[0].kernel.outcome.components[0].severity is not None
     )
 
 
@@ -288,40 +230,19 @@ def test_frozen_staged_rules_only_admit_executable_rules() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "scope", ["member", "campaign", "joint_member", "joint_campaign"]
-)
-def test_partial_financial_mapping_keeps_physical_law_and_complete_claim_is_strict(
-    scope,
-):
+def test_partial_financial_mapping_keeps_physical_law_and_complete_claim_is_strict():
     payload = study_payload()
     payload["contracts"] = [
         {"contract_id": "policy", "contract_year": "2027", "entity_id": "model"}
     ]
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    member = kernel["member_outcomes"][0]
-    if scope.startswith("joint_"):
-        kernel.update(
-            cluster=None,
-            member_outcomes=[],
-            explicit_joint_members=[{"probability": 1, "members": [member]}],
-        )
-    campaign = scope.endswith("campaign")
-    target = (
-        kernel["explicit_joint_members"][0]
-        if scope == "joint_campaign"
-        else kernel
-        if campaign
-        else member
-    )
-    prefix = "campaign_" if campaign else ""
-    target.update(
+    kernel = payload["joint_states"][0]["laws"][0]["kernel"]
+    member = kernel["outcome"]
+    member.update(
         {
-            prefix + "components": deepcopy(member["components"]),
-            prefix + "obligations": [
+            "obligations": [
                 {"component_id": "victim_harm", "entity_id": "model", "fraction": 1}
             ],
-            prefix + "memberships": [
+            "memberships": [
                 {
                     "component_id": "victim_harm",
                     "contract_id": "policy",
@@ -329,11 +250,11 @@ def test_partial_financial_mapping_keeps_physical_law_and_complete_claim_is_stri
                     "eligible": True,
                 }
             ],
-            prefix + "financial_mapping_complete": False,
+            "financial_mapping_complete": False,
         }
     )
     setup_from_payload(payload)
-    target[prefix + "financial_mapping_complete"] = True
+    member["financial_mapping_complete"] = True
     with pytest.raises(
         ValidationError, match="separate explicit obligation and payment"
     ):

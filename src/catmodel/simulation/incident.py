@@ -1,14 +1,6 @@
-"""Compile complete conditional paths into integrated marked incident laws.
+"""Compile the incident laws of a joint state.
 
-A joint state's laws are compiled along its entity paths before anything is
-simulated or integrated. Compilation works out each origin's expected annual
-count, the ``Lambda`` of methodology.md, "Event populations and frequency"::
-
-    Lambda = lambda * sum_j e_j * q_j * (1/|T_j|) * int_{T_j} response(c(t)) dt
-
-``_integrate_local_response`` evaluates the integral exactly on each piece of
-the path and response curve, and ``_compile_incident`` sums the segments into
-a ``CompiledIncident``. ``compile_incident_state`` then checks each law
+``compile_incident_state`` checks each law at its entity's coordinate and
 against its population's qualifying threshold and report populations, and
 gives the state its identity digests and the accounting basis of each view
 (``CompiledIncidentState``). The simulation
@@ -20,11 +12,10 @@ from __future__ import annotations
 
 import math
 import weakref
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
-from itertools import pairwise
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from catmodel.contracts.components import (
     AnnualLabLossLaw,
@@ -33,58 +24,23 @@ from catmodel.contracts.components import (
     component_amount_lower_support,
 )
 from catmodel.contracts.incident import (
-    LAST_SLOPE_CAP_SPACINGS,
     EntityPath,
     IncidentLaw,
     JointMarkOutcome,
     JointState,
-    LocalResponse,
     MarkKernel,
     ParameterRankLaw,
     Population,
     ReportPopulationBinding,
-    last_slope_cap,
 )
 from catmodel.contracts.run_setup import RunSetup
 from catmodel.economic_loss import LAB_LOSS_BASIS
 from catmodel.hashing import canonical_json_sha256
-from catmodel.probability.numerics import positive_product_ratio
-
-if TYPE_CHECKING:
-    from catmodel.contracts.run_setup import RunSetup
-
-
-@dataclass(frozen=True, slots=True)
-class CompiledMarkSegment:
-    """One exposure segment of a law, its rate integrated along the path.
-
-    ``integrated_rate`` is the segment's term of the expected annual count,
-    ``lambda * e_j * q_j * (1/|T_j|)`` times the integral of the response over
-    ``T_j``. ``weight`` is its share of the origin's annual rate: the
-    probability that one of the origin's incidents began in this segment and
-    takes its ``kernel`` as its mark.
-    """
-
-    start: float
-    end: float
-    integrated_rate: float
-    weight: float
-    kernel: MarkKernel
-    source_public_status: str | None = None
-    source_model_id: str | None = None
-    source_model_revision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CompiledIncident:
-    """One origin's incident law compiled along its entity's path.
-
-    ``annual_rate`` is the expected annual count ``Lambda`` (methodology.md,
-    "Event populations and frequency"), the sum of the segments' integrated
-    rates. The year's count ``N`` is Poisson or negative binomial around it
-    (``count_family``, ``count_variance_to_mean``), and each incident takes
-    the mark of one segment, chosen by weight.
-    """
+    """One origin's count law, outcome and lab losses for the study year."""
 
     origin_id: str
     scenario_id: str
@@ -92,11 +48,32 @@ class CompiledIncident:
     annual_rate: float
     count_family: str
     count_variance_to_mean: float
-    segments: tuple[CompiledMarkSegment, ...]
+    kernel: MarkKernel
+    source_public_status: str | None = None
+    source_model_id: str | None = None
+    source_model_revision: str | None = None
     # Read at a fresh rank each simulated year; ``annual_rate`` is its mean.
     parameter_rank: ParameterRankLaw | None = None
     # Drawn once per simulated year whose count is at least one.
     annual_lab_losses: tuple[AnnualLabLossLaw, ...] = ()
+
+    @classmethod
+    def from_law(cls, law: IncidentLaw) -> CompiledIncident:
+        """The inputs shared by the annual simulation and analytic means."""
+        return cls(
+            origin_id=law.origin_id,
+            scenario_id=law.scenario_id,
+            entity_id=law.entity_id,
+            annual_rate=law.reference_annual_rate,
+            count_family=law.count_family,
+            count_variance_to_mean=law.count_variance_to_mean,
+            kernel=law.kernel,
+            source_public_status=law.source_public_status,
+            source_model_id=law.source_model_id,
+            source_model_revision=law.source_model_revision,
+            parameter_rank=law.parameter_rank,
+            annual_lab_losses=law.annual_lab_losses,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,27 +233,13 @@ def declared_view_identifiers(setup: RunSetup) -> dict[str, frozenset[str]]:
         """Add one encoded law's origin and its components' bearers,
         contributors and attributed providers."""
         identifiers["risk_unit"].add(law["origin_id"])
-        for segment in law["segments"]:
-            kernel = segment["kernel"]
-            components = list(kernel.get("campaign_components") or ())
-            outcomes = list(kernel.get("member_outcomes") or ())
-            for branch in kernel.get("explicit_joint_members") or ():
-                components.extend(branch.get("campaign_components") or ())
-                outcomes.extend(branch.get("members") or ())
-            components.extend(
-                component
-                for outcome in outcomes
-                for component in outcome.get("components") or ()
+        for component in law["kernel"]["outcome"].get("components", ()):
+            if component.get("bearer_id") is not None:
+                identifiers["bearer"].add(component["bearer_id"])
+            identifiers["contributor"].update(component.get("contributor_ids") or ())
+            identifiers["attribution"].update(
+                component.get("attribution_weights") or ()
             )
-            for component in components:
-                if component.get("bearer_id") is not None:
-                    identifiers["bearer"].add(component["bearer_id"])
-                identifiers["contributor"].update(
-                    component.get("contributor_ids") or ()
-                )
-                identifiers["attribution"].update(
-                    component.get("attribution_weights") or ()
-                )
 
     for state in setup.joint_states:
         for law in state.laws:
@@ -285,378 +248,6 @@ def declared_view_identifiers(setup: RunSetup) -> dict[str, frozenset[str]]:
         for override in setup.overrides.inline(alternative_id):
             declare(override["law"])
     return {category: frozenset(values) for category, values in identifiers.items()}
-
-
-def _coordinate_difference(left: float, right: float) -> tuple[float, int]:
-    """Represent a finite-coordinate difference without overflowing its span."""
-    exponent = max(
-        (math.frexp(value)[1] for value in (left, right) if value != 0),
-        default=0,
-    )
-    return math.ldexp(left, -exponent) - math.ldexp(right, -exponent), exponent
-
-
-def _scaled_coordinate_ratio(
-    factor: float, numerator: tuple[float, int], denominator: tuple[float, int]
-) -> float:
-    """Apply a coordinate ratio before rounding the resulting ordinate.
-
-    ``numerator`` and ``denominator`` are differences as
-    ``_coordinate_difference`` represents them; the result is ``factor *
-    numerator / denominator``, infinite where it overflows.
-    """
-    factor_part, factor_power = math.frexp(factor)
-    numerator_part, numerator_power = math.frexp(numerator[0])
-    denominator_part, denominator_power = math.frexp(denominator[0])
-    try:
-        return math.ldexp(
-            factor_part * numerator_part / denominator_part,
-            factor_power
-            + numerator_power
-            + numerator[1]
-            - denominator_power
-            - denominator[1],
-        )
-    except OverflowError:
-        return math.copysign(math.inf, factor_part * numerator_part / denominator_part)
-
-
-def _path_relative_value(
-    path: EntityPath, time: float, anchor: float
-) -> tuple[float, int]:
-    """The path's coordinate at ``time`` less ``anchor``, as
-    ``_coordinate_difference`` represents it.
-
-    A step path holds its left knot's value until the next knot; a linear
-    path interpolates between knots. Time 1 reads the last knot.
-    """
-    if time == 1:
-        return _coordinate_difference(path.knots[-1].value, anchor)
-    for left, right in pairwise(path.knots):
-        if left.time <= time < right.time:
-            relative = _coordinate_difference(left.value, anchor)
-            if path.interpolation == "step" or time == left.time:
-                return relative
-            end_relative = _coordinate_difference(right.value, anchor)
-            exponent = max(
-                (power for part, power in (relative, end_relative) if part != 0),
-                default=0,
-            )
-            fraction = (time - left.time) / (right.time - left.time)
-            return (
-                math.fsum(
-                    (
-                        (1 - fraction)
-                        * math.ldexp(relative[0], relative[1] - exponent),
-                        fraction
-                        * math.ldexp(end_relative[0], end_relative[1] - exponent),
-                    )
-                ),
-                exponent,
-            )
-    raise ValueError("path evaluation lies outside the study period")
-
-
-type _ResponseChange = tuple[float, tuple[float, int]]
-"""A response piece's rise in ordinate and the coordinate span it rises over
-(``_coordinate_difference``)."""
-
-
-def _response_coefficients(
-    response: LocalResponse, path: EntityPath, time: float
-) -> tuple[float, float, _ResponseChange | None]:
-    """The affine piece of the response that holds at the path's coordinate
-    at ``time``.
-
-    Returns ``(anchor, ordinate, change)``. The ordinate is the multiplier,
-    or its logarithm under log interpolation. At coordinate ``x`` of the
-    piece it is ``ordinate + rise * (x - anchor) / span`` with ``change =
-    (rise, span)``, and ``ordinate`` itself where ``change`` is None. Below
-    the lowest point the response is flat. At or above the highest it is flat
-    under ``flat``; under ``last_slope`` it continues the top slope up to
-    ``last_slope_cap`` and is flat beyond (methodology.md, "Trajectory
-    quadrature", last paragraph). Under ``unavailable`` a coordinate outside
-    the points is refused.
-    """
-    points = response.points
-    if response.extrapolation == "unavailable" and (
-        _path_relative_value(path, time, points[0].value)[0] < 0
-        or _path_relative_value(path, time, points[-1].value)[0] > 0
-    ):
-        raise ValueError("local response is outside its authored coordinate support")
-    ordinates = [point.multiplier for point in points]
-    if response.interpolation == "log":
-        ordinates = [math.log(y) for y in ordinates]
-    if len(points) == 1:
-        return points[0].value, ordinates[0], None
-    if _path_relative_value(path, time, points[0].value)[0] < 0:
-        # Below the lowest point both continuations are flat, as for elicited
-        # responses; last_slope differs from flat only above the highest point.
-        return points[0].value, ordinates[0], None
-    elif _path_relative_value(path, time, points[-1].value)[0] >= 0:
-        if response.extrapolation == "flat":
-            return points[-1].value, ordinates[-1], None
-        cap = last_slope_cap([point.value for point in points])
-        if _path_relative_value(path, time, cap)[0] >= 0:
-            # Capped like elicited responses: flat at the continued value.
-            return (
-                cap,
-                ordinates[-1]
-                + LAST_SLOPE_CAP_SPACINGS * (ordinates[-1] - ordinates[-2]),
-                None,
-            )
-        index = len(points) - 2
-    else:
-        index = next(
-            i
-            for i in range(len(points) - 1)
-            if _path_relative_value(path, time, points[i].value)[0] >= 0
-            and _path_relative_value(path, time, points[i + 1].value)[0] < 0
-        )
-    difference = ordinates[index + 1] - ordinates[index]
-    span = _coordinate_difference(points[index + 1].value, points[index].value)
-    return points[index].value, ordinates[index], (difference, span)
-
-
-def _response_breakpoints(response: LocalResponse) -> tuple[float, ...]:
-    """Coordinates where the response's affine piece changes, including its cap."""
-    values = tuple(point.value for point in response.points)
-    if response.extrapolation == "last_slope" and len(values) > 1:
-        values = (*values, last_slope_cap(values))
-    return values
-
-
-def _response_level(
-    path: EntityPath,
-    time: float,
-    anchor: float,
-    ordinate: float,
-    change: _ResponseChange | None,
-) -> float:
-    """The response's ordinate at the path's coordinate at ``time``, on the
-    piece ``_response_coefficients`` returned."""
-    if change is None or change[0] == 0:
-        return ordinate
-    relative = _path_relative_value(path, time, anchor)
-    adjustment = _scaled_coordinate_ratio(change[0], relative, change[1])
-    if not math.isfinite(adjustment):
-        raise ValueError(
-            "local response ordinate is outside the numerical floating-point range"
-        )
-    return ordinate + adjustment
-
-
-def _log_product(
-    numerators: Iterable[float], denominators: Iterable[float], exponential: float
-) -> float:
-    """Natural log of a product of positive numerators over positive
-    denominators times ``exp(exponential)``."""
-    return math.fsum(
-        (
-            *(math.log(value) for value in numerators),
-            *(-math.log(value) for value in denominators),
-            exponential,
-        )
-    )
-
-
-def _integrate_local_response(
-    path: EntityPath,
-    response: LocalResponse,
-    start: float,
-    end: float,
-    *,
-    factors: tuple[float, ...] = (),
-    divisors: tuple[float, ...] = (),
-    quantity: str = "integrated local response",
-) -> float:
-    """The integral of the response along the path over ``[start, end]``,
-    times ``factors`` and divided by ``divisors``.
-
-    This is the integral of ``response(c(t))`` in methodology.md, "Event
-    populations and frequency". The interval is split at the path's knots
-    and wherever a linear path crosses a breakpoint of the response, so on
-    each piece the ordinate is affine in time and the piece integrates in
-    closed form: a linear response by the trapezoid rule, a log response as
-    ``width * exp(max) * (1 - exp(-|d|)) / |d|`` with ``d`` the change in log
-    multiplier across the piece. ``factors`` and ``divisors`` are composed
-    with each piece before rounding (``positive_product_ratio``).
-
-    Refuses an interval outside the study period, a response outside its
-    authored support, a negative linear response, and an integral too large,
-    or a positive one too small, to represent. ``quantity`` names the
-    integral in those messages.
-    """
-    if not 0 <= start < end <= 1:
-        raise ValueError("response integration interval must lie in the study period")
-    boundaries = {start, end}
-    boundaries.update(knot.time for knot in path.knots if start < knot.time < end)
-    if path.interpolation == "linear":
-        for left, right in pairwise(path.knots):
-            if left.value == right.value:
-                continue
-            for breakpoint in _response_breakpoints(response):
-                fraction = _scaled_coordinate_ratio(
-                    1.0,
-                    _coordinate_difference(breakpoint, left.value),
-                    _coordinate_difference(right.value, left.value),
-                )
-                crossing = left.time + fraction * (right.time - left.time)
-                if 0 < fraction < 1 and start < crossing < end:
-                    boundaries.add(crossing)
-    pieces = []
-    # Whether a positive piece was too small to represent.
-    underflow = False
-    for left, right in pairwise(sorted(boundaries)):
-        if response.extrapolation == "unavailable":
-            for time in (
-                (left, right)
-                if path.interpolation == "linear"
-                else ((left + right) / 2,)
-            ):
-                if (
-                    _path_relative_value(path, time, response.points[0].value)[0] < 0
-                    or _path_relative_value(path, time, response.points[-1].value)[0]
-                    > 0
-                ):
-                    raise ValueError(
-                        "local response is outside its authored coordinate support"
-                    )
-        anchor, ordinate, change = _response_coefficients(
-            response, path, (left + right) / 2
-        )
-        level0 = _response_level(path, left, anchor, ordinate, change)
-        level1 = (
-            level0
-            if path.interpolation == "step"
-            else _response_level(path, right, anchor, ordinate, change)
-        )
-        if response.interpolation == "linear":
-            if min(level0, level1) < 0:
-                raise ValueError(
-                    "local response is negative on an authored path interval"
-                )
-            largest = max(level0, level1)
-            if largest == 0:
-                continue
-            numerators, denominators, exponential = (
-                (right - left, largest, level0 / largest + level1 / largest, *factors),
-                (2.0, *divisors),
-                0.0,
-            )
-        else:
-            delta = level1 - level0
-            if delta == 0:
-                numerators, denominators, exponential = (
-                    (right - left, *factors),
-                    divisors,
-                    level0,
-                )
-            else:
-                numerators, denominators, exponential = (
-                    (right - left, -math.expm1(-abs(delta)), *factors),
-                    (abs(delta), *divisors),
-                    max(level0, level1),
-                )
-        try:
-            pieces.append(
-                positive_product_ratio(
-                    numerators,
-                    denominators,
-                    quantity=quantity,
-                    exponential=exponential,
-                )
-            )
-        except ValueError:
-            # A positive piece too small to represent changes the integral by
-            # less than the smallest subnormal; one too large to represent
-            # makes the integral unrepresentable.
-            if _log_product(numerators, denominators, exponential) > 0:
-                raise
-            underflow = True
-    try:
-        total = math.fsum(pieces)
-    except OverflowError as exc:
-        raise ValueError(
-            "integrated local response is outside the numerical floating-point range"
-        ) from exc
-    if not math.isfinite(total):
-        raise ValueError(
-            "integrated local response is outside the numerical floating-point range"
-        )
-    if total == 0 and underflow:
-        raise ValueError(
-            f"positive {quantity} is outside the numerical floating-point range"
-        )
-    return total
-
-
-def _compile_incident(law: IncidentLaw, path: EntityPath) -> CompiledIncident:
-    """Integrate a law's rate along its entity's path.
-
-    Each segment's rate is ``lambda * q_j * e_j * (1/|T_j|)`` times the
-    integral of the response over ``T_j``; the annual rate ``Lambda`` is their
-    sum, and a segment's mark weight its share of that sum (methodology.md,
-    "Event populations and frequency"). A zero reference rate, gate or
-    exposure share gives a zero segment without integrating.
-    """
-    rates = []
-    for segment in law.segments:
-        if (
-            law.reference_annual_rate == 0
-            or segment.initiation_probability == 0
-            or segment.reference_exposure_share == 0
-        ):
-            rates.append(0.0)
-            continue
-        rate = _integrate_local_response(
-            path,
-            law.response,
-            segment.start,
-            segment.end,
-            factors=(
-                law.reference_annual_rate,
-                segment.initiation_probability,
-                segment.reference_exposure_share,
-            ),
-            divisors=(segment.end - segment.start,),
-            quantity="integrated initiating intensity",
-        )
-        rates.append(rate)
-    try:
-        rate = math.fsum(rates)
-    except OverflowError as exc:
-        raise ValueError(
-            "integrated annual initiating intensity is outside the numerical floating-point range"
-        ) from exc
-    if not math.isfinite(rate):
-        raise ValueError(
-            "integrated annual initiating intensity is outside the numerical floating-point range"
-        )
-    segments = tuple(
-        CompiledMarkSegment(
-            start=segment.start,
-            end=segment.end,
-            integrated_rate=segment_rate,
-            weight=segment_rate / rate if rate > 0 else 0,
-            kernel=segment.kernel,
-            source_public_status=segment.source_public_status,
-            source_model_id=segment.source_model_id,
-            source_model_revision=segment.source_model_revision,
-        )
-        for segment, segment_rate in zip(law.segments, rates)
-    )
-    return CompiledIncident(
-        origin_id=law.origin_id,
-        scenario_id=law.scenario_id,
-        entity_id=law.entity_id,
-        annual_rate=rate,
-        count_family=law.count_family,
-        count_variance_to_mean=law.count_variance_to_mean,
-        segments=segments,
-        parameter_rank=law.parameter_rank,
-        annual_lab_losses=law.annual_lab_losses,
-    )
 
 
 def _component_lower_bounds(
@@ -679,7 +270,6 @@ def _component_lower_bounds(
             continue
         key = (
             component.severity.model_dump_json(),
-            component.rank_scope,
             component.rank_group_id,
             component.multiplier,
         )
@@ -739,37 +329,16 @@ def _assert_terminal_threshold(
 def _validate_terminal_threshold(
     law: IncidentLaw, compiled: CompiledIncident, population: Population
 ) -> None:
-    """Check every member a positive-rate segment can realize against the
-    population's qualifying threshold (``_assert_terminal_threshold``).
-
-    Every component's lower support is read on the way, campaign components
-    included, so a law with negative reachable support is refused whether or
-    not the population has a threshold.
-    """
-    for segment in compiled.segments:
-        kernel = segment.kernel
-        if segment.integrated_rate == 0:
-            continue
-        _component_lower_bounds(kernel.campaign_components)
-        for branch in kernel.explicit_joint_members:
-            if branch.probability > 0:
-                _component_lower_bounds(branch.campaign_components)
-        if (
-            kernel.shared_probability == 0
-            or kernel.unit_probability == 0
-            or kernel.expected_member_count() == 0
-        ):
-            continue
-        for member in kernel.possible_member_outcomes():
-            support = (
-                _terminal_member_support(member, law.origin_id)
-                if population.threshold is not None
-                else None
-            )
-            if support is None:
-                _component_lower_bounds(member.components)
-            else:
-                _assert_terminal_threshold(population, support, law.origin_id)
+    """Check the qualifying threshold and each component's lower support."""
+    if compiled.annual_rate == 0:
+        return
+    outcome = compiled.kernel.outcome
+    if population.threshold is None:
+        _component_lower_bounds(outcome.components)
+    else:
+        _assert_terminal_threshold(
+            population, _terminal_member_support(outcome, law.origin_id), law.origin_id
+        )
 
 
 def _validate_report_populations(
@@ -808,13 +377,12 @@ def _validate_report_populations(
     unresolved_candidates: set[str] = set()
     asserted_targets: set[str] = set()
 
-    def bind(target_id: str) -> tuple[Population, bool]:
-        """The target population and whether it is the law's own or an alias
-        of it; any other target needs a binding and matching bases."""
+    def bind(target_id: str) -> Population:
+        """A target other than the origin or an alias needs a binding and matching bases."""
         asserted_targets.add(target_id)
         target = populations[target_id]
         if target_id == law.scenario_id:
-            return target, True
+            return target
         if target_id in structural_zero:
             raise ValueError(
                 "a positive-support report tag contradicts a structural-zero population"
@@ -828,7 +396,7 @@ def _validate_report_populations(
             exclude={"scenario_id"}
         )
         if alias:
-            return target, True
+            return target
         binding = bindings.get((law.scenario_id, target_id))
         if binding is None:
             raise ValueError(
@@ -842,102 +410,39 @@ def _validate_report_populations(
                 "same-terminal-members report bindings cannot convert initiating, terminal or severity units"
             )
         consumed[(law.scenario_id, target_id)] = binding
-        return target, False
+        return target
 
-    for segment in compiled.segments:
-        if segment.integrated_rate == 0:
-            continue
-        kernel = segment.kernel
-        branches = [
-            branch for branch in kernel.explicit_joint_members if branch.probability > 0
-        ] or [None]
-        for branch in branches:
-            members = (
-                branch.members
-                if branch is not None
-                else kernel.possible_member_outcomes()
+    if compiled.annual_rate == 0:
+        return consumed, unresolved_candidates, asserted_targets
+    member = compiled.kernel.outcome
+    candidates = set(member.scenario_ids)
+    ambiguous_fallback = (
+        not member.composition_complete
+        and member.identified_gross_total is not None
+        and len(candidates) > 1
+    )
+    if ambiguous_fallback:
+        unresolved_candidates.update(candidates)
+        # Unidentified allocation does not make the unique gross unknown.
+        for candidate in candidates:
+            unavailable_views.setdefault(
+                f"scenario::{candidate}",
+                "Identified unique gross does not identify its allocation among the declared candidate populations.",
             )
-            campaign = kernel.campaign_components + (
-                () if branch is None else branch.campaign_components
+    targets = set() if ambiguous_fallback else candidates
+    for component in member.components:
+        if component.scenario_ids:
+            targets.update(component.scenario_ids)
+        elif not ambiguous_fallback:
+            targets.update(member.scenario_ids or (law.scenario_id,))
+    for target_id in targets:
+        target = bind(target_id)
+        if target.threshold is not None:
+            _assert_terminal_threshold(
+                target,
+                _terminal_member_support(member, law.origin_id),
+                law.origin_id,
             )
-            campaign_targets = {
-                tag
-                for component in campaign
-                for tag in (component.scenario_ids or (law.scenario_id,))
-            }
-            for target_id in campaign_targets:
-                target, alias = bind(target_id)
-                if (
-                    alias
-                    or target.threshold is None
-                    or (target.threshold, target.threshold_comparator)
-                    == (source.threshold, source.threshold_comparator)
-                ):
-                    continue
-                count_positive = (
-                    bool(branch.members)
-                    if branch is not None
-                    else (
-                        kernel.cluster is not None
-                        and min(
-                            row.count
-                            for row in kernel.cluster.support
-                            if row.probability > 0
-                        )
-                        >= 1
-                    )
-                )
-                if (
-                    not members
-                    or not count_positive
-                    or kernel.shared_probability != 1
-                    or kernel.unit_probability != 1
-                ):
-                    raise ValueError(
-                        "campaign report binding requires an identified qualifying terminal-member scope; campaign response costs cannot establish terminal qualification"
-                    )
-                for member in members:
-                    _assert_terminal_threshold(
-                        target,
-                        _terminal_member_support(member, law.origin_id),
-                        law.origin_id,
-                    )
-            if (
-                kernel.shared_probability == 0
-                or kernel.unit_probability == 0
-                or not members
-                or kernel.expected_member_count() == 0
-            ):
-                continue
-            for member in members:
-                candidates = set(member.scenario_ids)
-                ambiguous_fallback = (
-                    not member.composition_complete
-                    and member.identified_gross_total is not None
-                    and len(candidates) > 1
-                )
-                if ambiguous_fallback:
-                    unresolved_candidates.update(candidates)
-                    # Unidentified allocation does not make the unique gross unknown.
-                    for candidate in candidates:
-                        unavailable_views.setdefault(
-                            f"scenario::{candidate}",
-                            "Identified unique gross does not identify its allocation among the declared candidate populations.",
-                        )
-                targets = set() if ambiguous_fallback else candidates
-                for component in member.components:
-                    if component.scenario_ids:
-                        targets.update(component.scenario_ids)
-                    elif not ambiguous_fallback:
-                        targets.update(member.scenario_ids or (law.scenario_id,))
-                for target_id in targets:
-                    target, _ = bind(target_id)
-                    if target.threshold is not None:
-                        _assert_terminal_threshold(
-                            target,
-                            _terminal_member_support(member, law.origin_id),
-                            law.origin_id,
-                        )
     return consumed, unresolved_candidates, asserted_targets
 
 
@@ -953,18 +458,8 @@ def _law_projection(law: IncidentLaw) -> dict[str, object]:
     """The law's encoding without its evidence IDs and its components'
     report labels, which change no result: what the law digest reads."""
     payload = law.model_dump(mode="json", exclude={"evidence_ids"})
-    for segment in payload["segments"]:
-        kernel = segment["kernel"]
-        component_sets = [kernel["campaign_components"]]
-        component_sets.extend(
-            outcome["components"] for outcome in kernel["member_outcomes"]
-        )
-        for branch in kernel["explicit_joint_members"]:
-            component_sets.append(branch["campaign_components"])
-            component_sets.extend(member["components"] for member in branch["members"])
-        for components in component_sets:
-            for component in components:
-                component.pop("report_labels", None)
+    for component in payload["kernel"]["outcome"]["components"]:
+        component.pop("report_labels", None)
     return payload
 
 
@@ -1011,8 +506,7 @@ def _checked_state(
 
     An alternative's overrides take the place of the state's laws. A
     numerical refinement may change neither the laws nor
-    the state weights. Each law is compiled along its entity's path
-    (``_compile_incident``) and checked against its population's threshold
+    the state weights. Each law is checked at its entity path and against its population's threshold
     and its report populations.
     """
     state = _state(setup, state_id)
@@ -1064,9 +558,15 @@ def _checked_state(
         }
         for population in setup.scope.populations
     }
-    incidents = tuple(
-        _compile_incident(laws[key], paths[laws[key].entity_id]) for key in sorted(laws)
-    )
+    for law in laws.values():
+        if law.anchor_score is None or law.reference_annual_rate == 0:
+            continue
+        path = paths[law.entity_id]
+        # The final knot of a step path has no duration in the study year.
+        knots = path.knots if path.interpolation == "linear" else path.knots[:-1]
+        if any(knot.value != law.anchor_score for knot in knots):
+            raise ValueError("local incident law is outside its anchor score")
+    incidents = tuple(CompiledIncident.from_law(laws[key]) for key in sorted(laws))
     unavailable_lab_losses: dict[str, list[str]] = {}
     for incident in incidents:
         if incident.annual_rate > 0:
@@ -1175,19 +675,15 @@ def compile_incident_state(
         entity.entity_id for entity in setup.scope.entities if entity.kind == "lab"
     ]
     unknown_status = [
-        f"{incident.origin_id}/segment/{index}"
+        incident.origin_id
         for incident in incidents
-        for index, segment in enumerate(incident.segments)
-        if segment.integrated_rate > 0 and segment.source_public_status is None
+        if incident.annual_rate > 0 and incident.source_public_status is None
     ]
     for status in ("public", "not_yet_public"):
         scoped_scenarios = {
             incident.scenario_id
             for incident in incidents
-            if any(
-                segment.integrated_rate > 0 and segment.source_public_status == status
-                for segment in incident.segments
-            )
+            if incident.annual_rate > 0 and incident.source_public_status == status
         }
         candidates = [
             population
@@ -1213,7 +709,7 @@ def compile_incident_state(
             )
         if unknown_status:
             reasons.append(
-                "Positive-rate incident segments have unknown source-model public status: "
+                "Positive-rate incidents have unknown source-model public status: "
                 + ", ".join(unknown_status)
             )
         for absence in state.absent_populations:
@@ -1225,10 +721,7 @@ def compile_incident_state(
                     "; ".join(reasons)
                 )
         for incident in incidents:
-            if any(
-                segment.integrated_rate > 0 and segment.source_public_status == status
-                for segment in incident.segments
-            ):
+            if incident.annual_rate > 0 and incident.source_public_status == status:
                 for lab, reason in laws[
                     incident.origin_id
                 ].unavailable_lab_losses.items():
@@ -1311,20 +804,10 @@ def compile_incident_state(
         ]
     )
     audit: tuple[dict[str, object], ...] = tuple(
-        dict[str, object](
-            {
-                "origin_id": incident.origin_id,
-                "count_authority": "initiating_origin",
-                "integrated_annual_rate": incident.annual_rate,
-                "segment_mark_weights": [
-                    segment.weight for segment in incident.segments
-                ],
-                "segment_integrated_rates": [
-                    segment.integrated_rate for segment in incident.segments
-                ],
-                "input_stage": laws[incident.origin_id].input_stage,
-            }
-        )
+        {
+            "origin_id": incident.origin_id,
+            "integrated_annual_rate": incident.annual_rate,
+        }
         for incident in incidents
     )
     return CompiledIncidentState(

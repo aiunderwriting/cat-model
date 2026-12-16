@@ -37,24 +37,19 @@ from catmodel.contracts.elicitation import (
 )
 from catmodel.contracts.incident import (
     SPREAD_TAIL_FORMS,
-    ClusterCount,
     DeploymentBinding,
     Entity,
     EntityPath,
     ExecutionPlan,
     IncidentLaw,
-    IncidentSegment,
     JointMarkOutcome,
     JointState,
-    LocalResponse,
     MarkKernel,
     ParameterRankLaw,
     PathKnot,
     Population,
     PopulationAbsence,
-    ResponsePoint,
     SpreadTailForm,
-    UnitCountMass,
 )
 from catmodel.contracts.native_severity import (
     NativeSeverityComponent,
@@ -315,8 +310,7 @@ def _component(
             lab_loss_weights=lab_loss_weights,
             scenario_ids=(scenario_id,),
             severity=total,
-            rank_group_id=total_rank,
-            rank_scope="campaign",
+            rank_group_id=f"contextual::{total_rank}",
             post_multiplier=partition_share
             if partition_share is not None
             else interpolate(left.share, right.share, fraction),
@@ -367,8 +361,9 @@ def _component(
         lab_loss_weights=lab_loss_weights,
         scenario_ids=(scenario_id,),
         severity=severity,
-        rank_group_id=definition.rank_group_id,
-        rank_scope="campaign",
+        rank_group_id=f"contextual::{definition.rank_group_id}"
+        if definition.rank_group_id is not None
+        else None,
     )
 
 
@@ -1044,9 +1039,7 @@ def compile_contextual_node(
                 options.very_large_loss_anchor,
             )
         )
-        branches = _branch_outcomes(
-            instrument, node, bracket, total, compensation_share
-        )
+        outcome = _branch_outcomes(instrument, node, bracket, total, compensation_share)
         lab = _lab_losses(instrument, node, bracket, options, compensation_unavailable)
         return _node_law(
             instrument,
@@ -1057,7 +1050,7 @@ def compile_contextual_node(
             bracket=bracket,
             count_law=count_law,
             integrated=integrated,
-            branches=branches,
+            outcome=outcome,
             lab=lab,
             compensation_share=None
             if compensation_unavailable is not None
@@ -1148,71 +1141,75 @@ def _branch_outcomes(
     bracket: _Bracket,
     total: NativeSeverityLaw | None,
     compensation_share: float,
-) -> list[JointMarkOutcome]:
-    """Each joint branch of positive interpolated probability as one member
-    outcome: its components at the coordinate, partition shares conserving
-    the shared total, scaled by the severity factor."""
+) -> JointMarkOutcome:
+    """Compile the sole positive branch at the requested coordinate."""
     left, right, fraction = bracket.left, bracket.right, bracket.fraction
     scenario_id = node.population.scenario_id
     right_branches = {branch.branch_id: branch for branch in right.branches}
     definitions = {component.component_id: component for component in node.components}
-    branches = []
-    for branch in left.branches:
-        other = right_branches[branch.branch_id]
-        probability = interpolate(branch.probability, other.probability, fraction)
-        if probability == 0:
-            continue
-        other_components = {
-            component.component_id: component for component in other.components
-        }
-        shares = {
-            component.component_id: interpolate(share, other_share, fraction)
-            for component in branch.components
-            if definitions[component.component_id].role == "partition"
-            and (share := component.share) is not None
-            and (other_share := other_components[component.component_id].share)
-            is not None
-        }
-        if shares and len(shares) == sum(
-            row.role == "partition" for row in definitions.values()
-        ):
-            if fraction not in (0, 1):
-                # Evaluate the simplex identity at interior points, keeping
-                # the authored endpoint shares unchanged.
-                pivot = max(shares, key=lambda key: shares[key])
-                shares[pivot] = math.fsum(
-                    (
-                        1.0,
-                        *(-value for key, value in shares.items() if key != pivot),
-                    )
+    positive = [
+        branch
+        for branch in left.branches
+        if interpolate(
+            branch.probability, right_branches[branch.branch_id].probability, fraction
+        )
+        > 0
+    ]
+    if len(positive) > 1:
+        raise ContextualLawUnavailable(
+            "More than one outcome branch has positive probability. Only one outcome per incident is supported."
+        )
+    if not positive:
+        raise ContextualLawUnavailable("No outcome branch has positive probability.")
+    branch = positive[0]
+    other = right_branches[branch.branch_id]
+    other_components = {
+        component.component_id: component for component in other.components
+    }
+    shares = {
+        component.component_id: interpolate(share, other_share, fraction)
+        for component in branch.components
+        if definitions[component.component_id].role == "partition"
+        and (share := component.share) is not None
+        and (other_share := other_components[component.component_id].share) is not None
+    }
+    if shares and len(shares) == sum(
+        row.role == "partition" for row in definitions.values()
+    ):
+        if fraction not in (0, 1):
+            # Evaluate the simplex identity at interior points, keeping
+            # the authored endpoint shares unchanged.
+            pivot = max(shares, key=lambda key: shares[key])
+            shares[pivot] = math.fsum(
+                (
+                    1.0,
+                    *(-value for key, value in shares.items() if key != pivot),
                 )
-            if math.fsum(shares.values()) != 1 or any(
-                not 0 <= value <= 1 for value in shares.values()
-            ):
-                raise ContextualLawUnavailable(
-                    "Interpolated partition shares do not conserve the total."
-                )
-        components = tuple(
-            _component(
-                definitions[component.component_id],
-                component,
-                other_components[component.component_id],
-                fraction,
-                scenario_id=scenario_id,
-                lab_id=instrument.lab.entity_id,
-                total=total,
-                total_rank=f"{node.node_id}::shared_total",
-                partition_share=shares.get(component.component_id),
-                compensation_share=compensation_share,
             )
-            for component in branch.components
+        if math.fsum(shares.values()) != 1 or any(
+            not 0 <= value <= 1 for value in shares.values()
+        ):
+            raise ContextualLawUnavailable(
+                "Interpolated partition shares do not conserve the total."
+            )
+    components = tuple(
+        _component(
+            definitions[component.component_id],
+            component,
+            other_components[component.component_id],
+            fraction,
+            scenario_id=scenario_id,
+            lab_id=instrument.lab.entity_id,
+            total=total,
+            total_rank=f"{node.node_id}::shared_total",
+            partition_share=shares.get(component.component_id),
+            compensation_share=compensation_share,
         )
-        if bracket.severity != 1:
-            components = _severity_scaled(components, bracket.severity)
-        branches.append(
-            JointMarkOutcome(probability=probability, components=components)
-        )
-    return branches
+        for component in branch.components
+    )
+    if bracket.severity != 1:
+        components = _severity_scaled(components, bracket.severity)
+    return JointMarkOutcome(components=components)
 
 
 @dataclass(frozen=True)
@@ -1283,23 +1280,19 @@ def _node_law(
     bracket: _Bracket,
     count_law: Quantiles,
     integrated: float,
-    branches: list[JointMarkOutcome],
+    outcome: JointMarkOutcome,
     lab: _LabLosses,
     compensation_share: float | None,
     large_loss: LargeLossAnchor | None,
     very_large_loss: VeryLargeLossAnchor | None,
 ) -> IncidentLaw:
-    """The node's law: one episode member per qualified incident, its count
+    """The node's law: one outcome per qualifying incident, its count
     law read at a fresh rank each year, and the compilation's record in its
     conditioning context. ``compensation_share`` is None when unavailable.
     Only a law compiled for the two-anchor comparison records the
     very-large-loss share, so a reference law's context, and identity, do not
     depend on it."""
     assert node.count_family is not None
-    # Every episode has one member: its components are drawn once.
-    cluster = ClusterCount(
-        family="finite", support=(UnitCountMass(count=1, probability=1),)
-    )
     return IncidentLaw(
         origin_id=f"{instrument.context_id}::{node.node_id}",
         scenario_id=node.population.scenario_id,
@@ -1316,40 +1309,8 @@ def _node_law(
         ),
         count_family=node.count_family,
         count_variance_to_mean=node.count_variance_to_mean,
-        response=LocalResponse(
-            domain="local_entity_state",
-            interpolation="linear",
-            extrapolation="unavailable",
-            points=(ResponsePoint(value=score, multiplier=1),),
-            held_fixed="; ".join(
-                (
-                    instrument.exposure,
-                    instrument.fixed_controls,
-                    instrument.fixed_adoption,
-                    instrument.locality_assumption,
-                )
-            ),
-        ),
-        segments=(
-            IncidentSegment(
-                start=0,
-                end=1,
-                reference_exposure_share=1,
-                initiation_probability=1,
-                kernel=MarkKernel(
-                    cluster=cluster,
-                    campaign_components=(),
-                    campaign_lab_losses=lab.episode,
-                    shared_probability=1,
-                    unit_probability=1,
-                    member_outcomes=tuple(branches),
-                    gate_meaning=node.qualified_count_definition,
-                    selection_assumption=instrument.exposure,
-                    displacement_assumption=instrument.fixed_adoption,
-                ),
-            ),
-        ),
-        input_stage="qualified_initiator",
+        anchor_score=score,
+        kernel=MarkKernel(outcome=outcome, lab_losses=lab.episode),
         qualification_assumption=node.qualified_count_definition,
         unavailable_lab_losses=lab.unavailable,
         annual_lab_losses=lab.annual,
@@ -1433,15 +1394,14 @@ def shared_total_sampler(law: IncidentLaw | PopulationAbsence):
     """The shared total's severity law of a compiled node, or None."""
     if not isinstance(law, IncidentLaw):
         return None
-    for outcome in law.segments[0].kernel.member_outcomes:
-        for component in outcome.components:
-            if (
-                component.severity is not None
-                and component.rank_group_id is not None
-                and component.rank_group_id.endswith("::shared_total")
-            ):
-                sampler = native_severity_sampler(component.severity)
-                return sampler if isinstance(sampler, Distribution) else None
+    for component in law.kernel.outcome.components:
+        if (
+            component.severity is not None
+            and component.rank_group_id is not None
+            and component.rank_group_id.endswith("::shared_total")
+        ):
+            sampler = native_severity_sampler(component.severity)
+            return sampler if isinstance(sampler, Distribution) else None
     return None
 
 
@@ -1524,7 +1484,7 @@ def contextual_limitations(instrument: ContextualRiskInstrument) -> tuple[str, .
         instrument.lab_compensation_definition,
         instrument.lab_annual_business_loss_definition,
         LAB_LOSS_TAIL_LIMITATION,
-        "Native incident simulation retains the separately elicited lab business-loss law. Frozen work allowances per simulated year refuse a run whose individually drawn events or campaign members exceed them.",
+        "Native incident simulation retains the separately elicited lab business-loss law. The work limit bounds the average number of individually drawn incidents per simulated year.",
     )
 
 
@@ -1725,7 +1685,7 @@ _UNIT_LAWS: dict[_LeafQuery, UnitLaw | None] = {}
 def unit_law(query: _LeafQuery) -> UnitLaw | None:
     """A leaf's law compiled and admitted, as a run admits it, at one
     coordinate with a severity factor and unit expected count; None without
-    an admitted law. Severity and cluster laws do not depend on the count.
+    an admitted law. Severity laws do not depend on the count.
 
     Each is worked out once and kept (``_UNIT_LAWS``): checking a collection
     asks for every case's, and so do its taxonomy-parent outcomes and

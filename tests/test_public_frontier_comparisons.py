@@ -425,11 +425,11 @@ def test_default_selection_freezes_every_family_with_arms_or_reasons():
     )
     for override in setup.overrides.of(arm.alternative_id):
         assert override.law.scenario_id == CATASTROPHE
-        kernel = override.law.segments[0].kernel
+        kernel = override.law.kernel
         assert override.law.annual_lab_losses[0].severity is not None
         positive = override.law.annual_lab_losses[0].severity.components[-1]
         assert positive.severity_cap == FRONTIER_LAB_VALUE_USD
-        societal = kernel.member_outcomes[0].components[0].severity
+        societal = kernel.outcome.components[0].severity
         assert societal.components[0].severity_cap is None
     # The higher tail alternative reaches 1.0 in the capped catastrophe class and 0.9
     # in the cyber/operational class.
@@ -577,7 +577,7 @@ def test_an_uncapped_shape_shifted_onto_the_finite_mean_bound_is_unavailable(
 
 def _governed_shapes(law):
     """The GPD shapes of a law's societal total and annual lab business loss."""
-    societal = law.segments[0].kernel.member_outcomes[0].components[0].severity
+    societal = law.kernel.outcome.components[0].severity
     lab = law.annual_lab_losses[0].severity
     return societal.components[0].gpd_shape, lab.components[-1].gpd_shape
 
@@ -643,13 +643,13 @@ def test_cap_stresses_leave_a_lab_cap_on_another_basis():
     )
     (arm,) = setup.alternatives
     for override in setup.overrides.of(arm.alternative_id):
-        kernel = override.law.segments[0].kernel
-        assert kernel.campaign_lab_losses[0].episode_cap == 5e11
+        kernel = override.law.kernel
+        assert kernel.lab_losses[0].episode_cap == 5e11
         assert (
             override.law.annual_lab_losses[0].severity.components[-1].severity_cap
             == 5e11
         )
-        societal = kernel.member_outcomes[0].components[0].severity
+        societal = kernel.outcome.components[0].severity
         assert societal.components[0].severity_cap is None
 
 
@@ -734,7 +734,7 @@ def test_spread_tail_width_and_endpoint_arms_change_only_their_target():
             # Rank changes move only the expected count's law and its mean over
             # the rank; the marks are unchanged.
             assert override.law.reference_annual_rate != before.reference_annual_rate
-            assert override.law.segments == before.segments
+            assert override.law.kernel == before.kernel
     (endpoint,) = [
         row
         for row in setup.execution.comparison_requirements
@@ -742,15 +742,13 @@ def test_spread_tail_width_and_endpoint_arms_change_only_their_target():
     ]
     assert endpoint.scenario_ids == (UNCAPPED,)
     for override in setup.overrides.of("severity_endpoint"):
-        kernel = override.law.segments[0].kernel
-        severity = kernel.member_outcomes[0].components[0].severity
+        kernel = override.law.kernel
+        severity = kernel.outcome.components[0].severity
         assert severity is not None
         assert severity.components[0].severity_cap == 5e12
         # A scenario endpoint bounds the scenario's severity, not the lab's costs.
         before = reference[override.state_id, override.law.origin_id]
-        assert (
-            kernel.campaign_lab_losses == before.segments[0].kernel.campaign_lab_losses
-        )
+        assert kernel.lab_losses == before.kernel.lab_losses
 
 
 def test_comparison_identity_includes_the_effective_rank_tail_widths():
@@ -1055,9 +1053,7 @@ def test_endpoint_at_or_below_the_very_large_level_drops_that_diagnostic(
     (required,) = [row for row in rows if row.status == "required"]
     assert required.scenario_ids == (UNCAPPED,)
     for override in setup.overrides.of(arm.alternative_id):
-        severity = (
-            override.law.segments[0].kernel.member_outcomes[0].components[0].severity
-        )
+        severity = override.law.kernel.outcome.components[0].severity
         assert severity is not None
         assert severity.components[0].severity_cap == endpoint
     assert arm.selection_provenance["large_loss_level_exclusions"] == {

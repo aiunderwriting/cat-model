@@ -148,11 +148,11 @@ def test_an_evidence_set_leaves_its_files_on_disk(tmp_path):
         EvidenceSet(files={"text.txt": "text"})  # ty: ignore[invalid-argument-type]
 
 
-SOURCE = config_path("setups", "stipulated-campaign")
+SOURCE = config_path("setups", "golden-poisson")
 
 
 def _setup(evidence: StoredFiles):
-    """The packaged campaign example, which cites one evidence file."""
+    """The packaged golden Poisson example, which cites one evidence file."""
     return with_execution(
         setup_from_json((SOURCE / "setup.json").read_bytes()),
         ExecutionPlan.model_validate(

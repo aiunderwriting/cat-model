@@ -437,7 +437,7 @@ def _package(tmp_path, *, simulations, gate, rate=50.0, name="gate", kernel=None
                 "status": "hypothetical",
             }
         )
-        law["segments"][0]["kernel"] = kernel.model_dump(mode="json")
+        law["kernel"] = kernel.model_dump(mode="json")
     plan = ExecutionPlan(
         plan_id=name,
         required_arms=("reference",),
@@ -511,7 +511,7 @@ def test_an_arm_doubles_its_years_until_its_drivers_converge(tmp_path):
 def test_doubling_keeps_the_years_of_summed_small_events(tmp_path):
     gate = {"batches": 4, "max_reference_state_years": 128, "levels": [0.999]}
     _, report, draw, prefix = _run_and_prefix(
-        tmp_path, gate, simulations=64, rate=4_000.0, kernel=_kernel(member=0.9)
+        tmp_path, gate, simulations=64, rate=4_000.0, kernel=_kernel()
     )
     assert report["tail_gate"]["doublings"] == 1
     assert report["small_event_aggregation"]["events"]["summed"] > 0
@@ -995,7 +995,7 @@ def test_replay_rederives_each_states_work_limits(tmp_path, tamper):
     elif tamper == "first_round_limit":
         limits["vectorized_initiators"] = 50 * _VECTORIZED
     else:
-        del state["execution"]["campaign_members"]
+        del state["execution"]["vectorized_initiators"]
     record["content_sha256"] = canonical_json_sha256(
         {key: value for key, value in record.items() if key != "content_sha256"}
     )

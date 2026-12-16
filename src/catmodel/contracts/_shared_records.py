@@ -19,34 +19,16 @@ from catmodel.hashing import canonical_json_sha256
 SHARED_RECORDS = ("severity_laws", "mark_kernels", "public_trajectories", "texts")
 """The tables of a saved file, each holding records many laws repeat."""
 
-_LAW_TEXTS = (("qualification_assumption",), ("response", "held_fixed"))
-_KERNEL_TEXTS = (
-    ("gate_meaning",),
-    ("selection_assumption",),
-    ("displacement_assumption",),
-)
+_LAW_TEXTS = (("qualification_assumption",),)
 # Every position of a native severity law within a mark kernel; ``*`` walks a
 # list. tests/test_setup_storage.py checks them against the contracts.
 SEVERITY_PATHS = (
-    ("campaign_components", "*", "severity"),
-    ("campaign_lab_losses", "*", "severity"),
-    ("campaign_payment_kernel", "source_severity"),
-    ("explicit_joint_members", "*", "campaign_components", "*", "severity"),
-    ("explicit_joint_members", "*", "campaign_payment_kernel", "source_severity"),
-    ("explicit_joint_members", "*", "members", "*", "components", "*", "severity"),
-    (
-        "explicit_joint_members",
-        "*",
-        "members",
-        "*",
-        "payment_kernel",
-        "source_severity",
-    ),
-    ("member_outcomes", "*", "components", "*", "severity"),
-    ("member_outcomes", "*", "payment_kernel", "source_severity"),
+    ("lab_losses", "*", "severity"),
+    ("outcome", "components", "*", "severity"),
+    ("outcome", "payment_kernel", "source_severity"),
 )
 _TRAJECTORY = (("conditioning_context", "public_trajectory"),)
-_KERNEL = (("segments", "*", "kernel"),)
+_KERNEL = (("kernel",),)
 
 
 def _at(value: Any, path: tuple[str, ...], replace: Any, what: str) -> Any:
@@ -102,7 +84,6 @@ class SavingTables:
         return key
 
     def _kernel(self, value: dict[str, Any]) -> str:
-        value = _each(value, _KERNEL_TEXTS, self._keep("texts"), self.file)
         return self._keep("mark_kernels")(
             _each(value, SEVERITY_PATHS, self._keep("severity_laws"), self.file)
         )
@@ -149,7 +130,6 @@ class SavedTables:
         value = self._take("mark_kernels")(key)
         assert isinstance(key, str)
         if key not in self._kernels:
-            value = _each(value, _KERNEL_TEXTS, self._take("texts"), self.file)
             self._kernels[key] = _each(
                 value, SEVERITY_PATHS, self._take("severity_laws"), self.file
             )

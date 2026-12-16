@@ -30,7 +30,7 @@ def test_public_sampler_mutation_cannot_change_authored_component_or_payment_law
     law = ComponentAmountLaw(
         component_id="loss", severity=specification, rank_group_id="severity"
     )
-    ranks: dict[str | tuple[str, str], float] = {"severity": 0.5}
+    ranks: dict[str, float] = {"severity": 0.5}
     rng = np.random.default_rng(2)
     assert sample_component_amounts((law,), rng, rank_uniforms=ranks)[0].amount == 100
     exposed = native_severity_sampler(specification)
@@ -228,7 +228,6 @@ def test_annual_cap_bounds_payment_of_infinite_mean_native_amount():
             np.zeros(2, dtype=np.int64),
             CoveredParts(
                 np.array([0, 1]),
-                np.full(2, -1),
                 np.zeros(2, dtype=np.int64),
                 np.zeros(2, dtype=np.int64),
                 np.zeros(2, dtype=bool),

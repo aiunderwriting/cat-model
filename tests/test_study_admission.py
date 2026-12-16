@@ -13,7 +13,7 @@ from catmodel.results.execution import simulate_incident_state
 from catmodel.simulation import incident
 from catmodel.simulation.incident import check_incident_state, compile_incident_state
 from test_support.results import available_metric, present, reduced_arm
-from test_support.run_setup import setup_from_json, setup_from_payload, with_execution
+from test_support.run_setup import setup_from_payload, with_execution
 from test_support.study import study_payload
 
 
@@ -155,44 +155,10 @@ def test_threshold_equality_is_part_of_the_terminal_law(comparator, accepted) ->
             compile_incident_state(study, "state")
 
 
-def test_threshold_is_member_total_and_excludes_campaign_response_cost() -> None:
-    payload = _threshold_payload()
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    prototype = kernel["member_outcomes"][0]["components"][0]
-    prototype["amount"] = 6
-    other = {**deepcopy(prototype), "component_id": "second", "amount": 4}
-    kernel["member_outcomes"][0]["components"].append(other)
-    kernel["campaign_components"] = [
-        {**deepcopy(prototype), "component_id": "response", "amount": 100}
-    ]
-    with pytest.raises(ValueError, match="lower support is 10 with an atom"):
-        compile_incident_state(setup_from_payload(payload), "state")
-    other["amount"] = 5
-    assert (
-        compile_incident_state(setup_from_payload(payload), "state")
-        .incidents[0]
-        .annual_rate
-        == 1
-    )
-
-
-def test_prevention_gate_may_produce_zero_without_requalifying_survivors() -> None:
-    payload = _threshold_payload()
-    payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "unit_probability"
-    ] = 0
-    assert (
-        compile_incident_state(setup_from_payload(payload), "state")
-        .incidents[0]
-        .annual_rate
-        == 1
-    )
-
-
 def _native_component(payload, *, atom: bool):
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component.pop("amount")
     knots = (10, 10, 10, 20, 30) if atom else (11, 12, 13, 14, 15)
     component.update(
@@ -222,7 +188,6 @@ def test_continuous_native_floor_satisfies_strict_threshold_without_clipping() -
     _native_component(payload, atom=False)
     compiled = compile_incident_state(setup_from_payload(payload), "state")
     assert compiled.incidents[0].annual_rate == 1
-    assert compiled.incidents[0].segments[0].kernel.unit_probability == 1
 
 
 def test_transform_that_crosses_qualification_is_rejected_without_rate_change() -> None:
@@ -281,11 +246,11 @@ def test_checking_a_state_works_out_no_identity(monkeypatch) -> None:
         compile_incident_state(setup, "state")
 
 
-def test_source_annual_conditioning_is_not_relabelled_as_local_response() -> None:
+def test_source_annual_conditioning_cannot_bind_to_a_local_anchor() -> None:
     payload = study_payload()
     law = payload["joint_states"][0]["laws"][0]
-    law["response"]["domain"] = "conditional_annual_kernel"
-    with pytest.raises(ValidationError, match="cannot be relabelled"):
+    law.update(domain="conditional_annual_kernel", anchor_score=1)
+    with pytest.raises(ValidationError, match="cannot specify a local anchor"):
         setup_from_payload(payload)
 
 
@@ -306,9 +271,9 @@ def test_cap_atom_and_post_cap_scaling_are_part_of_threshold_support() -> None:
     from catmodel.probability.distributions import Distribution
 
     payload = _threshold_payload()
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component.pop("amount")
     component.update(
         rank_group_id="capped",
@@ -337,14 +302,10 @@ def _report_payload(*, target_changes=None, binding=True):
     zero.update(
         origin_id="report_origin", scenario_id="report", reference_annual_rate=0
     )
-    zero["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-        "scenario_ids"
-    ] = ["report"]
+    zero["kernel"]["outcome"]["components"][0]["scenario_ids"] = ["report"]
     payload["joint_states"][0]["laws"].append(zero)
     source = payload["joint_states"][0]["laws"][0]
-    source["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-        "scenario_ids"
-    ] = ["report"]
+    source["kernel"]["outcome"]["components"][0]["scenario_ids"] = ["report"]
     if binding:
         payload["report_population_bindings"] = [
             {
@@ -397,9 +358,7 @@ def test_report_qualification_uses_full_member_not_tagged_component_sum() -> Non
     payload = _report_payload(
         target_changes={"threshold": 10, "threshold_comparator": "ge"}
     )
-    member = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]
+    member = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]
     member["components"][0]["amount"] = 6
     member["components"].append(
         {
@@ -410,25 +369,6 @@ def test_report_qualification_uses_full_member_not_tagged_component_sum() -> Non
         }
     )
     compile_incident_state(setup_from_payload(payload), "state")
-
-
-def test_campaign_cost_does_not_establish_cross_report_terminal_qualification() -> None:
-    payload = _report_payload(
-        target_changes={"threshold": 100, "threshold_comparator": "gt"}
-    )
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    member = kernel["member_outcomes"][0]["components"][0]
-    member["scenario_ids"] = ["scenario"]
-    kernel["campaign_components"] = [
-        {
-            **deepcopy(member),
-            "component_id": "response",
-            "amount": 150,
-            "scenario_ids": ["report"],
-        }
-    ]
-    with pytest.raises(ValueError, match="lower support is 10 with an atom"):
-        compile_incident_state(setup_from_payload(payload), "state")
 
 
 def test_nontrivial_report_population_needs_an_explicit_scientific_binding() -> None:
@@ -457,9 +397,9 @@ def test_nontrivial_report_population_needs_an_explicit_scientific_binding() -> 
 
 def test_legitimate_overlapping_report_aliases_keep_unique_gross() -> None:
     payload = _report_payload(binding=False)
-    payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]["member_outcomes"][
-        0
-    ]["components"][0]["scenario_ids"] = ["scenario", "report"]
+    payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]["components"][0][
+        "scenario_ids"
+    ] = ["scenario", "report"]
     study = setup_from_payload(payload)
     plan = ExecutionPlan(
         plan_id="overlap",
@@ -483,72 +423,26 @@ def test_legitimate_overlapping_report_aliases_keep_unique_gross() -> None:
 
 def test_undeclared_report_tags_are_rejected_at_contract_boundary() -> None:
     payload = study_payload()
-    payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]["member_outcomes"][
-        0
-    ]["scenario_ids"] = ["unknown"]
+    payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]["scenario_ids"] = [
+        "unknown"
+    ]
     with pytest.raises(ValidationError, match="report tags must refer to declared"):
         setup_from_payload(payload)
 
 
-@pytest.mark.parametrize("location", ["outcome", "campaign", "joint_campaign"])
-def test_adjacent_report_tag_locations_cannot_bypass_basis_binding(location) -> None:
+def test_outcome_report_tags_cannot_bypass_basis_binding() -> None:
     payload = _report_payload(target_changes={"currency": "EUR"})
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    member = kernel["member_outcomes"][0]
+    kernel = payload["joint_states"][0]["laws"][0]["kernel"]
+    member = kernel["outcome"]
     member["components"][0]["scenario_ids"] = ["scenario"]
-    if location == "outcome":
-        member["scenario_ids"] = ["report"]
-    elif location == "campaign":
-        kernel["campaign_components"] = [
-            {
-                **deepcopy(member["components"][0]),
-                "component_id": "response",
-                "scenario_ids": ["report"],
-            }
-        ]
-    else:
-        kernel.pop("cluster")
-        kernel.pop("member_outcomes")
-        kernel["explicit_joint_members"] = [
-            {
-                "probability": 1,
-                "members": [member],
-                "campaign_components": [
-                    {
-                        **deepcopy(member["components"][0]),
-                        "component_id": "response",
-                        "scenario_ids": ["report"],
-                    }
-                ],
-            }
-        ]
+    member["scenario_ids"] = ["report"]
     with pytest.raises(ValueError, match="incompatible currency"):
         compile_incident_state(setup_from_payload(payload), "state")
 
 
-def test_own_campaign_response_cost_remains_available_after_perfect_prevention() -> (
-    None
-):
-    payload = study_payload()
-    payload["populations"][0].update(threshold=100, threshold_comparator="gt")
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    kernel["unit_probability"] = 0
-    kernel["campaign_components"] = [
-        {
-            **deepcopy(kernel["member_outcomes"][0]["components"][0]),
-            "component_id": "response",
-            "amount": 20,
-        }
-    ]
-    compiled = compile_incident_state(setup_from_payload(payload), "state")
-    assert compiled.incidents[0].annual_rate == 1
-
-
 def _identified_candidate_payload(target_changes=None):
     payload = _report_payload(target_changes=target_changes, binding=False)
-    member = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]
+    member = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]
     member.update(
         components=[],
         composition_complete=False,
@@ -618,9 +512,7 @@ def test_single_target_incomplete_gross_still_requires_basis_and_qualification()
                 "rationale": "Explicit single-target report assumption cannot convert basis or qualification.",
             }
         ]
-        member = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-            "member_outcomes"
-        ][0]
+        member = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]
         member["scenario_ids"] = ["report"]
         with pytest.raises(
             ValueError,
@@ -631,9 +523,7 @@ def test_single_target_incomplete_gross_still_requires_basis_and_qualification()
 
 def test_ambiguous_fallback_cannot_launder_an_explicit_component_target() -> None:
     payload = _identified_candidate_payload({"currency": "EUR"})
-    member = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]
+    member = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]
     member["components"] = [
         {"component_id": "known_subset", "amount": 10, "scenario_ids": ["report"]}
     ]
@@ -647,48 +537,11 @@ def test_candidate_ids_must_be_distinct_and_declared() -> None:
         (["scenario", "unknown"], "report tags must refer to declared"),
     ):
         payload = _identified_candidate_payload()
-        payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-            "member_outcomes"
-        ][0]["scenario_ids"] = tags
+        payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]["scenario_ids"] = (
+            tags
+        )
         with pytest.raises(ValidationError, match=reason):
             setup_from_payload(payload)
-
-
-def test_checked_in_stipulated_example_keeps_identified_gross_with_ambiguous_allocation(
-    tmp_path,
-) -> None:
-    from catmodel.resources import config_path
-    from catmodel.results.execution import run_setup
-    from catmodel.setup.store import build_setup
-
-    source = config_path("setups", "stipulated-campaign")
-    study = setup_from_json((source / "setup.json").read_bytes())
-    plan = ExecutionPlan.model_validate_json(
-        (source / "plan.json").read_bytes()
-    ).model_copy(update={"simulations": 64})
-    package = build_setup(
-        destination=tmp_path / "package",
-        setup=with_execution(
-            study,
-            plan,
-            setup_id="checked-in-example",
-            evidence_files={
-                "assumptions.json": (
-                    source / "evidence" / "assumptions.json"
-                ).read_bytes()
-            },
-        ),
-        code_commit="fixture",
-    )
-    report = run_setup(
-        setup_path=package.root, output=tmp_path / "run", code_commit="fixture"
-    )
-    assert set(report["arms"]) == set(plan.required_arms)
-    for arm in report["arms"].values():
-        metrics = reduced_arm(arm)["metrics"]
-        assert present(available_metric(metrics["gross"])["expected_annual_loss"]) > 0
-        assert metrics["scenario::campaign_harm::gross"]["status"] == "unavailable"
-        assert metrics["net_resource_cost"]["status"] == "unavailable"
 
 
 def _pure_candidate_basis_payload():
@@ -799,7 +652,7 @@ def test_public_reweight_checks_actual_conditional_bases_after_candidate_exclusi
     eur.update(state_id="eur", weight=0)
     eur["laws"][0]["reference_annual_rate"] = 0
     eur["laws"][1]["reference_annual_rate"] = 1
-    eur["laws"][1]["segments"][0]["kernel"]["member_outcomes"][0].update(
+    eur["laws"][1]["kernel"]["outcome"].update(
         components=[],
         composition_complete=False,
         identified_gross_total=60,
@@ -836,3 +689,46 @@ def test_public_reweight_checks_actual_conditional_bases_after_candidate_exclusi
     )
     assert metric["expected_annual_loss"] == pytest.approx(60)
     assert present(metric["basis"])["currency"] == "EUR"
+
+
+@pytest.mark.parametrize("changed_basis", ["currency", "monetary_basis"])
+def test_mixed_bases_withhold_only_requested_pooled_views(changed_basis) -> None:
+    payload = study_payload()
+    second_population = deepcopy(payload["populations"][0])
+    second_population["scenario_id"] = "other"
+    second_population[changed_basis] = {
+        "currency": "EUR",
+        "monetary_basis": "Different fixed valuation date",
+    }[changed_basis]
+    payload["populations"].append(second_population)
+    second_law = deepcopy(payload["joint_states"][0]["laws"][0])
+    second_law.update(origin_id="other_origin", scenario_id="other")
+    second_law["kernel"]["outcome"]["components"][0]["scenario_ids"] = ["other"]
+    payload["joint_states"][0]["laws"].append(second_law)
+    study = setup_from_payload(payload)
+    compiled = compile_incident_state(study, "state")
+    assert "pooled" in compiled.unavailable_views
+    assert (
+        compiled.view_bases["scenario::other"]["currency"]
+        == second_population["currency"]
+    )
+    plan = ExecutionPlan(
+        plan_id="scoped",
+        required_arms=("reference",),
+        simulations=500,
+        seed=173,
+        requested_views=(
+            "gross",
+            "scenario::scenario::gross",
+            "scenario::other::gross",
+        ),
+    )
+    draw, unavailable, _ = simulate_incident_state(
+        plan, compiled, response_sha256="a" * 64
+    )
+    assert set(draw.annual_losses) == {
+        "scenario::scenario::gross",
+        "scenario::other::gross",
+    }
+    assert "gross" in unavailable
+    assert np.mean(draw.annual_losses["scenario::other::gross"]) > 0

@@ -220,7 +220,7 @@ Every contextual plan also freezes the challenges that no such setup executes (`
 | [`OBS-PUBLIC-TIMING`](#obs-public-timing) | Anchored lab paths | `INITIAL_ESTIMATE` |
 | [`DEP-PUBLIC-CONTEXT`](#dep-public-context) | Whole-path risk conditioning | `INITIAL_ESTIMATE` |
 | [`OBS-ECI-SUFFICIENCY`](#obs-eci-sufficiency) | General ECI as the only coordinate | `INITIAL_ESTIMATE` |
-| [`OBS-RESPONSE-FORM`](#obs-response-form) | Authored response curves | `INITIAL_ESTIMATE` |
+| [`OBS-RESPONSE-FORM`](#obs-response-form) | Capability response form | `INITIAL_ESTIMATE` |
 | [`OBS-CONTEXT-CONTINUATION`](#obs-context-continuation) | Fixed-anchor interpolation | `INITIAL_ESTIMATE` |
 | [`OBS-CAUSAL`](#obs-causal) | Conditional, not causal, effects | `GAP` |
 
@@ -274,7 +274,7 @@ Every contextual plan also freezes the challenges that no such setup executes (`
 
 ### OBS-RESPONSE-FORM
 
-**Assumption.** Authored `LocalResponse` curves interpolate in value or log between their points. `last_slope` continues the top segment for one top-anchor spacing above the highest point (`LAST_SLOPE_CAP_SPACINGS`) and is flat beyond; every curve is flat below its lowest point.
+**Assumption.** The proposed response curves interpolate in value or log between their points. A last-slope continuation extends the top segment for one top-anchor spacing above the highest point and is flat beyond it. Every curve is flat below its lowest point.
 
 **Rationale.** The form is authored and has no empirical validation. Uncapped, an exponential continuation under a heavy-tailed path has no finite mean. Neither contextual route uses the continuation.
 
@@ -282,7 +282,7 @@ Every contextual plan also freezes the challenges that no such setup executes (`
 
 **Required sensitivity.** Zero to one spacing, a one-sided truncation policy and the other interpolation.
 
-**Challenge mechanisms.** Unavailable: No route generates response-form alternatives; an authored setup declares its own as alternative arms.
+**Challenge mechanisms.** Unavailable: The engine cannot run response-curve alternatives. Fixed-anchor studies interpolate answers only within the elicited range.
 
 ### OBS-CONTEXT-CONTINUATION
 
@@ -800,9 +800,9 @@ Each scenario's governed tail values are listed in [`scenario_catalog.json`](sce
 
 ### NUM-BUDGETS
 
-**Control.** `setup import` starts every state at 1,024 simulated years, which the tail gate doubles up to each arm's cap (`NUM-TAIL-GATE`). It freezes work allowances per simulated year of a state: 50,000 individually drawn events and 50,000 realized campaign members, with 2,000,000 members per campaign. Over-limit work is refused, not clipped.
+**Control.** `setup import` starts every state at 1,024 simulated years, which the tail gate doubles up to each arm's cap (`NUM-TAIL-GATE`). It allows 50,000 individually drawn events per simulated year, averaged over each state’s years. A run that exceeds this limit stops without clipping any losses.
 
-**Rationale.** These are execution defaults, not precision targets: 1,024 years is 64 in each of the gate's 16 batches, and the allowances are compute guards. All are `INITIAL_ESTIMATE` numerical judgments.
+**Rationale.** These are execution defaults, not precision targets: 1,024 years is 64 in each of the gate's 16 batches, and the event allowance is a compute guard. All are `INITIAL_ESTIMATE` numerical judgments.
 
 **Required numerical comparison.** Allowances halved and doubled; a run gives the same results under every allowance it fits.
 

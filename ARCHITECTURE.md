@@ -33,7 +33,7 @@ This table maps each line of the [methodology's one-page equation](methodology.m
 | `Q_{r,s}`, the final count law | `elicitation.chain_law.chain_count_law` composes the chain count, and `pooled_count` pools it with the direct count; `elicitation.eal_crosscheck.pooled_answer` applies the pool to the cross-checked answer. |
 | The taxonomy parents' pool, a factor on `Q_{r,s}` | `setup.contextual_hierarchy.hierarchy_outcome` pools each parent with what is beneath it (`elicitation.contextual_hierarchy.pool_parent`). `setup.contextual_setup.contextual_respondent_selections` scales each leaf's count by its factor. |
 | The capability condition `c` | `forecast.public_frontier_quadrature.public_frontier_quadrature` places the trajectory nodes. At fixed anchors, `setup.contextual_node.bracket_anchors` and `interpolated_rate` interpolate between them. |
-| `X_{s,i} = Σ_j X_{s,i,j}`, one member and one draw | `setup.contextual_node._node_law` gives every incident one member. `simulation.incident_linear.draw_single_member_events` draws its components once. |
+| `X_{s,i} = Σ_j X_{s,i,j}`, one outcome and one draw | `setup.contextual_node._node_law` gives every incident one outcome. `simulation.incident_linear.draw_single_member_events` draws its components once. |
 | `X_{s,i} ~ F_{r,s}(·; c)`, split into components `j` by shares | `probability.distributions.Distribution` is the severity law: spline body, GPD tail, large-loss anchor and cap. `setup.contextual_node._shared_total` builds it from the answers, and `_branch_outcomes` and `_component` split it by the elicited shares. |
 | `lab loss = Σ min(provider-borne + η · other, lab_cap) + …` | `setup.contextual_node._component` gives each component its lab weight, one if provider-borne and otherwise the share `η` from `_lab_compensation_share`; `_lab_losses` sets the cap. `simulation.incident_linear.linear_values` applies the weights and caps each incident. |
 | `H_s`, the annual business loss | `setup.contextual_node._lab_annual_business_loss` builds its law. `simulation.incident_runtime._add_annual_lab_losses` draws it once in each year with at least one incident. |
@@ -54,8 +54,7 @@ The [glossary](docs/glossary.md) defines the model's terms. Where the code, the 
 | `ContextualRiskNode`; a `node` in `catmodel.setup.contextual_node` | A scenario as one instrument asks about it, at one capability condition. |
 | `cell`, as in the `scenario-count:cells` markers | A scenario. A `cell_id` in a composition roster is a composition cell instead. |
 | `state`, `JointState`, `state_weights` | A joint state and its weight `w_z`. |
-| `episode`, as in `episode_cap` and `draw_episodes` | A simulated incident. |
-| `CampaignLaw`, `campaign_components` | The loss terms of an incident with several members, in authored setups. A scenario's "campaign" is an attacker's, and is one incident. |
+| `episode`, as in `episode_cap` | A simulated incident. |
 | `terminal_event_unit`, `terminal_unit`, `qualified_terminal`; "qualified unit" in a question | The counted unit. |
 | `occurrence`, as in `severity_occurrence_scope` and `occurrence_unit_id` | One incident, as the unit of severity. The `oep_*` views use occurrence in the insurance sense. |
 | `event_chain.cohort` | The year's risk set of opportunities. |

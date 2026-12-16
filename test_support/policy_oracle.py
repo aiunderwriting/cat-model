@@ -17,12 +17,11 @@ import numpy as np
 from catmodel.simulation import incident_runtime as runtime
 from catmodel.simulation.incident import CompiledIncidentState
 from catmodel.simulation.incident_linear import (
-    SingleMemberLaw,
     draw_single_member_events,
 )
 
-type Row = tuple[str, tuple, int, str, str | None, int, float, bool]
-"""A covered part: (origin, event, mark member, occurrence scope, occurrence
+type Row = tuple[str, tuple, str, str | None, int, float, bool]
+"""A covered part: (origin, event, occurrence scope, occurrence
 ID, contract index, amount, outside the limits)."""
 
 
@@ -30,15 +29,13 @@ def exact_policy_views(rows, contracts, origins=None) -> dict[str, float]:
     """A year's ``financial``, ``oep_financial`` and summed occurrence payments
     of ``rows`` (``Row``), of ``origins`` only when given."""
     covered, extra = defaultdict(list), defaultdict(list)
-    for origin, event, member, scope, occurrence, contract, amount, outside in rows:
+    for origin, event, scope, occurrence, contract, amount, outside in rows:
         if origins is not None and origin not in origins:
             continue
         if scope == "contract_year":
             key = (contract, ("contract_year", occurrence))
-        elif scope == "member":
-            key = (contract, (event, member, occurrence))
         else:
-            key = (contract, (event, "campaign", occurrence))
+            key = (contract, (event, occurrence))
         (extra if outside else covered)[key].append(amount)
     paid, annual, annual_extra = {}, defaultdict(list), defaultdict(list)
     for key in set(covered) | set(extra):
@@ -113,7 +110,6 @@ def _member_rows(origin, event, outcome, amounts, payment, contracts) -> list[Ro
             (
                 origin,
                 event,
-                0,
                 membership.occurrence_scope,
                 membership.occurrence_id,
                 index[membership.contract_id],
@@ -135,46 +131,33 @@ def event_rows(
     """Each year's covered parts of an event-addressed origin's events, drawn
     as the runtime draws them for ``counts`` events a year under stream seed
     ``seed`` (``runtime.state_stream_seed``)."""
-    incident = next(row for row in compiled.incidents if row.origin_id == origin_id)
-    laws = runtime._event_laws(compiled)[origin_id]
+    law = runtime._event_laws(compiled)[origin_id]
     years = np.repeat(np.arange(len(counts), dtype=np.int64), counts)
     ordinals = np.arange(len(years), dtype=np.int64) - np.repeat(
         np.cumsum(counts) - counts, counts
     )
-    selected = runtime._segment_choice(
-        incident, years, ordinals, seed=seed, state_id=compiled.state_id
-    )
     rows: dict[int, list[Row]] = defaultdict(list)
-    for index, law in laws.items():
-        assert isinstance(law, SingleMemberLaw)
-        mask = selected == index
-        if not np.any(mask):
-            continue
-        draws = draw_single_member_events(
-            law,
-            years[mask],
-            ordinals[mask],
-            root_seed=seed,
-            state_id=compiled.state_id,
-            origin_id=origin_id,
-            payments=True,
+    draws = draw_single_member_events(
+        law,
+        years,
+        ordinals,
+        root_seed=seed,
+        state_id=compiled.state_id,
+        origin_id=origin_id,
+        payments=True,
+    )
+    for row, (year, ordinal) in enumerate(zip(years, ordinals, strict=True)):
+        payment = (
+            None if draws.payment_fraction is None else draws.payment_fraction[row]
         )
-        for row, (year, ordinal) in enumerate(
-            zip(years[mask], ordinals[mask], strict=True)
-        ):
-            if not draws.member[row]:
-                continue
-            payment = (
-                None if draws.payment_fraction is None else draws.payment_fraction[row]
+        rows[int(year)].extend(
+            _member_rows(
+                origin_id,
+                (int(year), int(ordinal)),
+                law.outcome,
+                [float(amounts[row]) for amounts in draws.amounts],
+                None if payment is None else float(payment),
+                compiled.contracts,
             )
-            rows[int(year)].extend(
-                _member_rows(
-                    origin_id,
-                    (int(year), int(ordinal)),
-                    law.outcome,
-                    [float(amounts[row]) for amounts in draws.amounts],
-                    None if payment is None else float(payment),
-                    compiled.contracts,
-                )
-            )
+        )
     return rows

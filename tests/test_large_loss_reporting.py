@@ -103,7 +103,7 @@ def _survival(law, level=LEVEL):
     assert isinstance(law, IncidentLaw)
     severity = next(
         component.severity
-        for component in law.segments[0].kernel.member_outcomes[0].components
+        for component in law.kernel.outcome.components
         if component.severity is not None
     )
     return native_severity_sampler(severity).survival_probability(level)
@@ -113,9 +113,7 @@ def _shared_total_exceedance(law):
     assert isinstance(law, IncidentLaw)
     return next(
         component.severity.components[0].large_loss_exceedance
-        for segment in law.segments
-        for outcome in segment.kernel.member_outcomes
-        for component in outcome.components
+        for component in law.kernel.outcome.components
         if component.severity is not None
         and component.rank_group_id is not None
         and component.rank_group_id.endswith("::shared_total")
@@ -681,7 +679,7 @@ def test_gross_eal_share_matches_the_closed_form_tail_integral():
     assert isinstance(law, IncidentLaw)
     severity = next(
         component.severity
-        for component in law.segments[0].kernel.member_outcomes[0].components
+        for component in law.kernel.outcome.components
         if component.severity is not None
     )
     total = native_severity_sampler(severity)

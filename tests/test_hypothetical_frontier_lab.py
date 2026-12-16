@@ -874,8 +874,6 @@ def test_public_import_keeps_fine_nodes_and_checks_path_linked_scales(
         if key != "tail_gate"
     } == {
         "max_vectorized_events_per_year": 50_000,
-        "max_campaign_members_per_year": 50_000,
-        "max_members_per_campaign": 2_000_000,
     }
     # At 4 planned years the reference arm's 3 states may double to 524,288
     # years each within 2,000,000 state-years, its followers with it; a

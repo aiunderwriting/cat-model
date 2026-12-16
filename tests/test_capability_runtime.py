@@ -34,18 +34,15 @@ def setup_runtime(*, shared=False, simulations=4_000):
             scenario_id="one",
             reference_annual_rate=-np.log1p(-probability),
         )
-        kernel = law["segments"][0]["kernel"]
-        kernel["cluster"]["support"] = [{"count": 1, "probability": 1}]
-        component = kernel["member_outcomes"][0]["components"][0]
+        kernel = law["kernel"]
+        component = kernel["outcome"]["components"][0]
         component.update(amount=1, scenario_ids=["one"])
         if shared:
             component["contributor_ids"] = ["provider-a", "provider-b"]
         else:
             other = deepcopy(law)
             other.update(origin_id="two", scenario_id="two")
-            other["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-                "scenario_ids"
-            ] = ["two"]
+            other["kernel"]["outcome"]["components"][0]["scenario_ids"] = ["two"]
             state["laws"].append(other)
         states.append(state)
     payload["joint_states"] = states

@@ -67,7 +67,6 @@ from catmodel.simulation.components import (
 from catmodel.simulation.incident import (
     CompiledIncident,
     CompiledIncidentState,
-    CompiledMarkSegment,
     source_status_view,
 )
 from catmodel.simulation.small_events import SIMULATED_RANK_RANGE
@@ -75,21 +74,19 @@ from catmodel.simulation.small_events import SIMULATED_RANK_RANGE
 
 def _coefficient(
     view: str,
-    components: Sequence[ComponentAmountLaw],
-    coefficients: Sequence[float],
+    component: ComponentAmountLaw,
     scenario_id: str,
-    outcome: JointMarkOutcome | None,
+    outcome: JointMarkOutcome,
     source_public_status: str | None = None,
 ) -> float:
-    """The weight of ``components``, each times its coefficient, in a linear
-    view.
+    """The weight of one component in a linear view.
 
     A component's weight in a measure is ``component_view_weight``: one in
     ``gross``, its welfare weight in ``welfare``, its lab weight in
     ``lab_loss::<lab>``, and so on (docs/incident-accounting.md). A
     source-status view counts only marks of that source status, and a
     scenario view only components reported under that scenario: the
-    component's own report populations, else its member outcome's, else the
+    component's own report populations, else its outcome's, else the
     law's ``scenario_id``.
     """
     scoped = source_status_view(view)
@@ -99,22 +96,12 @@ def _coefficient(
             return 0.0
     scenario_scope = parse_scenario_view(view)
     if scenario_scope is not None:
-        scope, measure = scenario_scope
-        return sum(
-            coefficient
-            * _coefficient(measure, (component,), (1,), scenario_id, outcome)
-            for component, coefficient in zip(components, coefficients, strict=True)
-            if (
-                component.scenario_ids
-                or (() if outcome is None else outcome.scenario_ids)
-                or (scenario_id,)
-            )
-            == (scope,)
-        )
-    return sum(
-        coefficient * component_view_weight(component, view)
-        for component, coefficient in zip(components, coefficients, strict=True)
-    )
+        scope, view = scenario_scope
+        if (component.scenario_ids or outcome.scenario_ids or (scenario_id,)) != (
+            scope,
+        ):
+            return 0.0
+    return component_view_weight(component, view)
 
 
 def _aggregate_lab_views(
@@ -124,12 +111,12 @@ def _aggregate_lab_views(
 
     The aggregate amount adds to the episode's component lab allocations.
     """
-    result = {f"lab_loss::{law.lab_id}": law for law in kernel.campaign_lab_losses}
+    result = {f"lab_loss::{law.lab_id}": law for law in kernel.lab_losses}
     if source_public_status in {"public", "not_yet_public"}:
         result.update(
             {
                 f"source_status::{source_public_status}::lab_loss::{law.lab_id}": law
-                for law in kernel.campaign_lab_losses
+                for law in kernel.lab_losses
             }
         )
     return result
@@ -143,9 +130,8 @@ def annual_views(
     Each lab's annual loss enters its own lab view and every gross view of
     the origin's scenario (``gross`` and ``scenario::<id>::gross``): the lab
     is a party, and gross counts every party's loss. It enters no welfare or
-    net-resource view, nor ``oep_gross``, a maximum over occurrences. A law
-    with annual lab losses has one source status across its segments
-    (``IncidentLaw``), so the year's draw enters that status's lab bucket.
+    net-resource view, nor ``oep_gross``, a maximum over occurrences. The year's
+    draw enters the origin's source-status lab bucket.
     """
     laws = incident.annual_lab_losses
     if not laws:
@@ -156,11 +142,7 @@ def annual_views(
     scenario = incident.scenario_id
     for view in ("gross", f"scenario::{scenario}::gross"):
         result[view] = laws
-    statuses = {segment.source_public_status for segment in incident.segments}
-    if len(statuses) == 1 and (status := next(iter(statuses))) in {
-        "public",
-        "not_yet_public",
-    }:
+    if (status := incident.source_public_status) is not None:
         result.update(
             {f"source_status::{status}::lab_loss::{law.lab_id}": (law,) for law in laws}
         )
@@ -231,18 +213,26 @@ def analytic_known_zero_views(
     }
     positive = set()
 
-    def inspect(
-        components: Sequence[ComponentAmountLaw],
-        scenario_id: str,
-        source_public_status: str | None,
-        outcome: JointMarkOutcome | None = None,
-    ) -> None:
-        """Mark the views that a mark with these components can make
-        positive: those in which a component of positive support has positive
-        weight, and gross where the outcome identifies a positive total."""
+    for incident in compiled.incidents:
+        if incident.annual_rate == 0:
+            continue
+        positive.update(
+            view
+            for view, laws in annual_views(incident).items()
+            if any(aggregate_lab_loss_has_positive_support(law) for law in laws)
+        )
+        kernel = incident.kernel
+        positive.update(
+            view
+            for view, law in _aggregate_lab_views(
+                kernel, incident.source_public_status
+            ).items()
+            if aggregate_lab_loss_has_positive_support(law)
+        )
+        outcome = kernel.outcome
+        source_public_status = incident.source_public_status
         if (
-            outcome is not None
-            and outcome.identified_gross_total is not None
+            outcome.identified_gross_total is not None
             and outcome.identified_gross_total > 0
         ):
             positive.add("gross")
@@ -253,75 +243,20 @@ def analytic_known_zero_views(
                     if (scope := source_status_view(view)) is None
                     or scope[0] == source_public_status
                 )
-        for component in components:
+        for component in outcome.components:
             if component_has_positive_support(component):
                 positive.update(
                     view
                     for view in linear
                     if _coefficient(
                         view,
-                        (component,),
-                        (1,),
-                        scenario_id,
+                        component,
+                        incident.scenario_id,
                         outcome,
                         source_public_status,
                     )
                     > 0
                 )
-
-    for incident in compiled.incidents:
-        if incident.annual_rate == 0:
-            continue
-        positive.update(
-            view
-            for view, laws in annual_views(incident).items()
-            if any(aggregate_lab_loss_has_positive_support(law) for law in laws)
-        )
-        for segment in incident.segments:
-            if segment.weight == 0:
-                continue
-            kernel = segment.kernel
-            positive.update(
-                view
-                for view, law in _aggregate_lab_views(
-                    kernel, segment.source_public_status
-                ).items()
-                if aggregate_lab_loss_has_positive_support(law)
-            )
-            inspect(
-                kernel.campaign_components,
-                incident.scenario_id,
-                segment.source_public_status,
-            )
-            members_possible = (
-                kernel.shared_probability > 0 and kernel.unit_probability > 0
-            )
-            if kernel.explicit_joint_members:
-                for branch in kernel.explicit_joint_members:
-                    if branch.probability == 0:
-                        continue
-                    inspect(
-                        branch.campaign_components,
-                        incident.scenario_id,
-                        segment.source_public_status,
-                    )
-                    if members_possible:
-                        for outcome in branch.members:
-                            inspect(
-                                outcome.components,
-                                incident.scenario_id,
-                                segment.source_public_status,
-                                outcome,
-                            )
-            elif members_possible and kernel.expected_member_count() > 0:
-                for outcome in kernel.member_outcomes:
-                    if outcome.probability > 0:
-                        inspect(
-                            outcome.components,
-                            incident.scenario_id,
-                            segment.source_public_status,
-                            outcome,
-                        )
     return frozenset(linear - positive)
 
 
@@ -339,15 +274,6 @@ def _component_upper_support(component: ComponentAmountLaw) -> float:
     top = replace(sampler, severity_cap=None).quantile(1) * pre
     cap = sampler.severity_cap
     return (top if cap is None else min(top, cap)) * post
-
-
-def _max_member_count(kernel: MarkKernel) -> float:
-    """The largest count of potential members of positive probability; zero
-    for a kernel without a cluster count."""
-    cluster = kernel.cluster
-    if cluster is None:
-        return 0.0
-    return max(row.count for row in cluster.support if row.probability > 0)
 
 
 def _aggregate_upper_support(law: AggregateLabLossLaw) -> float:
@@ -371,38 +297,8 @@ def _episode_lab_upper_support(kernel: MarkKernel, lab_id: str) -> float:
             if (weight := (component.lab_loss_weights or {}).get(lab_id, 0.0)) > 0
         )
 
-    def members(outcomes: Sequence[JointMarkOutcome], count: float) -> float:
-        """The most ``count`` members can allocate to the lab, each taking
-        the outcome that allocates most."""
-        tops = [allocated(outcome.components) for outcome in outcomes]
-        top = max(tops, default=0.0)
-        return 0.0 if top == 0 or count == 0 else top * count
-
-    members_possible = kernel.shared_probability > 0 and kernel.unit_probability > 0
-    if kernel.explicit_joint_members:
-        episode = max(
-            (
-                allocated(branch.campaign_components)
-                + (
-                    math.fsum(
-                        allocated(outcome.components) for outcome in branch.members
-                    )
-                    if members_possible
-                    else 0.0
-                )
-                for branch in kernel.explicit_joint_members
-                if branch.probability > 0
-            ),
-            default=0.0,
-        )
-    else:
-        episode = (
-            members(kernel.possible_member_outcomes(), _max_member_count(kernel))
-            if members_possible
-            else 0.0
-        )
-    episode += allocated(kernel.campaign_components)
-    for law in kernel.campaign_lab_losses:
+    episode = allocated(kernel.outcome.components)
+    for law in kernel.lab_losses:
         if law.lab_id == lab_id:
             episode += (
                 law.amount if law.amount is not None else _aggregate_upper_support(law)
@@ -458,62 +354,30 @@ def capped_episode_lab_mean(
 
     Returns ``(mean, error_bound)``, where ``error_bound`` certifies the
     numerical integration error (``_capped_branch_mean``). ``T`` is the shared
-    total that every stochastic lab-allocated component of a branch partitions
+    total that every stochastic lab-allocated component partitions
     (scale ``s``), ``k`` the fixed lab amounts and ``A`` the independent
-    aggregate amount, with cap ``c``. Branches mix by their probabilities, and
-    a gated-out member leaves ``min(k + A, c)``. Conditional on ``A = a`` the
+    aggregate amount, with cap ``c``. Conditional on ``A = a`` the
     mean is ``k + a + s*LEV_T((c - k - a)/s)`` below the cap and ``c`` at or
     above it, where ``LEV_T`` is the total's limited expected value; a fixed
     ``A`` needs no further integration and a stochastic one is integrated
-    numerically. Kernels with clustered members, explicit joint members or
+    numerically. Kernels with
     differently ranked stochastic allocations, and integrals that cannot be
     certified within ``CERTIFIED_INTEGRATION_RELATIVE_ERROR``, return None and
     keep a simulated lab mean.
     """
     lab_id, cap = aggregate.lab_id, aggregate.episode_cap
-    cluster = kernel.cluster
-    if (
-        cap is None
-        or kernel.explicit_joint_members
-        or cluster is None
-        or any(row.count > 1 and row.probability > 0 for row in cluster.support)
-    ):
+    if cap is None:
         return None
-    campaign = _lab_parts(kernel.campaign_components, lab_id)
-    if campaign is None or campaign[1] > 0:
+    parts = _lab_parts(kernel.outcome.components, lab_id)
+    if parts is None:
         return None
-    base = campaign[0]
-    member = (
-        kernel.shared_probability
-        * kernel.unit_probability
-        * math.fsum(row.probability for row in cluster.support if row.count == 1)
-    )
+    fixed, scale, law = parts
     if aggregate.amount is not None:
         other = repr(aggregate.amount)
     else:
         assert aggregate.severity is not None
         other = aggregate.severity.model_dump_json()
-    branches = [(1 - member, _capped_branch_mean(other, None, 0.0, base, cap))]
-    for outcome in kernel.member_outcomes:
-        if outcome.probability == 0 or member == 0:
-            continue
-        parts = _lab_parts(outcome.components, lab_id)
-        if parts is None:
-            return None
-        fixed, scale, law = parts
-        branches.append(
-            (
-                member * outcome.probability,
-                _capped_branch_mean(other, law, scale, base + fixed, cap),
-            )
-        )
-    results = [(weight, result) for weight, result in branches if result is not None]
-    if len(results) < len(branches):
-        return None
-    return (
-        math.fsum(weight * mean for weight, (mean, _) in results),
-        math.fsum(weight * bound for weight, (_, bound) in results),
-    )
+    return _capped_branch_mean(other, law, scale, fixed, cap)
 
 
 CERTIFIED_INTEGRATION_RELATIVE_ERROR = 1e-3
@@ -746,14 +610,11 @@ def analytic_linear_eals(
     view. Each term is read from the laws:
 
     - ``Lambda_bar_s`` is ``incident.annual_rate``, the expected annual count
-      integrated along the state's path and, for a law with a parameter rank,
-      over that rank. No realized count enters, so the mean does not depend
-      on the seed.
-    - ``E[X_s | z]`` is one episode's mean loss in the view. Over the
-      origin's segments by mark weight, it adds each component's mean amount
-      (``component_amount_mean``) times the component's weight in the view
-      (``_coefficient``), its outcome's probability and the expected member
-      count. A member outcome with an identified gross total contributes
+      averaged over the parameter rank when present. No realized count enters,
+      so the mean does not depend on the seed.
+    - ``E[X_s | z]`` is one incident's mean loss in the view. It adds each
+      component's mean amount (``component_amount_mean``) times its weight
+      in the view (``_coefficient``). An identified gross total contributes
       that total to ``gross`` in place of its components.
     - A lab view whose episode cap can bind is not linear in the components.
       Its episode mean, ``E[min(provider-borne + eta * other, lab_cap)]``, is
@@ -773,8 +634,8 @@ def analytic_linear_eals(
     The result omits a view that has no analytic mean here, which leaves its
     EAL to the simulated years: the policy and occurrence views
     (``financial``, ``oep_*``, ``risk_unit::``), a view the compiled state
-    withholds, and a view reached by a component whose mean is infinite, by a
-    member outcome whose composition is incomplete or whose overlap is
+    withholds, and a view reached by a component whose mean is infinite, by an
+    outcome whose composition is incomplete or whose overlap is
     unresolved, by a capped lab mean or an annual term's probability that
     cannot be certified, or by a sum beyond the floating-point range.
 
@@ -822,167 +683,105 @@ def analytic_linear_eals(
                     unavailable.add(view)
         if not episodes:
             continue
-        for segment in incident.segments:
-            if segment.weight == 0:
+        kernel = incident.kernel
+        aggregate_laws = _aggregate_lab_views(kernel, incident.source_public_status)
+        # Lab views whose capped episode total is integrated as a whole.
+        capped_views: set[str] = set()
+        for view, aggregate in aggregate_laws.items():
+            if view not in estimates or view in unavailable:
                 continue
-            kernel = segment.kernel
-            aggregate_laws = _aggregate_lab_views(kernel, segment.source_public_status)
-            # Lab views whose capped episode total is integrated as a whole.
-            capped_views: set[str] = set()
-            for view, aggregate in aggregate_laws.items():
-                if view not in estimates or view in unavailable:
-                    continue
-                if aggregate.episode_cap is not None and (
-                    _episode_lab_upper_support(kernel, aggregate.lab_id)
-                    > aggregate.episode_cap
-                ):
-                    # A cap that can bind makes the episode lab loss nonlinear,
-                    # so the capped episode total is integrated exactly where
-                    # its structure allows and is otherwise left to simulation.
-                    capped = capped_episode_lab_mean(kernel, aggregate)
-                    if capped is None:
-                        unavailable.add(view)
-                        continue
-                    capped_views.add(view)
-                    value = estimates[view] + scaled_product(
-                        incident.annual_rate, segment.weight, capped[0]
-                    )
-                    bound = bounds.get(view, 0.0) + scaled_product(
-                        incident.annual_rate, segment.weight, capped[1]
-                    )
-                    if math.isfinite(value) and math.isfinite(bound):
-                        estimates[view], bounds[view] = value, bound
-                    else:
-                        unavailable.add(view)
-                    continue
-                mean = aggregate.amount
-                if aggregate.severity is not None:
-                    mean = _finite_mean(native_severity_sampler(aggregate.severity))
-                if mean is None or not math.isfinite(mean):
+            if aggregate.episode_cap is not None and (
+                _episode_lab_upper_support(kernel, aggregate.lab_id)
+                > aggregate.episode_cap
+            ):
+                # A cap that can bind makes the episode lab loss nonlinear,
+                # so the capped episode total is integrated exactly where
+                # its structure allows and is otherwise left to simulation.
+                capped = capped_episode_lab_mean(kernel, aggregate)
+                if capped is None:
                     unavailable.add(view)
                     continue
+                capped_views.add(view)
                 value = estimates[view] + scaled_product(
-                    incident.annual_rate, segment.weight, mean
+                    incident.annual_rate, capped[0]
                 )
-                if math.isfinite(value):
-                    estimates[view] = value
+                bound = bounds.get(view, 0.0) + scaled_product(
+                    incident.annual_rate, capped[1]
+                )
+                if math.isfinite(value) and math.isfinite(bound):
+                    estimates[view], bounds[view] = value, bound
                 else:
                     unavailable.add(view)
-            terms: list[
-                tuple[ComponentAmountLaw | None, float, JointMarkOutcome | None]
-            ] = [(component, 1.0, None) for component in kernel.campaign_components]
-
-            def add_outcome(
-                outcome: JointMarkOutcome,
-                probability: float,
-                *,
-                target: list[
-                    tuple[ComponentAmountLaw | None, float, JointMarkOutcome | None]
-                ] = terms,
-                source_public_status: str | None = segment.source_public_status,
-            ) -> None:
-                """Add a member outcome's terms at ``probability``, the
-                expected number of members taking it per episode: its
-                identified gross total, if any, and each of its components.
-                An outcome that does not identify every view withholds the
-                views it leaves open."""
-                if probability == 0:
-                    return
-                if outcome.identified_gross_total is not None:
-                    target.append((None, probability, outcome))
-                if not outcome.composition_complete or not outcome.overlap_resolved:
-                    unavailable.update(
-                        view
-                        for view in estimates
-                        if (view != "gross" or outcome.identified_gross_total is None)
-                        and (
-                            (scope := source_status_view(view)) is None
-                            or scope[0] == source_public_status
-                        )
-                    )
-                target.extend(
-                    (component, probability, outcome)
-                    for component in outcome.components
-                )
-
-            member_probability = kernel.shared_probability * kernel.unit_probability
-            if kernel.explicit_joint_members:
-                for branch in kernel.explicit_joint_members:
-                    terms.extend(
-                        (component, branch.probability, None)
-                        for component in branch.campaign_components
-                    )
-                    for outcome in branch.members:
-                        add_outcome(outcome, branch.probability * member_probability)
+                continue
+            mean = aggregate.amount
+            if aggregate.severity is not None:
+                mean = _finite_mean(native_severity_sampler(aggregate.severity))
+            if mean is None or not math.isfinite(mean):
+                unavailable.add(view)
+                continue
+            value = estimates[view] + scaled_product(incident.annual_rate, mean)
+            if math.isfinite(value):
+                estimates[view] = value
             else:
-                for outcome in kernel.member_outcomes:
-                    add_outcome(
-                        outcome,
-                        outcome.probability
-                        * member_probability
-                        * kernel.expected_member_count(),
-                    )
-            for component, probability, outcome in terms:
-                if probability == 0:
+                unavailable.add(view)
+        outcome = kernel.outcome
+        if not outcome.composition_complete or not outcome.overlap_resolved:
+            unavailable.update(
+                view
+                for view in estimates
+                if (view != "gross" or outcome.identified_gross_total is None)
+                and (
+                    (scope := source_status_view(view)) is None
+                    or scope[0] == incident.source_public_status
+                )
+            )
+        if (
+            outcome.identified_gross_total is not None
+            and "gross" in estimates
+            and "gross" not in unavailable
+        ):
+            value = estimates["gross"] + scaled_product(
+                incident.annual_rate, outcome.identified_gross_total
+            )
+            if math.isfinite(value):
+                estimates["gross"] = value
+            else:
+                unavailable.add("gross")
+        for component in outcome.components:
+            if component.multiplier == 0 or component.post_multiplier == 0:
+                continue
+            weights = {
+                view: 0.0
+                if view in capped_views
+                or (view == "gross" and outcome.identified_gross_total is not None)
+                else _coefficient(
+                    view,
+                    component,
+                    incident.scenario_id,
+                    outcome,
+                    incident.source_public_status,
+                )
+                for view in estimates
+                if view not in unavailable
+            }
+            if not any(weights.values()):
+                continue
+            mean = component_amount_mean(component)
+            for view, weight in weights.items():
+                if weight == 0:
                     continue
-                if component is None:
-                    assert (
-                        outcome is not None
-                        and outcome.identified_gross_total is not None
+                if mean is None:
+                    unavailable.add(view)
+                else:
+                    value = estimates[view] + scaled_product(
+                        incident.annual_rate,
+                        mean,
+                        weight,
                     )
-                    if "gross" in estimates and "gross" not in unavailable:
-                        value = estimates["gross"] + scaled_product(
-                            incident.annual_rate,
-                            segment.weight,
-                            probability,
-                            outcome.identified_gross_total,
-                        )
-                        if math.isfinite(value):
-                            estimates["gross"] = value
-                        else:
-                            unavailable.add("gross")
-                    continue
-                if component.multiplier == 0 or component.post_multiplier == 0:
-                    continue
-                weights = {
-                    view: 0.0
-                    if view in capped_views
-                    or (
-                        view == "gross"
-                        and outcome is not None
-                        and outcome.identified_gross_total is not None
-                    )
-                    else _coefficient(
-                        view,
-                        (component,),
-                        (1,),
-                        incident.scenario_id,
-                        outcome,
-                        segment.source_public_status,
-                    )
-                    for view in estimates
-                    if view not in unavailable
-                }
-                if not any(weights.values()):
-                    continue
-                mean = component_amount_mean(component)
-                for view, weight in weights.items():
-                    if weight == 0:
-                        continue
-                    if mean is None:
-                        unavailable.add(view)
+                    if math.isfinite(value):
+                        estimates[view] = value
                     else:
-                        value = estimates[view] + scaled_product(
-                            incident.annual_rate,
-                            segment.weight,
-                            probability,
-                            mean,
-                            weight,
-                        )
-                        if math.isfinite(value):
-                            estimates[view] = value
-                        else:
-                            unavailable.add(view)
+                        unavailable.add(view)
     available = {
         view: value for view, value in estimates.items() if view not in unavailable
     }
@@ -1006,38 +805,9 @@ def single_period_law_means(
     carry a certified relative error of at most
     ``CERTIFIED_INTEGRATION_RELATIVE_ERROR``; the other terms are closed-form.
 
-    Only a law with one whole-period segment of full exposure and initiation,
-    as the contextual compilers produce, has its reference annual rate as its
-    integrated rate; any other law is refused rather than integrated here.
     Views without a finite analytic mean are omitted.
     """
-    (segment,) = law.segments
-    if (
-        (segment.start, segment.end) != (0, 1)
-        or segment.reference_exposure_share != 1
-        or segment.initiation_probability != 1
-    ):
-        raise ValueError("only a single whole-period segment has its reference rate")
-    incident = CompiledIncident(
-        origin_id=law.origin_id,
-        scenario_id=law.scenario_id,
-        entity_id=law.entity_id,
-        annual_rate=law.reference_annual_rate,
-        count_family=law.count_family,
-        count_variance_to_mean=law.count_variance_to_mean,
-        segments=(
-            CompiledMarkSegment(
-                start=0,
-                end=1,
-                integrated_rate=law.reference_annual_rate,
-                weight=1,
-                kernel=segment.kernel,
-                source_public_status=segment.source_public_status,
-            ),
-        ),
-        parameter_rank=law.parameter_rank,
-        annual_lab_losses=law.annual_lab_losses,
-    )
+    incident = CompiledIncident.from_law(law)
     state = CompiledIncidentState(
         state_id=law.origin_id,
         epistemic_group_id=law.origin_id,

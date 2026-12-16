@@ -15,10 +15,10 @@ def common_case(
     payload = encode_scientific(_study(rate=rate))
     payload["alternatives"] = []
     for state in payload["joint_states"]:
-        kernel = state["laws"][0]["segments"][0]["kernel"]
-        kernel["cluster"]["support"] = [{"count": 1, "probability": 1}]
-        outcome = kernel["member_outcomes"][0]
+        kernel = state["laws"][0]["kernel"]
+        outcome = kernel["outcome"]
         component = outcome["components"][0]
+        component["amount"] = 100
         component["scenario_ids"] = ["loss"]
         component["loss_type"] = "indemnity"
         if sampler is not None:
@@ -67,5 +67,5 @@ def common_case(
         study,
         plan,
         compiled,
-        {"campaign": np.full(simulations, rate, dtype=np.int64)},
+        {"origin": np.full(simulations, rate, dtype=np.int64)},
     )

@@ -97,9 +97,9 @@ def test_complete_payment_outcome_restores_finance_without_changing_physical_dra
 )
 def test_incomplete_mapping_keeps_entity_and_reference_guards(field, value, reason):
     payload = partial_financial_payload()
-    membership = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["memberships"][0]
+    membership = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "memberships"
+    ][0]
     membership[field] = value
     with pytest.raises(ValidationError, match=reason):
         setup_from_payload(payload)

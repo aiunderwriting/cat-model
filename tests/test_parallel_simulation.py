@@ -556,7 +556,7 @@ def test_a_state_reuses_its_small_event_splits_across_rounds(tmp_path, monkeypat
     # next round without recomputing the splits.
     gate = {"batches": 4, "max_reference_state_years": 128, "levels": [0.999]}
     package = _package(
-        tmp_path, simulations=64, gate=gate, rate=4_000.0, kernel=_kernel(member=0.9)
+        tmp_path, simulations=64, gate=gate, rate=4_000.0, kernel=_kernel()
     )
     setup = load_setup(package.root)
     plan = setup.execution.for_arm("reference")

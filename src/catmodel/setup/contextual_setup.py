@@ -611,7 +611,6 @@ def compile_contextual_setup(
         numerical_controls={
             # Work allowances per simulated year (NUM-BUDGETS).
             **work_allowances,
-            "max_members_per_campaign": 2_000_000,
             "tail_gate": tail_gate,
         },
         comparison_requirements=unavailable_challenge_requirements(

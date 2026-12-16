@@ -5,8 +5,7 @@ a setup imported from collected answers has none. A direct component is paid
 whole, and a liability-subject component is paid the kernel's liability share
 (``catmodel.probability.liability``), drawn at the severity rank of the
 kernel's source law when the share depends on severity
-(``incident_linear.draw_single_member_events``,
-``incident_campaigns.draw_episodes``).
+(``incident_linear.draw_single_member_events``).
 """
 
 from __future__ import annotations

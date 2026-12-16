@@ -99,8 +99,8 @@ def test_json_object_weights_reuse_capture_without_resimulation(
 @pytest.fixture(scope="module")
 def captured_selection(tmp_path_factory):
     """A capture of a setup whose ``selection`` arm authors its own state
-    weights, all on ``low``, and simulates that state alone. Each campaign
-    harms two members for 100 each, at an annual rate of 1 in ``low`` and 2 in
+    weights, all on ``low``, and simulates that state alone. Each incident
+    causes a loss of 200, at an annual rate of 1 in ``low`` and 2 in
     ``high``, so the states' gross EALs are 200 and 400."""
     root = tmp_path_factory.mktemp("arm-weights")
     payload = encode_scientific(_study())

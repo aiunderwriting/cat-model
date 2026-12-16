@@ -46,8 +46,6 @@ Code identifiers appear in `code` where a term has a direct counterpart.
 
 **Arm.** One executed version of a setup, with its own joint states, simulation count and numerical controls. The *reference arm* (`reference`) is the base case. An *alternative arm* changes one declared input, as a `scientific_alternative` (a sensitivity) or a `numerical_refinement` (a larger budget for the same laws).
 
-**Campaign, member and cluster.** One initiating incident (a *campaign* or *episode*) can harm several *members*, and the *cluster* law gives their number. Every scenario counts whole incidents of one member each; authored engine setups can declare clusters.
-
 **Category pool.** The fixed rule that pools a taxonomy parent's own answer for its whole category with what is beneath it, its modeled children plus its remainder (`HIER-CATEGORY-POOL`). The pooled value is the weighted geometric mean of the two, and its factor scales the expected count of every leaf beneath the parent ([methodology](../methodology.md#event-populations-and-frequency)).
 
 **Chain pool.** A leaf's count law (`FREQ-CHAIN-POOL`). At each of p5, p25, p50, p75 and p95 it is the equal-weight average, in log space, of the cross-checked direct count and the *event chain*'s count (*Vincentization*). A wholly zero direct answer uses the chain alone; an unavailable or wholly zero chain uses the direct count alone.
@@ -102,7 +100,7 @@ Code identifiers appear in `code` where a term has a direct counterpart.
 
 **Leaf.** A node of the loss taxonomy with no children: one population of incidents. An estimated leaf is forecast by one scenario; the others are unestimated or unsupported.
 
-**Mark.** Everything attached to a simulated incident beyond the fact that it occurred: its cluster size, member outcomes, loss components and their ownership. The model is a *marked* Poisson process.
+**Mark.** Everything attached to a simulated incident beyond the fact that it occurred: its outcome, loss components, ownership and lab-loss terms. The model is a *marked* Poisson process.
 
 **Material assistance.** The tie between a provider's model and an attack, in the scenarios where a model helps an attacker (convention 7 of the [loss taxonomy](../methodology.md#loss-taxonomy)). Help is material when it meets two conditions. It gave the attacker capability, scale or speed that the attacker would not have had without any AI model. And the loss, or more than half of it, would not have occurred without that gain. The comparison is with what the same attacker would have had with no generative AI model of any developer, including what it would have bought or hired. Help that another AI model could have given is therefore still material. All eleven such scenarios state the test, and each opens its event chain with an `uplift` stage. A campaign or program that only uses the model's help is an *opportunity* there, not an incident. The gain is what published frontier safety frameworks call *uplift*.
 

@@ -20,38 +20,15 @@ def study_payload() -> dict:
         "contributor_ids": ["model"],
         "scenario_ids": ["scenario"],
     }
-    kernel = {
-        "cluster": {"family": "finite", "support": [{"count": 1, "probability": 1}]},
-        "shared_probability": 1,
-        "unit_probability": 1,
-        "member_outcomes": [{"probability": 1, "components": [component]}],
-        "gate_meaning": "No extra qualification in this fully scoped fixture.",
-        "selection_assumption": "Complete fixed selected population.",
-        "displacement_assumption": "No displacement in this declared fixture.",
-    }
+    kernel = {"outcome": {"components": [component]}}
     law = {
         "origin_id": "origin",
         "scenario_id": "scenario",
         "entity_id": "model",
         "reference_annual_rate": 1,
         "count_family": "poisson",
-        "response": {
-            "interpolation": "log",
-            "extrapolation": "last_slope",
-            "points": [{"value": 0, "multiplier": 1}, {"value": 1, "multiplier": 4}],
-            "held_fixed": "Exposure, qualification and complete mark law held fixed.",
-        },
-        "segments": [
-            {
-                "start": 0,
-                "end": 1,
-                "reference_exposure_share": 1,
-                "initiation_probability": 1,
-                "kernel": kernel,
-            }
-        ],
-        "input_stage": "qualified_initiator",
-        "qualification_assumption": "Already qualifying origins; no second narrative gate.",
+        "kernel": kernel,
+        "qualification_assumption": "Rate counts qualifying incidents.",
     }
     return {
         "scope_id": "stipulated_fixture",
@@ -86,7 +63,7 @@ def study_payload() -> dict:
                 "scenario_id": "scenario",
                 "definition": "Unique test victims",
                 "causal_qualification": "Complete origin-owned qualifying harm",
-                "initiating_unit": "campaign",
+                "initiating_unit": "incident",
                 "terminal_unit": "victim",
                 "severity_unit": "victim ultimate loss",
                 "monetary_basis": "USD at study start before recovery",
@@ -129,9 +106,7 @@ def partial_financial_payload(*, complete=False, payment=None):
     payload["contracts"] = [
         {"contract_id": "policy", "contract_year": "2027", "entity_id": "model"}
     ]
-    member = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]
+    member = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]
     member.update(
         financial_mapping_complete=complete,
         obligations=[
@@ -158,50 +133,23 @@ def stipulated_study() -> RunSetup:
     return setup_from_payload(study_payload())
 
 
-def _study(*, rate=1.0, response_cost=0.0, unit_probability=1.0):
+def _study(*, rate=1.0):
     component: dict[str, Any] = {
         "component_id": "harm",
-        "amount": 100,
+        "amount": 200,
         "bearer_id": "victim",
         "nature": "resource_cost",
         "contributor_ids": ["model"],
         "attribution_weights": {"model": 1},
     }
-    kernel: dict[str, Any] = {
-        "cluster": {"family": "finite", "support": [{"count": 2, "probability": 1}]},
-        "shared_probability": 1,
-        "unit_probability": unit_probability,
-        "campaign_components": []
-        if not response_cost
-        else [{**component, "component_id": "response", "amount": response_cost}],
-        "member_outcomes": [{"probability": 1, "components": [component]}],
-        "gate_meaning": "Independent prevention conditional on this complete state.",
-        "selection_assumption": "Potential loss and prevention are independent.",
-        "displacement_assumption": "Zero displacement is an explicit stipulation.",
-    }
     law: dict[str, Any] = {
-        "origin_id": "campaign",
+        "origin_id": "origin",
         "scenario_id": "loss",
         "entity_id": "model",
         "reference_annual_rate": rate,
         "count_family": "poisson",
-        "response": {
-            "interpolation": "linear",
-            "extrapolation": "flat",
-            "points": [{"value": 0, "multiplier": 1}],
-            "held_fixed": "Reference exposure and marks.",
-        },
-        "segments": [
-            {
-                "start": 0,
-                "end": 1,
-                "reference_exposure_share": 1,
-                "initiation_probability": 1,
-                "kernel": kernel,
-            }
-        ],
-        "input_stage": "attempted_initiator",
-        "qualification_assumption": "Authored attempted campaigns, not transported annual losses.",
+        "kernel": {"outcome": {"components": [component]}},
+        "qualification_assumption": "Count of qualifying incidents.",
     }
     state: dict[str, Any] = {
         "state_id": "low",
@@ -261,9 +209,9 @@ def _study(*, rate=1.0, response_cost=0.0, unit_probability=1.0):
             "populations": [
                 {
                     "scenario_id": "loss",
-                    "definition": "All harm from these campaign origins.",
+                    "definition": "All harm from these incidents.",
                     "causal_qualification": "Model contribution.",
-                    "initiating_unit": "campaign",
+                    "initiating_unit": "incident",
                     "terminal_unit": "victim",
                     "severity_unit": "victim gross",
                     "monetary_basis": "2027 USD before recovery",
@@ -276,18 +224,13 @@ def _study(*, rate=1.0, response_cost=0.0, unit_probability=1.0):
                 {
                     "alternative_id": "contained",
                     "purpose": "scientific_alternative",
-                    "description": "Perfect containment retains campaign response cost.",
+                    "description": "Perfect containment reduces the incident rate to zero.",
                     "overrides": [
                         {
                             "state_id": item["state_id"],
                             "law": {
                                 **item["laws"][0],
-                                "segments": [
-                                    {
-                                        **law["segments"][0],
-                                        "kernel": {**kernel, "unit_probability": 0},
-                                    }
-                                ],
+                                "reference_annual_rate": 0,
                             },
                         }
                         for item in (state, high)
@@ -319,7 +262,7 @@ def _plan(simulations=1000):
     )
 
 
-def _financial_study(scope="campaign", *, shape=None, cap=None, nature="resource_cost"):
+def _financial_study(scope="member", *, shape=None, cap=None, nature="resource_cost"):
     payload = encode_scientific(_study(rate=1))
     payload["contracts"] = [
         {
@@ -331,9 +274,9 @@ def _financial_study(scope="campaign", *, shape=None, cap=None, nature="resource
         }
     ]
     for state in payload["joint_states"]:
-        outcome = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]
+        outcome = state["laws"][0]["kernel"]["outcome"]
         component = outcome["components"][0]
-        component["amount"] = 50
+        component["amount"] = 100
         component["nature"] = nature
         if shape is not None:
             component.update(
@@ -367,14 +310,13 @@ def _native_payment_study(*, mean, recovery_rate, shape=0.3, post_multiplier=1):
     payload = encode_scientific(_financial_study(shape=shape))
     payload["contracts"][0].update(occurrence_retention=0, occurrence_limit=None)
     for state in payload["joint_states"]:
-        outcome = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]
+        outcome = state["laws"][0]["kernel"]["outcome"]
         component = outcome["components"][0]
         component["post_multiplier"] = post_multiplier
         outcome["obligations"], outcome["payments"] = [], []
         outcome["payment_kernel"] = {
             "source_severity": component["severity"],
             "rank_group_id": "loss-rank",
-            "rank_scope": "member",
             "entity_id": "model",
             "liability_component_ids": ["harm"],
             "liability": {

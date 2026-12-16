@@ -46,8 +46,7 @@ flowchart LR
 
 | Feature | Tier | Notes |
 | --- | --- | --- |
-| Poisson incident counts, each incident one member whose loss is split into components | Main pipeline | Every scenario incident has one member and every gate equals one ([methodology](../methodology.md#model-on-one-page)). |
-| Cluster counts, member gates, exposure segments and capability response curves | Supported | The engine's general form, in authored setups only ([methodology](../methodology.md#event-populations-and-frequency)). |
+| Poisson incident counts | Main pipeline | Each state and annual rank fixes a rate for the year. One outcome per incident supplies all its loss components ([methodology](../methodology.md#model-on-one-page)). |
 | Societal harm (`welfare`) and lab economic loss (`lab_loss::<lab_id>`) views | Main pipeline | Peer measures in every contextual setup. |
 | Public and not-yet-public source-status views | Main pipeline | Produced by `setup import --study`. |
 | Authored insurance terms and `financial` views | Supported | Authored setups only; contextual setups carry no financial inputs. |

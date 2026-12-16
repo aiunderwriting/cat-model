@@ -8,8 +8,8 @@ order:
 
 1. A contract's parts in one occurrence add: those inside its limits to the
    occurrence's subject amount and those outside to its extra amount. A
-   member- or campaign-scoped occurrence lies within one event (a member's or
-   the whole episode's); a contract-year occurrence collects every event of
+   member occurrence lies within one incident. A contract-year occurrence
+   collects every event of
    the year that names it.
 2. The occurrence retention and limit apply to the subject amount, and the
    extra amount adds back: the occurrence payment.
@@ -24,7 +24,7 @@ order:
 
 Every sum adds left to right from zero in one fixed order: events in the order
 they are added, origin by origin and then by year and event ordinal; within an
-event, its campaign mark before its members and each mark's memberships and
+event, its memberships and
 parts in order; a contract's payments within an event before those of later
 events; contract-year occurrences after the events of their year; contracts in
 the order their first events added them. A year's values therefore do not
@@ -54,7 +54,7 @@ INCOMPLETE_FINANCIAL_MAPPING = (
 )
 """Why ``financial`` is unavailable for marks whose mapping is incomplete."""
 
-type OccurrenceScope = Literal["member", "campaign", "contract_year"]
+type OccurrenceScope = Literal["member", "contract_year"]
 
 
 def contract_year_occurrence(contract_id: str, occurrence_id: str) -> str:
@@ -81,7 +81,6 @@ class PolicyShare:
     payment: float | None
     covered_fraction: float
     parts: tuple[tuple[bool, float], ...]
-    kernel: int = 0
 
 
 def policy_shares(
@@ -89,7 +88,7 @@ def policy_shares(
     obligations: Sequence[ComponentObligation],
     payments: Sequence[ComponentPayment],
     memberships: Sequence[PolicyMembership],
-    payment_kernels: Sequence[NativePaymentKernel],
+    kernel: NativePaymentKernel | None,
     contracts: Mapping[str, ContractTerms],
 ) -> tuple[PolicyShare, ...]:
     """The shares of one mark's complete financial mapping, in membership order.
@@ -116,19 +115,13 @@ def policy_shares(
         if membership.obligated_entity_id != contract.entity_id:
             raise ValueError("policy entity differs from the obligated entity")
         key = (membership.component_id, membership.obligated_entity_id)
-        owner = next(
-            (
-                number
-                for number, kernel in enumerate(payment_kernels)
-                if kernel.entity_id == membership.obligated_entity_id
-                and membership.component_id
-                in (*kernel.liability_component_ids, *kernel.direct_component_ids)
-            ),
-            None,
-        )
         payment: float | None
-        if owner is not None:
-            kernel = payment_kernels[owner]
+        if (
+            kernel is not None
+            and kernel.entity_id == membership.obligated_entity_id
+            and membership.component_id
+            in (*kernel.liability_component_ids, *kernel.direct_component_ids)
+        ):
             payment = (
                 None
                 if membership.component_id in kernel.liability_component_ids
@@ -157,7 +150,6 @@ def policy_shares(
                 payment,
                 membership.covered_fraction,
                 tuple(parts),
-                0 if owner is None else owner,
             )
         )
     return tuple(shares)
@@ -167,17 +159,14 @@ def policy_shares(
 class CoveredParts:
     """A batch's covered parts, one row each, in the order they add.
 
-    ``event`` indexes the batch's events; within an event, rows run by mark
-    (the campaign before members), membership and part. An event-scoped
-    occurrence is ``(member, occurrence)`` within its event: ``member`` is the
-    member of a member-scoped occurrence and -1 otherwise. A contract-year
+    ``event`` indexes the batch's events. Within an event, rows run by
+    membership and part. Each incident has its own occurrences. A contract-year
     occurrence (``contract_year``) is ``occurrence`` across the year.
     ``occurrence`` holds codes from the reduction (``PolicyReduction.code``)
     and ``contract`` its contract indices.
     """
 
     event: np.ndarray
-    member: np.ndarray
     occurrence: np.ndarray
     contract: np.ndarray
     contract_year: np.ndarray
@@ -186,34 +175,14 @@ class CoveredParts:
 
     @classmethod
     def empty(cls) -> CoveredParts:
-        return cls.concatenate(())
-
-    @classmethod
-    def stack(cls, batches: Sequence[CoveredParts]) -> CoveredParts:
-        """Join batches' rows in the order given."""
-
-        def column(name, dtype):
-            values = [getattr(batch, name) for batch in batches]
-            return np.concatenate(values) if values else np.zeros(0, dtype=dtype)
-
         return cls(
-            column("event", np.int64),
-            column("member", np.int64),
-            column("occurrence", np.int64),
-            column("contract", np.int64),
-            column("contract_year", bool),
-            column("amount", float),
-            column("outside", bool),
+            np.empty(0, dtype=np.int64),
+            np.empty(0, dtype=np.int64),
+            np.empty(0, dtype=np.int64),
+            np.empty(0, dtype=bool),
+            np.empty(0),
+            np.empty(0, dtype=bool),
         )
-
-    @classmethod
-    def concatenate(cls, batches: Sequence[CoveredParts]) -> CoveredParts:
-        """Join batches covering disjoint events, ordered by event; each
-        event's rows keep their order."""
-        joined = cls.stack(batches)
-        if len(batches) < 2:
-            return joined
-        return joined.select(np.argsort(joined.event, kind="stable"))
 
     def select(self, rows: np.ndarray) -> CoveredParts:
         return CoveredParts(*(getattr(self, name)[rows] for name in _COLUMNS))
@@ -221,7 +190,6 @@ class CoveredParts:
 
 _COLUMNS = (
     "event",
-    "member",
     "occurrence",
     "contract",
     "contract_year",
@@ -317,8 +285,7 @@ class PolicyReduction:
         ] = {}
 
     def code(self, scope: str, occurrence_id: str | None) -> int:
-        """The code of an occurrence ID within ``scope``: ``member`` or
-        ``campaign`` (event-scoped) or ``contract_year`` (resolved by
+        """The code of an occurrence ID within ``scope``, either ``member`` or ``contract_year`` (resolved by
         ``contract_year_occurrence``)."""
         return self._codes.setdefault((scope, occurrence_id), len(self._codes))
 
@@ -362,9 +329,7 @@ class PolicyReduction:
         return payout, payout + extra
 
     def _add_events(self, years, parts: CoveredParts, origin: str) -> None:
-        groups, first = _first_ids(
-            parts.event, parts.member, parts.occurrence, parts.contract
-        )
+        groups, first = _first_ids(parts.event, parts.occurrence, parts.contract)
         subject, extra = np.zeros(len(first)), np.zeros(len(first))
         covered = ~parts.outside
         np.add.at(subject, groups[covered], parts.amount[covered])
@@ -377,9 +342,7 @@ class PolicyReduction:
             np.add.at(totals, events, paid)
             np.add.at(risk, years, totals)
         if self._maximum is not None:
-            occurrences, firsts = _first_ids(
-                events, parts.member[first], parts.occurrence[first]
-            )
+            occurrences, firsts = _first_ids(events, parts.occurrence[first])
             sums = np.zeros(len(firsts))
             np.add.at(sums, occurrences, paid)
             np.maximum.at(self._maximum, years[events[firsts]], sums)
@@ -457,20 +420,14 @@ def share_parts(
     reduction: PolicyReduction,
     shares: Sequence[PolicyShare],
     amounts: Sequence[np.ndarray],
-    payments: Sequence[np.ndarray | None],
+    payment: np.ndarray | None,
     events: np.ndarray,
-    members: np.ndarray | None = None,
 ) -> CoveredParts:
-    """The covered parts of one mark law's marks, one mark per row of
-    ``amounts`` (its components' amounts) and of each of ``payments`` (its
-    native kernels' liability shares), in mark order: ``events`` holds each
-    mark's event and ``members`` its member index, -1 for a campaign mark
-    (all zero by default). Each mark's parts run by share and part."""
+    """One row per covered part of an incident, in membership and part order."""
     count = len(events)
-    members = np.zeros(count, dtype=np.int64) if members is None else members
     columns, static = [], []
     for share in shares:
-        fraction = payments[share.kernel] if share.payment is None else share.payment
+        fraction = payment if share.payment is None else share.payment
         assert fraction is not None
         covered = amounts[share.component] * fraction * share.covered_fraction
         contract_year = share.scope == "contract_year"
@@ -486,7 +443,6 @@ def share_parts(
             columns.append(covered * multiplier)
             static.append(
                 (
-                    share.scope == "member",
                     occurrence,
                     reduction.index[share.contract_id],
                     contract_year,
@@ -496,12 +452,11 @@ def share_parts(
     width = len(columns)
     if not width or not count:
         return CoveredParts.empty()
-    member_scoped, occurrence, contract, contract_year, outside = (
+    occurrence, contract, contract_year, outside = (
         np.array(values) for values in zip(*static, strict=True)
     )
     return CoveredParts(
         np.repeat(np.asarray(events, dtype=np.int64), width),
-        np.where(np.tile(member_scoped, count), np.repeat(members, width), -1),
         np.tile(occurrence.astype(np.int64), count),
         np.tile(contract.astype(np.int64), count),
         np.tile(contract_year.astype(bool), count),

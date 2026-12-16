@@ -26,21 +26,20 @@ class SampledAmount:
     amount: float
 
 
-def _rank(ranks, scope, group, rng):
-    key = (scope, group)
-    if key not in ranks:
-        ranks[key] = ranks[group] if group in ranks else float(rng.random())
-    return ranks[key]
+def _rank(ranks, group, rng):
+    if group not in ranks:
+        ranks[group] = float(rng.random())
+    return ranks[group]
 
 
 def sample_component_amounts(
     laws: Sequence[ComponentAmountLaw],
     rng: np.random.Generator,
     *,
-    rank_uniforms: Mapping[str | tuple[str, str], float] | None = None,
+    rank_uniforms: Mapping[str, float] | None = None,
 ) -> tuple[SampledAmount, ...]:
     """Each law's amount at its rank group's uniform (``rank_uniforms``, by
-    group or by scope and group; a group without one draws it from ``rng``):
+    group, drawing from ``rng`` for any missing group):
     zero with a zero multiplier, a fixed amount scaled by both multipliers,
     or the native severity inverse at the rank under them."""
     ranks: dict = dict(rank_uniforms or {})
@@ -52,7 +51,7 @@ def sample_component_amounts(
             amount = law.amount * law.multiplier * law.post_multiplier
         else:
             assert law.severity is not None
-            uniform = _rank(ranks, law.rank_scope, law.rank_group_id, rng)
+            uniform = _rank(ranks, law.rank_group_id, rng)
             amount = float(
                 sample_affine_capped_severity(
                     shared_native_severity_sampler(law.severity),
@@ -69,7 +68,7 @@ def sample_native_payments(
     kernel: NativePaymentKernel,
     rng: np.random.Generator,
     *,
-    rank_uniforms: Mapping[str | tuple[str, str], float],
+    rank_uniforms: Mapping[str, float],
 ) -> tuple[tuple[ComponentObligation, ...], tuple[ComponentPayment, ...]]:
     """A native payment kernel's obligations and payments: its liability
     share, constant at an endpoint and otherwise drawn at the severity of its
@@ -78,9 +77,7 @@ def sample_native_payments(
     fraction = constant_native_payment_fraction(kernel)
     if fraction is None:
         assert kernel.liability is not None
-        uniform = _rank(
-            dict(rank_uniforms), kernel.rank_scope, kernel.rank_group_id, rng
-        )
+        uniform = _rank(dict(rank_uniforms), kernel.rank_group_id, rng)
         severity = sample_affine_capped_severity(
             shared_native_severity_sampler(kernel.source_severity), np.array([uniform])
         )

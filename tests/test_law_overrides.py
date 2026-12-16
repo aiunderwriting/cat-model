@@ -98,10 +98,7 @@ def test_an_alternative_file_is_named_by_its_digest_and_reads_back_exactly():
     assert saved["schema_version"] == ARM_FILE_SCHEMA_VERSION
     assert saved["alternative_id"] == arm
     # Shared records sit in the file's own tables, each stored once.
-    assert all(
-        isinstance(row["law"]["segments"][0]["kernel"], str)
-        for row in saved["overrides"]
-    )
+    assert all(isinstance(row["law"]["kernel"], str) for row in saved["overrides"])
     assert len(saved["mark_kernels"]) < len(inline)
     assert read_arm_file(data, arm, name) == inline
 
@@ -140,9 +137,7 @@ def _rewritten(setup, arm, change):
             "keys differ from their digests",
         ),
         (
-            lambda saved: saved["overrides"][0]["law"]["segments"][0].update(
-                kernel="0" * 64
-            ),
+            lambda saved: saved["overrides"][0]["law"].update(kernel="0" * 64),
             "refers to no mark_kernels entry",
         ),
     ],
@@ -482,12 +477,10 @@ def test_a_stored_override_must_be_written_as_its_validated_form(tmp_path):
     setup = _study()
     arm = _overriding(setup)[0]
     row = setup.overrides.of(arm)[0]
-    padded = row.law.response.model_copy(
-        update={"held_fixed": f" {row.law.response.held_fixed} "}
+    padded = row.law.model_copy(
+        update={"qualification_assumption": f" {row.law.qualification_assumption} "}
     )
-    copied = LawOverride.model_construct(
-        state_id=row.state_id, law=row.law.model_copy(update={"response": padded})
-    )
+    copied = LawOverride.model_construct(state_id=row.state_id, law=padded)
     written = OverrideWriter(tmp_path / "arms")
     written.add(arm, (copied,))
     with pytest.raises(ValueError, match="not as it is written"):

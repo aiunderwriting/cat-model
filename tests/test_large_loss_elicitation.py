@@ -115,7 +115,7 @@ def _prompt(instrument, score=0.5) -> ContextualPrompt:
 def _total(law: IncidentLaw) -> Distribution:
     severity = next(
         component.severity
-        for component in law.segments[0].kernel.member_outcomes[0].components
+        for component in law.kernel.outcome.components
         if component.severity is not None
     )
     sampler = native_severity_sampler(severity)

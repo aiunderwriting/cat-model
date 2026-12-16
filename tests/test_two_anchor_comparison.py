@@ -163,7 +163,7 @@ def test_no_reference_law_reads_the_very_large_loss_count():
     low, high = (_law(instrument, _answer(node, ratio=ratio)) for ratio in (1e-4, 0.5))
     assert low.model_dump(mode="json") == high.model_dump(mode="json")
     assert "very_large_loss_anchor" not in low.conditioning_context
-    component = low.segments[0].kernel.member_outcomes[0].components[0]
+    component = low.kernel.outcome.components[0]
     assert component.severity is not None
     stored = component.severity.components[0].model_dump(mode="json")
     assert not {"very_large_loss_amount", "very_large_loss_exceedance"} & set(stored)

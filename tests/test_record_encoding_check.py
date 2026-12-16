@@ -17,7 +17,6 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError
 from catmodel.contracts import incident
 from catmodel.contracts.incident import (
     IncidentLaw,
-    IncidentSegment,
     JointState,
     Record,
     _only_records,
@@ -280,8 +279,7 @@ def test_only_fields_that_hold_nothing_but_validated_records_are_left_out() -> N
     assert not _only_records(Frozen[dict[str, _Child]])
     assert not _only_records(float)
     # The law's own records are found through its fields' annotations.
-    assert _record_fields(IncidentLaw) == {"parameter_rank", "response", "segments"}
-    assert _record_fields(IncidentSegment) == {"kernel"}
+    assert _record_fields(IncidentLaw) == {"parameter_rank", "kernel"}
 
 
 def test_a_value_a_field_validator_puts_in_a_records_place_is_encoded() -> None:

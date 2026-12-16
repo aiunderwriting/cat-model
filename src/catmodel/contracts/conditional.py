@@ -129,7 +129,7 @@ def _coordinate(path: EntityPath, context: ConditionalContext) -> float:
 def validate_conditional_contexts(study: RunSetup) -> None:
     """Refuse conditional contexts that do not fit the setup they query: a
     repeated ID, an undeclared lab, deployment, model or arm, or a component
-    whose state, response law or entity path does not support the context.
+    whose state, incident law or entity path does not support the context.
     """
     contexts = study.conditional_contexts
     queried_entities = {row.entity_id for row in contexts}
@@ -204,10 +204,9 @@ def validate_conditional_contexts(study: RunSetup) -> None:
                     }
                 )
             if any(
-                law.entity_id in queried_entities
-                and law.response.domain != "local_entity_state"
+                law.entity_id in queried_entities and law.domain != "local_entity_state"
                 for law in effective.values()
             ):
                 raise ValueError(
-                    "conditional context needs a local response law for every queried entity"
+                    "conditional context needs a local incident law for every queried entity"
                 )

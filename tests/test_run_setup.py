@@ -68,7 +68,7 @@ def setup():
         lambda: _native_payment_study(mean=0, recovery_rate=0),
         lambda: _native_payment_study(mean=0.4, recovery_rate=0.6),
         lambda: setup_from_json(
-            config_path("setups", "stipulated-campaign", "setup.json").read_bytes()
+            config_path("setups", "golden-poisson", "setup.json").read_bytes()
         ),
     ],
     ids=[
@@ -77,7 +77,7 @@ def setup():
         "financial",
         "zero-payment",
         "payment",
-        "campaign",
+        "golden",
     ],
 )
 def test_codec_preserves_fields_order_and_scientific_identity(producer):
@@ -121,13 +121,15 @@ def test_public_setup_keeps_executable_inputs_beside_standalone_assumptions(setu
 
 
 def test_ordered_origin_records_keep_stipulations_with_their_original_bytes():
-    source = config_path("setups", "stipulated-campaign")
+    source = config_path("setups", "golden-poisson")
     record = setup_from_json((source / "setup.json").read_bytes())
     original = record.evidence.records[0]
     second = original.model_copy(update={"evidence_id": "additional_fixture_origin"})
     record = replace(record, evidence=EvidenceSet(records=(second, original)))
     retained = {
-        "assumptions.json": (source / "evidence" / "assumptions.json").read_bytes()
+        "stipulated-inputs.json": (
+            source / "evidence" / "stipulated-inputs.json"
+        ).read_bytes()
     }
     setup = with_execution(
         record, _execution(), setup_id="origin-order", evidence_files=retained
@@ -179,7 +181,7 @@ def test_execution_seed_and_budget_do_not_change_scientific_laws(setup):
             update={
                 "seed": 2027,
                 "simulations": 100,
-                "numerical_controls": {"max_campaign_members_per_year": 10},
+                "numerical_controls": {"max_vectorized_events_per_year": 10},
             }
         ),
     )
@@ -424,12 +426,12 @@ def _saved_example(name: str) -> RunSetup:
     ("name", "digest"),
     [
         (
-            "stipulated-campaign",
-            "33e0959183f820b5f3ab3104b35896a719158cb542b89bacd53936e8c99fa7a2",
+            "golden-poisson",
+            "9b593fd6d007bd2c53a9edddb975b5f8d2a24e6ede277972766530a4aedcec62",
         ),
         (
             "stipulated-conditional",
-            "a75d3c120aaf4932d6b66eca6efead35c06800e7050327b5b4dc83443674108b",
+            "a95e63f12271062cf40de071cbaacc01478c6dce035b189ed20020d6ef239379",
         ),
     ],
 )

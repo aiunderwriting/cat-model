@@ -22,10 +22,6 @@ def _common(
     sampler=None,
     simulations=4000,
     financial=False,
-    unit_count=1,
-    shared=1,
-    unit=1,
-    scope="member",
     retention=0,
     occurrence_limit=None,
     annual_limit=None,
@@ -37,15 +33,13 @@ def _common(
     payload = encode_scientific(study)
     for state in payload["joint_states"]:
         law = state["laws"][0]
-        kernel = law["segments"][0]["kernel"]
-        kernel.update(shared_probability=shared, unit_probability=unit)
-        kernel["cluster"]["support"] = [{"count": unit_count, "probability": 1}]
-        outcome = kernel["member_outcomes"][0]
+        kernel = law["kernel"]
+        outcome = kernel["outcome"]
         if sampler is None:
             outcome["components"][0]["amount"] = amount
         if financial:
             membership = outcome["memberships"][0]
-            membership.update(occurrence_scope=scope, covered_fraction=coverage)
+            membership["covered_fraction"] = coverage
     if financial:
         payload["contracts"][0].update(
             occurrence_retention=retention,
@@ -70,26 +64,6 @@ def _finite(values, weights):
 
 def _probability_bound(probability, n):
     return 6 * math.sqrt(probability * (1 - probability) / n) + 1 / n
-
-
-def test_occurrence_hook_is_applied_to_the_selected_grouping_unit():
-    for scope, expected_per_origin in (("member", 0), ("campaign", 2)):
-        _study, plan, compiled = _common(
-            rate=0.7,
-            amount=6,
-            simulations=128,
-            financial=True,
-            unit_count=2,
-            scope=scope,
-            retention=10,
-        )
-        draw, unavailable, allocation = simulate_incident_state(
-            plan, compiled, response_sha256=_study.scientific_sha256
-        )
-        assert not unavailable
-        initiators = allocation.total_initiators
-        assert isinstance(initiators, int)
-        assert draw.annual_losses["financial"].sum() == expected_per_origin * initiators
 
 
 def test_incommensurate_occurrence_limit_preserves_the_cap_atom():
@@ -120,30 +94,6 @@ def test_incommensurate_occurrence_limit_preserves_the_cap_atom():
     assert np.all((maximum == 0) | (maximum >= 0.1 - 1e-12))
 
 
-def test_per_unit_oep_uses_episode_gate_and_unit_gate():
-    rate, shared, unit = 1.2, 0.5, 0.5
-    _study, plan, compiled = _common(
-        rate=rate,
-        amount=5,
-        financial=True,
-        unit_count=2,
-        shared=shared,
-        unit=unit,
-        simulations=1500,
-    )
-    draw, unavailable, _ = simulate_incident_state(
-        plan, compiled, response_sha256=_study.scientific_sha256
-    )
-    assert not unavailable
-    no_positive_one_origin = (1 - shared) + shared * (1 - unit) ** 2
-    expected_zero = math.exp(rate * (no_positive_one_origin - 1))
-    maximum = draw.annual_losses["oep_financial"]
-    assert np.mean(maximum == 0) == pytest.approx(
-        expected_zero, abs=_probability_bound(expected_zero, plan.simulations)
-    )
-    assert set(maximum) <= {0, 5}
-
-
 def test_incommensurate_aggregate_limit_preserves_the_cap_atom(monkeypatch):
     counts = np.array([0, 1, 50, 1000])
     _study, plan, compiled = _common(
@@ -151,7 +101,7 @@ def test_incommensurate_aggregate_limit_preserves_the_cap_atom(monkeypatch):
     )
     monkeypatch.setattr(
         "catmodel.simulation.incident_runtime._origin_counts",
-        lambda *_: {"campaign": counts},
+        lambda *_: {"origin": counts},
     )
     result, unavailable, _ = simulate_incident_state(
         plan, compiled, response_sha256="a" * 64
@@ -169,7 +119,7 @@ def test_incommensurate_aggregate_limit_preserves_the_cap_atom(monkeypatch):
 @pytest.mark.parametrize("rate", [10_000, 100_000, 1_000_000])
 def test_high_rate_native_counts_preserve_the_exact_poisson_law(rate):
     _study, plan, compiled = _common(rate=rate, simulations=4000)
-    counts = _origin_counts(compiled, plan)["campaign"]
+    counts = _origin_counts(compiled, plan)["origin"]
     assert analytic_linear_eals(compiled, ("gross",)).values == {"gross": rate}
     for quantile in (0.95, 0.99, 0.999):
         threshold = poisson.ppf(quantile, rate)
@@ -190,7 +140,7 @@ def test_native_marks_preserve_a_small_coverage_transform(monkeypatch):
     )
     monkeypatch.setattr(
         "catmodel.simulation.incident_runtime._origin_counts",
-        lambda *_: {"campaign": counts},
+        lambda *_: {"origin": counts},
     )
     result, unavailable, _ = simulate_incident_state(
         plan, compiled, response_sha256="a" * 64
@@ -205,7 +155,7 @@ def test_positive_occurrence_support_retains_no_incident_oep_atom(monkeypatch):
     _study, plan, compiled = _common(simulations=len(count))
     monkeypatch.setattr(
         "catmodel.simulation.incident_runtime._origin_counts",
-        lambda *_: {"campaign": count},
+        lambda *_: {"origin": count},
     )
     result, unavailable, _ = simulate_incident_state(
         plan, compiled, response_sha256="a" * 64

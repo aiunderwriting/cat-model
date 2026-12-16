@@ -47,10 +47,9 @@ def _payload():
         state["weight"] = mass
         for knot in state["entity_paths"][0]["knots"]:
             knot["value"] = eci
-        state["laws"][0]["response"]["points"] = [
-            {"value": 40, "multiplier": 1},
-            {"value": 42, "multiplier": 2},
-        ]
+        state["laws"][0].update(
+            anchor_score=eci, reference_annual_rate=1 + (eci - 40) / 2
+        )
         states.append(state)
     payload["joint_states"] = states
     payload["conditional_contexts"] = [

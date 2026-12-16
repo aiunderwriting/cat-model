@@ -43,7 +43,7 @@ def _setup():
         count_family="negative_binomial",
         count_variance_to_mean=VARIANCE_TO_MEAN,
     )
-    law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0]["amount"] = 1
+    law["kernel"]["outcome"]["components"][0]["amount"] = 1
     plan = ExecutionPlan(
         plan_id="count-law-oracle",
         required_arms=("reference",),

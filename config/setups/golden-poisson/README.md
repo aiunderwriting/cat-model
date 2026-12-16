@@ -14,7 +14,7 @@ This is the smallest end-to-end example whose results can be checked by hand. Ev
 
 [`evidence/stipulated-inputs.json`](evidence/stipulated-inputs.json) records these inputs as stipulations, and `setup.json` cites it as the evidence of its one law. A result of this setup therefore states its evidence basis as stipulated inputs, in `summary.md` and in `tornado.svg`.
 
-[`setup.json`](setup.json) authors the loss as a native severity mixture of two degenerate five-quantile laws (every knot 10; every knot 100) with weights 0.8 and 0.2, which is exactly the two-point law. [`plan.json`](plan.json) requests four views: the annual aggregate (`gross`), the annual largest occurrence (`oep_gross`), the annual payout (`financial`) and the annual largest occurrence payout (`oep_financial`). Each incident has exactly one loss, so an occurrence is an incident.
+[`setup.json`](setup.json) gives each incident one outcome. Its one component has a native severity mixture of two degenerate five-quantile laws (every knot 10; every knot 100) with weights 0.8 and 0.2, which is exactly the two-point law. [`plan.json`](plan.json) requests four views: the annual aggregate (`gross`), the annual largest occurrence (`oep_gross`), the annual payout (`financial`) and the annual largest occurrence payout (`oep_financial`). Each incident has exactly one loss, so an occurrence is an incident.
 
 ## Run it
 

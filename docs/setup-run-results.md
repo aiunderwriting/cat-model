@@ -9,14 +9,14 @@ The workflow is `catmodel setup` → `catmodel run --setup …` → `catmodel re
 ```sh
 uv sync --frozen --group dev
 uv run --frozen catmodel setup build \
-  --spec config/setups/stipulated-campaign/setup.json \
-  --plan config/setups/stipulated-campaign/plan.json \
-  --evidence config/setups/stipulated-campaign/evidence \
-  --setup-id stipulated-campaign --output /tmp/campaign-setup
-uv run --frozen catmodel setup inspect --setup /tmp/campaign-setup
-uv run --frozen catmodel run --setup /tmp/campaign-setup --output /tmp/campaign-run
-uv run --frozen catmodel results replay --setup /tmp/campaign-setup \
-  --capture /tmp/campaign-run/capture --output /tmp/campaign-replay
+  --spec config/setups/golden-poisson/setup.json \
+  --plan config/setups/golden-poisson/plan.json \
+  --evidence config/setups/golden-poisson/evidence \
+  --setup-id golden-poisson --output /tmp/golden-setup
+uv run --frozen catmodel setup inspect --setup /tmp/golden-setup
+uv run --frozen catmodel run --setup /tmp/golden-setup --output /tmp/golden-run
+uv run --frozen catmodel results replay --setup /tmp/golden-setup \
+  --capture /tmp/golden-run/capture --output /tmp/golden-replay
 ```
 
 This example's inputs are stipulated, so its numbers show the software at work and measure nothing. The [golden Poisson example](../config/setups/golden-poisson/README.md) is the smallest end-to-end run whose results can be checked by hand, as `tests/test_golden_poisson.py` does. The installed-wheel acceptance check ([TESTING.md](../TESTING.md)) runs this example and `config/setups/stipulated-conditional` from an installed wheel.
@@ -33,9 +33,11 @@ A setup's identity is the SHA-256 of its manifest, and a capture's is its `conte
 
 **Authored inputs.** `setup build --spec` reads one flat JSON object whose keys are the setup's fields, with every value written in place (the inline layout). Authored setups take annual rates, not probabilities: an annual `P(N ≥ 1)` = p identifies the rate `−log(1 − p)` only under a conditional Poisson model, so a study that holds probability evidence authors the rate explicitly.
 
+Each law gives the expected annual count (`reference_annual_rate`), count family and optional `parameter_rank`. Its `kernel` holds one `outcome` and any `lab_losses` per incident. Annual business losses are separate. The law records any source model, revision and public status together. Its `domain` distinguishes a local law, optionally restricted to an `anchor_score`, from an annual kernel conditional on a public trajectory. Import marks a node unavailable if more than one outcome branch has positive probability.
+
 **Saved setups.** A saved `setup.json` (schema 2) holds the same object as canonical JSON, with two changes. The records that many laws repeat (`severity_laws`, `mark_kernels`, `public_trajectories` and `texts`) are stored once, in tables keyed by their SHA-256. Each alternative's `overrides`, the laws it puts in place of reference laws, holds the name of the alternative's file, `alternatives/<SHA-256 of its bytes>.json`, or null. Import can therefore write, and a run read and validate, one arm at a time, so their memory does not grow with the number of arms. `setup build --spec` refuses a saved `setup.json`. The scientific fingerprint is the canonical sorted-key JSON digest of the inline encoding without its disclosure prose (the `title`, the `limitations` and each alternative's `description`), so rewording them keeps the fingerprint.
 
-**Execution plan.** `execution-plan.json` freezes the `required_arms` and `reference_arm`, `requested_views`, `simulations` (starting years per state), `seed`, `comparison_requirements` and `numerical_controls`: the work allowances (`NUM-BUDGETS`), `event_batch_size` (default 65,536), `small_events` (`NUM-SMALL-EVENTS`) and `tail_gate` (`NUM-TAIL-GATE`). Building or loading a plan refuses an unknown or malformed control, and a `tail_gate` whose driver `views` are not all among `requested_views`. A state over a work limit stops the run without a capture; no rate, cluster or severity is clipped to fit. Each comparison requirement names its family, arm, scenario scope, held-fixed quantities and status (`required`, `unavailable` or `inapplicable`).
+**Execution plan.** `execution-plan.json` freezes the `required_arms` and `reference_arm`, `requested_views`, `simulations` (starting years per state), `seed`, `comparison_requirements` and `numerical_controls`: the work allowances (`NUM-BUDGETS`), `event_batch_size` (default 65,536), `small_events` (`NUM-SMALL-EVENTS`) and `tail_gate` (`NUM-TAIL-GATE`). Building or loading a plan refuses an unknown or malformed control, and a `tail_gate` whose driver `views` are not all among `requested_views`. A state over a work limit stops the run without a capture; no rate or severity is clipped to fit. Each comparison requirement names its family, arm, scenario scope, held-fixed quantities and status (`required`, `unavailable` or `inapplicable`).
 
 **Code provenance.** A setup's manifest, a run's `producer_provenance` and each result's `reducer_provenance` identify the running code by its `tree_state`: `clean`, `dirty` or `unknown` for a Git checkout, whose HEAD is the `commit`; `installed` for code outside a checkout, which the installed `version` identifies; and `asserted` for a commit that a caller of the Python API gives as `code_commit`, recorded without inspection. Every record also gives the numerical environment.
 
