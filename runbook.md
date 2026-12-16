@@ -17,13 +17,14 @@ To collect **paid responses**, set the [provider keys](.env.example) in your env
 
 ### Your own study directory
 
-Copy `config/studies/hypothetical-frontier-lab` to a directory such as `../my-lab`, edit the inputs and pass that directory as the first argument to `catmodel study`. Its name becomes the setup ID.
+Copy `config/studies/hypothetical-frontier-lab` to a directory such as `../my-lab`, edit the inputs and pass that directory as the first argument to `catmodel study`. Its name becomes the setup ID. If you pass a symlink, the command uses the link's name.
 
 | File in the study directory | When needed |
 | --- | --- |
 | `context.json`, `public-assembly-assumptions.json` | Required. Describe the lab, deployment and assumptions as in [step 2](#public-frontier-trajectory-studies). |
 | `forecast.json` | Defaults to the [forecast template](data/capability/public-frontier-forecast-template.json). |
-| `authored-source/recipe.yaml`, `authored-source/assumption_register.yaml` | Required when building a bundle. Use the [example recipe](config/studies/hypothetical-frontier-lab/authored-source/recipe.yaml) for filenames. Match the register's `source_bundle_id` and `source_bundle_version` to the recipe's `bundle_id` and `bundle_version`. |
+| `authored-source/recipe.yaml` | Required when building a bundle. Supply the files named in `files` and `sources[].metadata_file` relative to the recipe, with the defaults below. Subdirectories are preserved. |
+| `authored-source/assumption_register.yaml` | Required by the [example recipe](config/studies/hypothetical-frontier-lab/authored-source/recipe.yaml). Match the register's `source_bundle_id` and `source_bundle_version` to the recipe's `bundle_id` and `bundle_version`. |
 | `authored-source/epoch_eci_scores.csv`, `authored-source/epoch_eci_scores.provenance.yaml` | Default to the files of the same names in [`data/capability/`](data/capability/). Supply matching provenance with a new snapshot. |
 | `authored-source/elicitation_source_cards.yaml`, `authored-source/threat_models.yaml` | Default to [the source cards](data/elicitation_source_cards.yaml) and [threat models](data/threat_models.yaml) in `data/`. |
 
@@ -288,7 +289,11 @@ Review prompts in `../hfl-run/*/collections/*/calls/*/request.json`. To proceed 
 
 `catmodel study` accepts the same [lab-loss comparisons](#lab-loss-comparisons) as `setup import`.
 
-On resume, the command skips validated outputs matching `<output>.request.json`. A dry run skips collections with all initial requests frozen. A live run [continues collections](#failures-and-resumption) from stored calls. Move invalid outputs aside. Changed nodes, variants or inputs require a new directory. To change only comparisons, move `setup/`, `model-run/`, `summary/` and `export/` aside and resume with the new flags. This keeps the plans and collections.
+On resume, the command skips validated outputs matching `<output>.request.json`. A dry run skips a collection when its frozen instrument, plan and initial requests match what the collector would write. With `--answers DIR`, it runs the collector to report how many requests the table covers. A live run [continues collections](#failures-and-resumption) from stored calls.
+
+If the old script built your bundle, pass `--source-bundle OUTPUT/source-bundle` with `--resume` to keep using that exact bundle even if the recipe has changed. The command reads the setup ID from the setup manifest when the request record lacks it.
+
+Move invalid outputs aside. Changed nodes, variants or inputs require a new directory. To change only comparisons, move `setup/`, `model-run/`, `summary/` and `export/` aside and resume with the new flags. This keeps the plans and collections.
 
 ## Collection reference
 

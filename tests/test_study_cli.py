@@ -328,16 +328,25 @@ def test_dry_run_and_resumed_run_cover_the_headline_and_variant_studies(
         str(output / "export"),
     ]
 
-    # Interrupted while writing a request: only this collection needs resuming.
+    # Let collect repair missing requests and diagnose changed ones. Complete
+    # variants still skip collection.
     recorded.clear()
     next((output / "public-study").glob("collections/*/calls/*/request.json")).unlink()
+    damaged = next(
+        (output / "exposure-half").glob("collections/*/calls/*/request.json")
+    )
+    request = json.loads(damaged.read_bytes())
+    request["user_prompt"] += " edited"
+    damaged.write_text(json.dumps(request, sort_keys=True, indent=2) + "\n")
     assert _invoke([*arguments, "--dry-run", "--resume"]) == 0
-    (collection,) = map(_cli_tail, recorded)
-    assert collection[:4] == [
-        "capability-risk",
-        "collect",
-        "--study",
-        str(output / "public-study" / "public-study.json"),
+    assert [_cli_tail(command)[:4] for command in recorded] == [
+        [
+            "capability-risk",
+            "collect",
+            "--study",
+            str(output / name / "public-study.json"),
+        ]
+        for name in ("public-study", "exposure-half")
     ]
 
 
@@ -471,7 +480,12 @@ def _stand_in_run(recorded: list[list[str]]):
                 "capture/run-capture.json",
             ):
                 (output / name).parent.mkdir(parents=True, exist_ok=True)
-                (output / name).write_text(" ".join(command), encoding="utf-8")
+                content = " ".join(command)
+                if name == store.MANIFEST and "--setup-id" in command:
+                    content = json.dumps(
+                        {"setup_id": command[command.index("--setup-id") + 1]}
+                    )
+                (output / name).write_text(content, encoding="utf-8")
         return subprocess.CompletedProcess(command, 0)
 
     return run
@@ -480,14 +494,25 @@ def _stand_in_run(recorded: list[list[str]]):
 def test_study_uses_its_directory_for_inputs_and_setup_id(
     tmp_path, monkeypatch, capsys
 ):
-    study = shutil.copytree(STUDY, tmp_path / "other-lab")
+    study = tmp_path / "other-lab"
+    study.symlink_to(shutil.copytree(STUDY, tmp_path / "v3"), target_is_directory=True)
     forecast = study / "forecast.json"
     forecast.write_bytes(
         data_path("capability", "public-frontier-forecast-template.json").read_bytes()
         + b"\n"
     )
-    cards = study / "authored-source" / "elicitation_source_cards.yaml"
-    cards.write_bytes(data_path(cards.name).read_bytes() + b"\n")
+    source = study / "authored-source"
+    cards = source / "my_cards.yaml"
+    cards.write_bytes(data_path("elicitation_source_cards.yaml").read_bytes() + b"\n")
+    metadata = source / "snapshots" / "eci.yaml"
+    metadata.parent.mkdir()
+    metadata.write_bytes(
+        data_path("capability", "epoch_eci_scores.provenance.yaml").read_bytes()
+    )
+    recipe = yaml.safe_load((source / "recipe.yaml").read_bytes())
+    recipe["files"][SOURCE_CARDS_PATH] = cards.name
+    recipe["sources"][0]["metadata_file"] = "snapshots/eci.yaml"
+    (source / "recipe.yaml").write_text(yaml.safe_dump(recipe))
     recorded: list[list[str]] = []
     monkeypatch.setattr(subprocess, "run", _stand_in_run(recorded))
     monkeypatch.setattr(public_study, "public_study_collections", lambda _path: [])
@@ -498,6 +523,9 @@ def test_study_uses_its_directory_for_inputs_and_setup_id(
     build, plan, _, imported, *_ = map(_cli_tail, recorded)
     assert build[:2] == ["package", "build-source-bundle"]
     assert (output / "authored-source" / cards.name).read_bytes() == cards.read_bytes()
+    assert (
+        output / "authored-source/snapshots/eci.yaml"
+    ).read_bytes() == metadata.read_bytes()
     assert plan[plan.index("--forecast") + 1] == str(forecast)
     assert plan[plan.index("--context") + 1] == str(study / "context.json")
     assert plan[plan.index("--assumptions") + 1] == str(
@@ -508,8 +536,30 @@ def test_study_uses_its_directory_for_inputs_and_setup_id(
     recorded.clear()
     cards.write_bytes(cards.read_bytes() + b"\n")
     assert _invoke([*arguments, "--resume"], study) == 2
-    assert "elicitation_source_cards.yaml was" in capsys.readouterr().err
+    assert "my_cards.yaml was" in capsys.readouterr().err
     assert not recorded
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "context.json",
+        "public-assembly-assumptions.json",
+        "authored-source/recipe.yaml",
+        "authored-source/assumption_register.yaml",
+    ],
+)
+def test_missing_study_input_leaves_output_available(
+    tmp_path, monkeypatch, capsys, missing
+):
+    study = shutil.copytree(STUDY, tmp_path / "lab")
+    (study / missing).unlink()
+    output = tmp_path / "run"
+    recorded = []
+    monkeypatch.setattr(subprocess, "run", _stand_in_run(recorded))
+    assert _invoke([str(output), "--dry-run"], study) == 2
+    assert missing in capsys.readouterr().err
+    assert not recorded and not output.exists()
 
 
 @pytest.fixture
@@ -580,6 +630,39 @@ def test_resume_skips_every_output_built_from_the_same_request(completed_run, ca
         assert not any("--output" in command for command in recorded)
     for name in RESUMED_OUTPUTS:
         assert json.loads((output / f"{name}.request.json").read_bytes())
+
+
+def test_resume_reads_a_legacy_setup_id_from_the_manifest(
+    completed_run, tmp_path, capsys
+):
+    recorded, output, arguments = completed_run
+    path = output / "setup.request.json"
+    request = json.loads(path.read_bytes())
+    del request["setup_id"]
+    path.write_text(json.dumps(request))
+
+    assert _invoke([*arguments, "--live", "--resume"]) == 0
+    assert not any("--output" in command for command in recorded)
+    recorded.clear()
+    other = shutil.copytree(STUDY, tmp_path / "other-lab")
+    assert _invoke([*arguments, "--dry-run", "--resume"], other) == 2
+    assert (
+        'setup_id was "hypothetical-frontier-lab" and is now "other-lab"'
+        in capsys.readouterr().err
+    )
+    assert not recorded
+
+
+def test_dry_resume_with_answers_collects_coverage_for_each_study(
+    completed_run, tmp_path
+):
+    recorded, _, arguments = completed_run
+    table = str(tmp_path / "table")
+    assert _invoke([*arguments, "--dry-run", "--resume", "--answers", table]) == 0
+    assert len(recorded) == 2
+    for command in recorded:
+        assert _cli_tail(command)[:2] == ["capability-risk", "collect"]
+        assert command[-3:] == ["--dry-run", "--answers", table]
 
 
 def _replace(arguments: list[str], option: str, value: str) -> list[str]:
@@ -838,7 +921,9 @@ def test_a_small_study_names_its_scenarios_and_may_have_three_nodes(
     monkeypatch.setattr(subprocess, "run", _stand_in_run(recorded))
     monkeypatch.setattr(public_study, "public_study_collections", lambda _path: [])
     output = tmp_path / "run"
-    common = [str(output), "--source-bundle", str(tmp_path), "--dry-run"]
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "bundle").mkdir()
+    common = [str(output), "--source-bundle=~/bundle", "--dry-run"]
 
     for refused, reason in (
         (["--nodes", "3", "--variant", "weaker"], "embedded rule"),
@@ -857,6 +942,7 @@ def test_a_small_study_names_its_scenarios_and_may_have_three_nodes(
     assert _invoke(small) == 0
     plan, collection = map(_cli_tail, recorded)
     assert plan[:2] == ["capability-forecast", "public-study"]
+    assert plan[plan.index("--source-bundle") + 1] == str(tmp_path / "bundle")
     assert plan[plan.index("--nodes") + 1] == "3"
     # In place of the complete catalog, in the planner's order.
     assert [

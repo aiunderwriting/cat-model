@@ -4,6 +4,8 @@ Each step that resume can skip records what its output was built from in a
 request record beside it. Collections keep their own plans and frozen calls.
 """
 
+from __future__ import annotations
+
 import csv
 import json
 import os
@@ -14,23 +16,30 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 from click.core import ParameterSource
+from yaml import YAMLError
 
 from catmodel.cli._answers import ANSWERS, ANSWERS_HELP
 from catmodel.cli._helpers import DIRECTORY, FILE, global_options
 from catmodel.evidence.source_bundle import (
     MANIFEST_PATH,
     capture_source_bundle_snapshot,
+    normalize_source_bundle_path,
 )
 from catmodel.hashing import sha256_file
+from catmodel.path_safety import contained_local_path
 from catmodel.resources import data_path, source_checkout_root
 from catmodel.setup.sensitivity_catalog import (
     EXPOSURE_SCALE_VARIANTS,
     SAFEGUARD_LEVELS,
     SENSITIVITY_FAMILIES,
 )
+
+if TYPE_CHECKING:
+    from catmodel.config import ModelProfile
 
 
 @dataclass(frozen=True)
@@ -70,28 +79,41 @@ class Step:
 
 
 def authored_source_files(study: Path) -> dict[str, Path]:
-    """Inputs to stage beside the recipe, with study files taking precedence."""
+    """Stage just the recipe and its named inputs, preserving relative paths."""
+    from catmodel.evidence.source_inputs import SourceInputRecipe
+    from catmodel.yaml_io import safe_load
+
     source = study / "authored-source"
-    files = {
-        name: source / name for name in ("recipe.yaml", "assumption_register.yaml")
+    files = {"recipe.yaml": source / "recipe.yaml"}
+    recipe = SourceInputRecipe.model_validate(
+        safe_load(files["recipe.yaml"].read_bytes())
+    )
+    defaults = {
+        "epoch_eci_scores.csv": "capability/epoch_eci_scores.csv",
+        "epoch_eci_scores.provenance.yaml": "capability/epoch_eci_scores.provenance.yaml",
+        "elicitation_source_cards.yaml": "elicitation_source_cards.yaml",
+        "threat_models.yaml": "threat_models.yaml",
     }
     for relative in (
-        "capability/epoch_eci_scores.csv",
-        "capability/epoch_eci_scores.provenance.yaml",
-        "elicitation_source_cards.yaml",
-        "threat_models.yaml",
+        *recipe.files.values(),
+        *(item.metadata_file for item in recipe.sources),
     ):
-        name = Path(relative).name
-        local = source / name
-        files[name] = local if local.exists() else data_path(relative)
+        name = normalize_source_bundle_path(relative)
+        local = contained_local_path(source, name, artifact_label="source input")
+        files[name] = (
+            data_path(defaults[name])
+            if name in defaults and not local.exists()
+            else local
+        )
     return files
 
 
 def stage_authored_source(files: Mapping[str, Path], directory: Path) -> Path:
     """Copy the recipe and its source bytes into one directory."""
-    directory.mkdir(parents=True, exist_ok=True)
     for name, source in files.items():
-        shutil.copyfile(source, directory / name)
+        target = directory / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
     return directory / "recipe.yaml"
 
 
@@ -143,14 +165,26 @@ def _record_path(output: Path) -> Path:
     return output.with_name(output.name + ".request.json")
 
 
-def _recorded_request(output: Path) -> dict[str, object] | None:
-    """The request ``output`` was built from, or None without a readable
-    record of it."""
+def _read_record(path: Path) -> dict[str, object] | None:
     try:
-        record = json.loads(_record_path(output).read_bytes())
+        record = json.loads(path.read_bytes())
     except (OSError, ValueError):
         return None
     return record if isinstance(record, dict) else None
+
+
+def _recorded_request(output: Path) -> dict[str, object] | None:
+    """The request ``output`` was built from, or None without a readable
+    record of it."""
+    record = _read_record(_record_path(output))
+    if output.name == "setup" and record is not None and "setup_id" not in record:
+        # The old script recorded the ID only in the setup itself.
+        from catmodel.setup.store import MANIFEST
+
+        manifest = _read_record(output / MANIFEST)
+        if manifest is not None:
+            record["setup_id"] = manifest.get("setup_id")
+    return record
 
 
 def _request(step: Step) -> dict[str, object]:
@@ -286,8 +320,8 @@ def _study(
     forecast = study / "forecast.json"
     if not forecast.exists():
         forecast = data_path("capability", "public-frontier-forecast-template.json")
-    context = study / "context.json"
-    assumptions = study / "public-assembly-assumptions.json"
+    context = FILE(study / "context.json")
+    assumptions = FILE(study / "public-assembly-assumptions.json")
     return Step(
         _cli_command(
             "--profile",
@@ -320,9 +354,9 @@ def _study(
             "variant": None if variant is None else variant.value,
             "profile": profile,
             "profiles_file_sha256": profiles_sha256,
-            "forecast_sha256": _sha256(forecast),
-            "context_sha256": _sha256(context),
-            "assumptions_sha256": _sha256(assumptions),
+            "forecast_sha256": sha256_file(FILE(forecast)),
+            "context_sha256": sha256_file(context),
+            "assumptions_sha256": sha256_file(assumptions),
             # The complete catalog, the default, records no selection.
             **({} if scenarios == ["all"] else {"scenarios": scenarios}),
         },
@@ -330,24 +364,38 @@ def _study(
     )
 
 
-def _prompts_frozen(study_path: Path) -> bool:
-    """A dry run can stop partway through writing a collection plan's requests."""
+def _prompts_frozen(
+    study_path: Path, profile: str, model_profile: ModelProfile
+) -> bool:
+    """Skip only if collect would freeze exactly these plans and requests."""
+    from catmodel.artifacts import frozen_json
+    from catmodel.collection.contextual_collection import collection_plan_files
+    from catmodel.contracts.contextual_risk import ContextualRiskInstrument
+    from catmodel.json_io import strict_json_loads
     from catmodel.setup.public_study import public_study_collections
 
     try:
-        for _, capture in public_study_collections(study_path):
-            plan = json.loads((capture / "collection-plan.json").read_bytes())
-            for request in plan["requests"]:
-                if not (capture / "calls" / request["key"] / "request.json").is_file():
+        for path, capture in public_study_collections(study_path):
+            instrument = ContextualRiskInstrument.from_saved(
+                strict_json_loads(path.read_bytes())
+            )
+            _, files = collection_plan_files(instrument, profile, model_profile)
+            for name, payload in files.items():
+                if (capture / name).read_bytes() != frozen_json(payload):
                     return False
-    except (OSError, ValueError, KeyError, TypeError):
-        # Let collect resume or diagnose an unreadable plan.
+    except (OSError, ValueError):
+        # Let collect resume or diagnose an invalid capture.
         return False
     return True
 
 
 def _collect(
-    study_path: Path, bundle: Path, profile: str, dry_run: bool, answers: Path | None
+    study_path: Path,
+    bundle: Path,
+    profile: str,
+    model_profile: ModelProfile,
+    dry_run: bool,
+    answers: Path | None,
 ) -> Step:
     command = _cli_command(
         "--profile",
@@ -362,10 +410,13 @@ def _collect(
     if dry_run:
         command.append("--dry-run")
     if answers is not None:
+        # Even a complete dry run needs collect's current answer-table coverage.
         command.extend(["--answers", str(answers)])
-    return Step(
-        command, frozen=(lambda: _prompts_frozen(study_path)) if dry_run else None
-    )
+    elif dry_run:
+        return Step(
+            command, frozen=lambda: _prompts_frozen(study_path, profile, model_profile)
+        )
+    return Step(command)
 
 
 @click.command("study")
@@ -398,7 +449,8 @@ def _collect(
 )
 @click.option(
     "--source-bundle",
-    type=DIRECTORY,
+    type=lambda value: DIRECTORY(Path(value).expanduser()),
+    metavar="DIRECTORY",
     help="Use an existing source bundle instead of building one.",
 )
 @click.option(
@@ -518,25 +570,18 @@ def study_command(
         else model_profile.profiles_file.sha256
     )
 
-    try:
-        output.mkdir(parents=True, exist_ok=resume)
-    except OSError as exc:
-        raise click.UsageError(
-            f"Cannot create output directory {output}: {exc}"
-        ) from exc
-
     bundle = source_bundle.resolve() if source_bundle else output / "source-bundle"
     through_collection: list[Step] = []
+    files: dict[str, Path] = {}
 
     if source_bundle is None:
         recipe = output / "authored-source" / "recipe.yaml"
         try:
             files = authored_source_files(study)
-            if not bundle.exists():
-                stage_authored_source(files, recipe.parent)
-        except OSError as exc:
+            digests = {name: sha256_file(source) for name, source in files.items()}
+        except (OSError, ValueError, YAMLError) as exc:
             raise click.UsageError(
-                f"Cannot stage the study's source files: {exc}"
+                f"Cannot read the study's source files: {exc}"
             ) from exc
         through_collection.append(
             Step(
@@ -550,7 +595,7 @@ def study_command(
                 ),
                 bundle,
                 capture_source_bundle_snapshot,
-                {name: _sha256(source) for name, source in files.items()},
+                digests,
             )
         )
 
@@ -581,7 +626,8 @@ def study_command(
     # concurrency ceiling.
     study_paths = (study_path, *variant_studies.values())
     through_collection.extend(
-        _collect(path, bundle, profile, dry_run, answers) for path in study_paths
+        _collect(path, bundle, profile, model_profile, dry_run, answers)
+        for path in study_paths
     )
 
     def collected() -> dict[str, Path]:
@@ -598,7 +644,7 @@ def study_command(
             )
         }
 
-    setup_id = study.resolve().name
+    setup_id = study.absolute().name
     setup = output / "setup"
     setup_manifest = {f"setup/{SETUP_MANIFEST}": setup / SETUP_MANIFEST}
     model_run = output / "model-run"
@@ -681,6 +727,13 @@ def study_command(
         if refusal is not None:
             print(refusal, file=sys.stderr)
             ctx.exit(2)
+
+    try:
+        output.mkdir(parents=True, exist_ok=resume)
+        if files and not bundle.exists():
+            stage_authored_source(files, output / "authored-source")
+    except OSError as exc:
+        raise click.UsageError(f"Cannot prepare study output {output}: {exc}") from exc
 
     environment = (
         None if profiles is None else {**os.environ, PROFILES_ENV: str(profiles)}
