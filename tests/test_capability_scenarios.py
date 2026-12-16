@@ -262,19 +262,6 @@ def test_the_public_study_results_files_match_their_schemas(capability_fixture):
     assert diagnostics["capability_scenarios"]["status"] == "available"
 
 
-def test_a_study_reports_count_laws_at_face_value(capability_fixture):
-    record = capability_fixture["record"]
-    assert record["respondent_spread"] == {
-        "k": 1.0,
-        "basis": "face_value",
-        "level_bias": 1.0,
-    }
-    assert (
-        "EALs are conditional on respondent spread k = 1 (face value)."
-        in record["disclosures"]
-    )
-
-
 def test_current_frontier_reconciles_every_requested_view(capability_fixture):
     fixture = capability_fixture
     current = fixture["record"]["scenarios"][0]

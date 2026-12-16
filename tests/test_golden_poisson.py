@@ -6,11 +6,9 @@ Poisson ``lambda = 0.5`` incidents, ground-up loss 10 or 100 with probabilities
 test recomputes those values independently of the engine (closed forms and a
 Panjer recursion), then runs ``setup build``, ``run``, ``results replay`` and
 ``results export`` and compares the replay, which adds the two hand-derived
-tail levels. ``summary.md`` of the run's own results, which is what the three
-commands of the README quickstart write, is compared with its reviewed
-snapshot, ``tests/fixtures/summary/golden-poisson-summary.md``, and the
-README's statements about that summary with the snapshot. The run's and the
-replay's results files are checked against their JSON Schema documents.
+tail levels. The README quickstart's replay summary is compared with its
+reviewed snapshot, ``tests/fixtures/summary/golden-poisson-summary.md``.
+The run's and the replay's results files are checked against their JSON Schema documents.
 
 The analytic gross EAL is deterministic. Empirical quantities use five standard
 errors of their estimator under the exact law at the planned simulation count.
@@ -275,14 +273,11 @@ def golden_outputs(tmp_path_factory) -> GoldenOutputs:
         "--output",
         root / "export",
     )
-    # The README quickstart's summary: of the run's own results, at the
-    # default tail levels. The replay's two added levels are checked
-    # numerically below and are not in it.
     invoke(
         "results",
         "summary",
         "--results",
-        root / "run" / "results.json",
+        root / "replay" / "results.json",
         "--output",
         root / "summary",
     )
@@ -420,58 +415,23 @@ def test_golden_poisson_cli_outputs_match_the_hand_derivation(golden_outputs, vi
         )
 
 
-def _without_analysis_digest(markdown: str) -> str:
-    """The summary with its analysis digest replaced by ``<analysis>``: the
-    digest covers the reducer's provenance, whose Python, platform and package
-    versions differ between CI runners."""
+def _without_provenance(markdown: str) -> str:
+    """Keep the snapshot independent of the checkout and runner."""
+    markdown = re.sub(r"/blob/[0-9a-f]{40}/", "/blob/main/", markdown)
     return re.sub(r"(\*\*Analysis:\*\* `)[0-9a-f]{12}(`)", r"\1<analysis>\2", markdown)
 
 
 @pytest.mark.stochastic
 def test_golden_poisson_summary_matches_its_reviewed_snapshot(golden_outputs):
-    """The readable summary of the seeded golden run: its study header,
+    """The readable summary of the seeded golden replay: its study header,
     headline, tables, statuses and reasons. Figures are rounded for display,
     so a last-bit difference between platforms does not change them.
     ``tests/fixtures/summary/README.md`` says how to regenerate the snapshot."""
-    rendered = _without_analysis_digest(
-        golden_outputs.summary.read_text(encoding="utf-8")
-    )
+    rendered = _without_provenance(golden_outputs.summary.read_text(encoding="utf-8"))
     assert "<analysis>" in rendered
     assert rendered == SUMMARY_SNAPSHOT.read_text(encoding="utf-8"), (
         f"{golden_outputs.summary} differs from {SUMMARY_SNAPSHOT}"
     )
-
-
-def test_the_readme_describes_the_summary_its_quickstart_writes():
-    """The README tells a reader what the quickstart's summary shows and why
-    none of it is a failure. Each statement is checked against the snapshot
-    of that summary, so the two cannot drift apart."""
-    root = Path(__file__).parents[1]
-    readme = (root / "README.md").read_text(encoding="utf-8")
-    quickstart = readme.split("## Quickstart")[1].split("\n## ")[0]
-    snapshot = SUMMARY_SNAPSHOT.read_text(encoding="utf-8")
-    lines = snapshot.splitlines()
-
-    assert lines[2].startswith("> **Evidence basis: stipulated inputs.**")
-    assert '**It opens with "Evidence basis: stipulated inputs".**' in quickstart
-
-    headline = snapshot.split("## Headline")[1].split("\n## ")[0]
-    views = re.findall(r"^\| [^|]+ \| `([^`]+)` \|", headline, flags=re.MULTILINE)
-    assert views == ["gross", "financial"]
-    assert "**Its headline shows `gross` and `financial`" in quickstart
-    assert "| Gross component loss | `gross` | 14 USD |" in headline
-    assert "reports an expected annual loss of 14" in quickstart
-
-    (withheld,) = re.findall(r"^- (\d+) statistics are withheld in all", snapshot, re.M)
-    assert snapshot.count("- Statistic withheld in `") == 4
-    assert f"**{withheld} tail statistics read `withheld`.**" in quickstart
-
-    (coverage,) = (line for line in lines if line.startswith("- **Sensitivity cov"))
-    counted = "0 complete, 0 partial and 18 not run"
-    assert counted in coverage and "`status` is `partial`" in coverage
-    assert f'sensitivity coverage reads "{counted}"' in quickstart
-    # The hand-derived levels are the replay's, not the quickstart's.
-    assert "| 0.95 |" not in snapshot and "| 0.98 |" not in snapshot
 
 
 def test_golden_poisson_results_files_match_their_schemas(golden_outputs):

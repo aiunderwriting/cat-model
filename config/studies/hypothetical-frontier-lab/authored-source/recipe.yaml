@@ -1,6 +1,6 @@
 # Source-input recipe for the hypothetical-frontier-lab study (runbook section 2).
 # Paths resolve beside this recipe and must stay inside its directory, so
-# scripts/run_hypothetical_lab_study.py stages it with assumption_register.yaml
+# catmodel study stages it with assumption_register.yaml
 # and copies of the committed data/capability/epoch_eci_scores.csv, its
 # provenance file, data/elicitation_source_cards.yaml and
 # data/threat_models.yaml in one authored-source directory before building the

@@ -1,105 +1,110 @@
 # cat-model
 
-An experimental catastrophe model for AI risk, built by [AIUC](https://aiuc.com), the Artificial Intelligence Underwriting Company.
+An experimental catastrophe model for AI risk from [AIUC](https://aiuc.com), the Artificial Intelligence Underwriting Company.
 
-In insurance, a catastrophe model estimates the probability distribution of annual loss from rare, severe events. This one does that for incidents involving a frontier AI lab's models: misuse that a model materially assists, failures of the models, and the lab's own conduct. A panel of large language models (LLMs) judges how often incidents happen and what they cost, and a simulation turns those judgments into loss distributions for one study year.
+How much could incidents involving one frontier AI lab's models cost in a year? For the scenarios you select, `cat-model` estimates **expected annual loss (EAL)** and the probability that losses exceed a given amount.
 
-A study of a lab reports two measures of the same simulated incidents:
+A panel of large language models (LLMs) estimates incident frequency and severity. Most scenarios lack the data needed to check those judgments against actual losses. Read the [limitations](docs/limitations.md) before using a result.
 
-- **Societal harm** (the `welfare` view): the monetary loss across everyone an incident affects, each loss counted once. It adds resource costs, injury valuations and appropriated assets.
-- **A named lab's loss** (the `lab_loss::<lab_id>` view): that lab's own costs, fines, compensation paid to others and lost business.
-
-The software is experimental, and its interfaces change without notice. The judgments behind every number come from LLMs and cannot in general be backtested; the [limitations](docs/limitations.md) say how to read an output.
+[Run the quickstart](#quickstart) · [Read an example report](tests/fixtures/summary/golden-poisson-summary.md) · [See the calculation](methodology.md#model-on-one-page)
 
 ## What a result measures
 
-A result is narrower than the catastrophic risk of frontier AI. It is the monetary loss of the incidents a study selects, for one lab and one study year.
+A lab study reports two views of the same incidents.
 
-| | A result counts | It is not |
-| --- | --- | --- |
-| Incidents | The scenarios a study selects, for one named or hypothetical lab's models. An incident counts when its gross loss is at least USD 100,000. | A total for every lab or for all AI. A population without an estimate is reported as unquantified, not as zero. |
-| Attribution | The whole loss of each counted incident. An attack that used a model without material assistance is not counted. | The loss that AI added. Nothing that would have happened without the model is subtracted. |
-| Time | Each incident's eventual loss, in the year the incident begins. | The cash paid or lost in a calendar year. |
-| Societal harm | Money: resource costs, injury and death valued as compensation, and appropriated assets. | A complete measure of welfare. No value per fatality is stipulated, so respondents value injury inside each loss judgment. Non-monetary harm, diffuse economic effects and AI's benefits are outside it, and no scenario values extinction or irreversible political change. |
-| The lab's loss | The lab's own costs, fines, compensation paid to others and lost business, before recoveries. | An insured loss. Payments under a policy need authored terms. |
+| View | What it counts |
+| --- | --- |
+| Societal harm (`welfare`) | Resource costs, the monetary value of injuries and deaths, and stolen or extorted assets across all affected parties. Ordinary transfers such as fines cancel out. |
+| Lab loss (`lab_loss::<lab_id>`) | The lab's direct costs, fines, compensation paid to others and lost business, before recoveries. |
 
-[Limitation 7](docs/limitations.md#7-the-model-quantifies-selected-populations-only), [incident accounting](docs/incident-accounting.md) and [taxonomy coverage](docs/taxonomy-coverage.md) give the detail.
+**Don't add the two views.** A [compensation payment](docs/incident-accounting.md) counts toward lab loss. The victim's underlying loss counts toward societal harm. [Insurance payments](docs/incident-accounting.md#financial-routing) require separate policy terms.
 
-## How it works
+The [scenario library](#scenario-library) counts incidents with at least USD 100,000 in gross loss across all parties. It assigns the full eventual loss to the year the incident began, even if the lab pays years later. For misuse that depends on a model's [material assistance](methodology.md#loss-taxonomy), the estimate includes the whole incident. It doesn't isolate the extra loss caused by AI.
 
-1. **Scenarios define what is counted.** Each scenario is one leaf of a [loss taxonomy](docs/taxonomy.md). It defines what counts as one incident, how its loss is measured, and a short event chain used as a second route to its frequency. An incident counts when its gross loss is at least USD 100,000.
-2. **A panel of LLMs gives quantile judgments.** For each scenario the respondents state quantiles of the expected annual number of incidents, of the loss of one incident and of the lab's own loss ([example questions](docs/example-questions/README.md)). They answer from the question, dated evidence excerpts and, for most scenarios, a [threat model](docs/threat-models.md) researched beforehand.
-3. **Questions are conditioned on AI capability.** Capability is measured by [Epoch AI's Epoch Capabilities Index](https://epoch.ai/eci). A study asks every question along several trajectories of a forecast of the public frontier and weights the answers by that forecast ([capability inputs](docs/capability-frontiers.md)).
-4. **Authored assumptions complete each law.** Severity tail shapes and caps, count families and loss accounting come from the scenario definitions and the [assumption register](assumptions.md).
-5. **Simulation produces the distribution.** Incidents arrive as a Poisson process and each draws its loss. The model mixes over respondents, their stated uncertainty and the capability trajectories, then reports each view's expected annual loss (EAL) and annual loss distribution.
-
-The [methodology](methodology.md#model-on-one-page) gives the equation and a worked example.
+Unstudied populations remain [unquantified](docs/taxonomy-coverage.md#research-scope-and-unquantified-harm). The model places no value on nonmonetary harm, diffuse economic effects, AI's benefits or extinction.
 
 ## Quickstart
 
-You need Linux or macOS, Python 3.13, 3.14 or 3.15 and [uv](https://docs.astral.sh/uv/) 0.9.17 or newer. Windows is not supported.
+### Check a result by hand
+
+The [golden Poisson example](config/setups/golden-poisson/README.md) simulates 20,000 years with stipulated inputs and needs no API key. **Gross expected annual loss is USD 14** (0.5 incidents per year × USD 28 per incident).
+
+At levels 0.95 and 0.98, the [replay's tail table](tests/fixtures/summary/golden-poisson-summary.md#tail-value-at-risk-illustrative) shows gross value at risk (VaR) of **USD 100 and USD 110**. The insured payment (`financial`) has VaR of **USD 50** at both levels.
+
+Use Linux or macOS, Python 3.13–3.15 and [uv](https://docs.astral.sh/uv/) 0.9.17 or newer. Interfaces may change without notice.
 
 ```sh
 git clone https://github.com/aiunderwriting/cat-model.git
 cd cat-model
 uv sync --frozen
-```
-
-**Run the engine on a hand-checkable example.** The [golden Poisson example](config/setups/golden-poisson/README.md) is the smallest study whose results can be checked by hand. Its inputs are stipulated, so it checks the software and says nothing about risk.
-
-```sh
+out=$(mktemp -d)
 uv run --frozen catmodel setup build \
-    --spec config/setups/golden-poisson/setup.json \
-    --plan config/setups/golden-poisson/plan.json \
-    --evidence config/setups/golden-poisson/evidence \
-    --setup-id golden-poisson --output /tmp/golden-setup
-uv run --frozen catmodel run --setup /tmp/golden-setup --output /tmp/golden-run
+  --spec config/setups/golden-poisson/setup.json \
+  --plan config/setups/golden-poisson/plan.json \
+  --evidence config/setups/golden-poisson/evidence \
+  --setup-id golden-poisson --output "$out/setup"
+uv run --frozen catmodel run --setup "$out/setup" --output "$out/run"
+uv run --frozen catmodel results replay --setup "$out/setup" \
+  --capture "$out/run/capture" --level 0.95 --level 0.98 --output "$out/replay"
 uv run --frozen catmodel results summary \
-    --results /tmp/golden-run/results.json --output /tmp/golden-summary
+  --results "$out/replay/results.json" --output "$out/summary"
 ```
 
-`/tmp/golden-summary/summary.md` reports an expected annual loss of 14 USD: incidents arrive at 0.5 a year and cost 28 USD on average. [Read the example output](tests/fixtures/summary/golden-poisson-summary.md) without running it:
+Open `$out/summary/summary.md`. Replay reuses the simulated years and adds 16 statistics at the two levels above, all available. The original run withholds 17 of its 60 statistics because [some default tail levels have too few supporting years or too much variation across batches](config/setups/golden-poisson/README.md#tolerances-and-statuses).
 
-- **It opens with "Evidence basis: stipulated inputs".** These are software-check results.
-- **Its headline shows `gross` and `financial`:** gross loss and insured payment.
-- **17 tail statistics read `withheld`.** The simulation cannot support them; the [example's derivation](config/setups/golden-poisson/README.md#tolerances-and-statuses) explains why.
-- **The results file's `status` is `partial`.** Its sensitivity coverage reads "0 complete, 0 partial and 18 not run": no sensitivities ran; the run did not fail.
+### Try a study
 
-**Run the whole pipeline offline.** `scripts/offline_demo.py` takes one scenario from frozen questions to a results summary in about a minute, with no network or API key. A fake respondent supplies the answers, so the output shows what each step reads and writes and says nothing about risk. Run it from a clean checkout, into a new directory outside it:
+Run one scenario offline from questions to report with a synthetic respondent. Start from a clean checkout. The script prints the output paths. Both quickstart examples test the software and say nothing about real-world risk.
 
 ```sh
-uv run --frozen python scripts/offline_demo.py /tmp/offline-demo
+uv run --frozen python scripts/offline_demo.py
 ```
 
-**Run a study with real models.** A collection reads provider API keys from environment variables or a `.env` file ([`.env.example`](.env.example) lists the names) and takes its respondent models from a [model profile](runbook.md#model-profiles). The [runbook](runbook.md#public-frontier-trajectory-studies) covers planning, a dry run and collection; start with [a small study](runbook.md#a-small-study).
+To preview a study with LLMs, give `catmodel study` a study directory and a new output directory outside the checkout. This example freezes 160 initial requests without calling a provider.
+
+```sh
+uv run --frozen catmodel study config/studies/hypothetical-frontier-lab ../small-study \
+  --profile dev --nodes 3 --scenario output_reliance_software --dry-run
+```
+
+See [A small study](runbook.md#a-small-study) to inspect the prompts, supply your own inputs or continue through export with **paid collection**.
+
+## How it works
+
+1. **Define the incidents.** Each scenario specifies what counts as one incident, which losses belong to it and a chain of events that can lead to it.
+2. **Ask the panel.** Respondents see [dated evidence and questions](docs/example-questions/README.md), usually with a [threat model](docs/threat-models.md). They estimate annual counts both directly and through the event chain, and give loss quantiles for each scenario.
+3. **Account for changing capability.** The study repeats the questions along forecast paths of the [Epoch Capabilities Index](docs/capability-frontiers.md) and weights the answers by the forecast.
+4. **Calculate losses.** The model combines the answers with [assumptions](assumptions.md) about rare losses, including tail shapes and caps. It computes EAL from the resulting distributions where possible and simulates years of Poisson incident counts and individual losses to estimate annual quantiles.
 
 ## Scenario library
 
-Each scenario is a leaf of the loss taxonomy, a tree. The tree splits losses by how they arise: what started it, what the AI did, and what process caused the loss. Each incident is counted once, with all its losses, under the process that caused most of them.
+The [catalog](scenarios/scenario_catalog.json) covers <!-- scenario-count:cells -->32<!-- /scenario-count --> scenarios across <!-- scenario-count:risk_domains -->8<!-- /scenario-count --> [risk domains](docs/taxonomy.md#reading-the-taxonomy-by-risk-domain).
 
-The catalog holds <!-- scenario-count:cells -->32<!-- /scenario-count --> scenarios, one for each estimated leaf of the [hierarchy contract](contracts/scenarios/hierarchy-contract.yaml): <!-- scenario-count:origin.deliberate_misuse -->15<!-- /scenario-count --> under deliberate misuse, <!-- scenario-count:origin.ai_failure -->11<!-- /scenario-count --> under AI failure and <!-- scenario-count:origin.provider_conduct -->6<!-- /scenario-count --> under provider conduct. Each belongs to one of <!-- scenario-count:risk_domains -->8<!-- /scenario-count --> risk domains, such as cyber, CBRN weapons and loss of control, and results add expected annual loss up by domain. A further <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> leaves are unestimated and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> is unsupported.
+| What started the incident | Scenarios |
+| --- | ---: |
+| Deliberate misuse | <!-- scenario-count:origin.deliberate_misuse -->15<!-- /scenario-count --> |
+| AI failure | <!-- scenario-count:origin.ai_failure -->11<!-- /scenario-count --> |
+| Provider conduct | <!-- scenario-count:origin.provider_conduct -->6<!-- /scenario-count --> |
 
-The [taxonomy guide](docs/taxonomy.md) and the [catalog](scenarios/scenario_catalog.json) show every scenario, and [taxonomy coverage](docs/taxonomy-coverage.md) lists the harms the model does not quantify. `docs/taxonomy-explorer.html` is an interactive view; open it in a browser from a clone.
+Each scenario covers one leaf of the [loss taxonomy](docs/taxonomy.md). The process that caused the largest share of the loss determines where the whole incident counts. Of the remaining leaves, <!-- scenario-count:leaves.unestimated -->4<!-- /scenario-count --> lack estimates and <!-- scenario-count:leaves.unsupported -->1<!-- /scenario-count --> is unsupported. Open [the explorer](docs/taxonomy-explorer.html) locally to browse the tree.
 
 ## Documentation
 
-- [Methodology](methodology.md): the model on one page, then the full calculation.
-- [Limitations](docs/limitations.md): what to keep in mind when reading any output.
-- [Assumption register](assumptions.md): each assumption, its evidence status and the sensitivity that challenges it.
-- [Runbook](runbook.md): evidence, collection and execution commands. [Workflow map](docs/workflows.md): commands and supported features.
-- [Setup, run and results](docs/setup-run-results.md) and [reading results](docs/research-results.md): the files a run writes and how to interpret them.
-- [Taxonomy](docs/taxonomy.md), [threat models](docs/threat-models.md), [capability inputs](docs/capability-frontiers.md) and [incident accounting](docs/incident-accounting.md).
-- [Architecture](ARCHITECTURE.md): the map of the code, from the equation to the modules. [Glossary](docs/glossary.md): terms of art.
-- [Intended purpose](model-intended-purpose.md), [governance](model-governance.md), [contributing](CONTRIBUTING.md), [testing](TESTING.md) and [security](SECURITY.md).
+| Task | Guides |
+| --- | --- |
+| Understand the model | [Methodology](methodology.md) · [Assumption register](assumptions.md) · [Incident accounting](docs/incident-accounting.md) · [Glossary](docs/glossary.md) |
+| Run a study | [Runbook](runbook.md) · [Command map](docs/workflows.md) · [Setup and results files](docs/setup-run-results.md) |
+| Interpret a result | [Reading results](docs/research-results.md) · [Limitations](docs/limitations.md) · [Intended purpose](model-intended-purpose.md) |
+| Contribute | [Architecture](ARCHITECTURE.md) · [Add a scenario](docs/adding-a-scenario.md) · [Contributing](CONTRIBUTING.md) · [Testing](TESTING.md) · [Governance](model-governance.md) · [Security](SECURITY.md) |
 
 ## About AIUC
 
-The Artificial Intelligence Underwriting Company ([AIUC](https://aiuc.com)) underwrites AI risk. Its current product is [AIUC-1](https://github.com/aiunderwriting/AIUC-1-Changelog) certification for AI agents, and its long-term aim is to [underwrite superintelligence](https://underwriting-superintelligence.com). Questions about the model go to tom@aiuc.com.
+[AIUC](https://aiuc.com) underwrites AI risk. The current product is [AIUC-1](https://github.com/aiunderwriting/AIUC-1-Changelog) certification for AI agents, and the long-term aim is to [underwrite superintelligence](https://underwriting-superintelligence.com). Send questions about the model to tom@aiuc.com.
 
 ## Citing
 
-[CITATION.cff](CITATION.cff) gives the citation metadata. A reported result should also name the code revision its setup records.
+Use [CITATION.cff](CITATION.cff) and include the code revision recorded in the setup for any result you report.
 
 ## License
 
-AIUC's code, data and documentation in this repository are licensed under the [Apache License, Version 2.0](LICENSE); [NOTICE](NOTICE) holds the copyright notice and the attributions that the committed third-party data require. Third-party data and documents keep their own licenses and attribution requirements, recorded in each source's provenance file; for example, the Epoch AI data in [`data/capability/`](data/capability/README.md) is licensed under CC BY 4.0.
+AIUC's code, data and documentation use the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for copyright and attribution. Third-party material retains its own terms, recorded in each source's provenance file. The [Epoch AI data](data/capability/README.md) uses CC BY 4.0.

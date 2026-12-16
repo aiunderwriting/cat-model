@@ -613,7 +613,7 @@ def test_the_study_command_plans_what_its_steps_plan_one_by_one(tmp_path):
         not_yet_public_instrument=steps / "not_yet_public.json",
         assumptions_path=STUDY / "public-assembly-assumptions.json",
         output=tmp_path / "expected",
-        nodes=3,
+        nodes=5,
     )
     _run(
         "--profile",
@@ -630,78 +630,17 @@ def test_the_study_command_plans_what_its_steps_plan_one_by_one(tmp_path):
         "--assumptions",
         STUDY / "public-assembly-assumptions.json",
         "--nodes",
-        3,
+        5,
         "--output",
         tmp_path / "study",
     )
     assert _files(tmp_path / "study") == _files(tmp_path / "expected")
     # Nothing staged for the plan is left beside it.
     assert {path.name for path in tmp_path.iterdir()} == {
-        *("source", "steps", "expected", "study")
-    }
-
-
-@pytest.mark.parametrize(
-    ("variant", "exposure", "safeguard"),
-    [(None, None, None), ("double", "double", None), ("weaker", None, "weaker")],
-)
-def test_the_planner_plans_the_filled_forecast_and_the_variants_templates(
-    tmp_path, variant, exposure, safeguard
-):
-    """``plan_public_frontier_study`` plans from the forecast with its releases
-    filled from the bundle and the context's two templates, built for the
-    variant's family; a forecast that states its releases is planned from as
-    it is."""
-    bundle = _epoch_bundle(tmp_path / "source")
-    template = data_path("capability", "public-frontier-forecast-template.json")
-    assumptions = STUDY / "public-assembly-assumptions.json"
-    respondents = contextual_instrument().respondents
-    filled = prepare_public_forecast_file(
-        source_bundle=bundle, template=template, output=tmp_path / "forecast.json"
-    )
-    assert filled.releases
-    templates = public_study_templates(
-        json.loads((STUDY / "context.json").read_bytes()),
-        forecast=filled,
-        source_bundle=bundle,
-        respondents=respondents,
-        scenario_ids=(SOFTWARE,),
-        variant=variant,
-    )
-    scales = templates["public"].path_linked_exposure
-    assert scales is not None
-    assert (None if scales.variant is None else scales.variant.variant_id) == exposure
-    assert templates["public"].safeguard_level == safeguard
-    for status, instrument in templates.items():
-        (tmp_path / f"{status}.json").write_text(instrument.model_dump_json())
-    write_public_frontier_study(
-        forecast_path=tmp_path / "forecast.json",
-        public_instrument=tmp_path / "public.json",
-        not_yet_public_instrument=tmp_path / "not_yet_public.json",
-        assumptions_path=assumptions,
-        output=tmp_path / "expected",
-        nodes=5,
-    )
-    for name, forecast in (
-        ("filled", template),
-        ("as-it-is", tmp_path / "forecast.json"),
-    ):
-        summary = plan_public_frontier_study(
-            source_bundle=bundle,
-            forecast_path=forecast,
-            context_path=STUDY / "context.json",
-            respondents=respondents,
-            scenario_ids=(SOFTWARE,),
-            variant=variant,
-            assumptions_path=assumptions,
-            nodes=5,
-            output=tmp_path / name,
-        )
-        assert summary["trajectory_nodes"] == 6
-        assert _files(tmp_path / name) == _files(tmp_path / "expected")
-    assert {path.name for path in tmp_path.iterdir()} == {
-        *("source", "forecast.json", "public.json", "not_yet_public.json"),
-        *("expected", "filled", "as-it-is"),
+        "source",
+        "steps",
+        "expected",
+        "study",
     }
 
 

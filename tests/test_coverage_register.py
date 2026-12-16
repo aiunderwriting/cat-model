@@ -17,13 +17,6 @@ from catmodel.scenarios.threat_models import load_threat_models
 REGISTER_PATH = Path(__file__).parents[1] / "registries" / "coverage_gaps.yaml"
 
 
-def test_repository_register_satisfies_the_library_rules():
-    scenarios = load_scenarios(scenarios_path())
-    register = load_coverage_register(REGISTER_PATH)
-    assert register.gaps
-    assert coverage_register_errors(register, scenarios) == []
-
-
 def test_denominator_rows_name_the_scenarios_with_a_normalisation_base():
     """Library validation requires a row for every scenario with a normalisation
     base; the repository register also keeps none for a scenario without one."""

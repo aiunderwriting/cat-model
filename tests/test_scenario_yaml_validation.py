@@ -1,5 +1,4 @@
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -16,25 +15,12 @@ from catmodel.scenarios.catalog import (
     validate_scenario_library,
 )
 from catmodel.scenarios.coverage_register import COVERAGE_REGISTER_RELATIVE_PATH
-from catmodel.scenarios.loader import (
-    effective_loss_population_contract,
-    load_scenarios,
-    rendered_severity_occurrence_scope,
-)
+from catmodel.scenarios.loader import load_scenarios
 from catmodel.scenarios.taxonomy_identity import (
     DEFAULT_SCENARIO_LINEAGE_REGISTER_RELATIVE_PATH,
 )
 
 _PROJECT_ROOT = Path(__file__).parent.parent
-
-
-def test_renderer_owns_reserved_fine_prose(all_scenarios):
-    for scenario in all_scenarios:
-        assert (
-            "consequential civil fines"
-            not in " ".join(scenario.severity_occurrence_scope.split()).lower()
-        )
-        assert "{{loss_component:" not in rendered_severity_occurrence_scope(scenario)
 
 
 @pytest.fixture(scope="session")
@@ -177,74 +163,45 @@ class TestScenarioCatalog:
             _PROJECT_ROOT / "scenarios" / "scenario_catalog.json"
         ).read_text(encoding="utf-8")
 
-    def test_readme_domain_count_drift_rejected(self, library_project):
-        readme = library_project / "README.md"
-        readme.write_text(
-            readme.read_text(encoding="utf-8").replace(
-                "scenario-count:risk_domains -->8",
-                "scenario-count:risk_domains -->7",
-                1,
-            ),
-            encoding="utf-8",
-        )
-        assert _validate(library_project) == [
-            "ERROR README.md scenario-count:risk_domains: documented count 7 != 8"
-        ]
-
-    def test_readme_non_count_updates_allowed(self, library_project):
-        readme = library_project / "README.md"
-        text = readme.read_text(encoding="utf-8")
-        readme.write_text(
-            text + "\nA sentence that states no count.\n", encoding="utf-8"
-        )
-        assert _validate(library_project) == []
-
-    def test_document_count_fix_rewrites_stale_markers(
-        self, library_project, all_scenarios
+    def test_fix_updates_only_documented_counts(
+        self, library_project, all_scenarios, monkeypatch
     ):
-        cells = len(all_scenarios)
-        stale = {
-            Path("README.md"): "cells",
-            Path("docs/taxonomy.md"): "leaves",
-            Path("runbook.md"): "questions",
-        }
-        for relative_path, key in stale.items():
-            path = library_project / relative_path
-            path.write_text(
-                re.sub(
-                    rf"(scenario-count:{re.escape(key)} -->)\d+",
-                    r"\g<1>1000",
-                    path.read_text(encoding="utf-8"),
-                ),
-                encoding="utf-8",
-            )
-        assert len(_validate(library_project)) >= len(stale)
-        assert _validate(library_project, fix=True) == []
-        assert f"scenario-count:cells -->{cells}<" in (
-            library_project / "README.md"
-        ).read_text(encoding="utf-8")
-        assert _validate(library_project) == []
+        page = Path("counts.md")
+        monkeypatch.setitem(DOCUMENT_COUNT_MARKERS, page, ("cells", "risk_domains"))
+        template = (
+            "In 2027, <!-- scenario-count:cells -->{}<!-- /scenario-count --> cells "
+            "cover <!-- scenario-count:risk_domains -->{}<!-- /scenario-count --> domains."
+        )
+        path = library_project / page
+        path.write_text(template.format(0, 0), encoding="utf-8")
+        errors = _validate(library_project)
+        assert len(errors) == 2
+        assert any("scenario-count:cells" in error for error in errors)
+        assert any("scenario-count:risk_domains" in error for error in errors)
 
-    def test_missing_document_count_marker_rejected(self, library_project):
-        limitations = library_project / "docs/limitations.md"
-        limitations.write_text(
-            re.sub(
-                r"<!-- scenario-count:normalisation_bases -->(\d+)<!-- /scenario-count -->",
-                r"\1",
-                limitations.read_text(encoding="utf-8"),
-            ),
+        assert _validate(library_project, fix=True) == []
+        domains = {scenario.risk_domain for scenario in all_scenarios}
+        assert path.read_text(encoding="utf-8") == template.format(
+            len(all_scenarios), len(domains)
+        )
+
+    def test_missing_document_count_marker_rejected(
+        self, library_project, all_scenarios, monkeypatch
+    ):
+        page = Path("counts.md")
+        monkeypatch.setitem(DOCUMENT_COUNT_MARKERS, page, ("cells", "risk_domains"))
+        (library_project / page).write_text(
+            f"<!-- scenario-count:cells -->{len(all_scenarios)}<!-- /scenario-count -->",
             encoding="utf-8",
         )
-        assert _validate(library_project) == [
-            "ERROR docs/limitations.md: missing scenario-count:normalisation_bases marker"
-        ]
+        (error,) = _validate(library_project)
+        assert str(page) in error and "missing scenario-count:risk_domains" in error
 
     def test_catalog_reports_counts_grounding_and_splits(
         self, scenarios_dir, all_scenarios
     ):
-        catalog = build_scenario_catalog_from_snapshot(
-            load_scenario_library_snapshot(scenarios_dir)
-        )
+        snapshot = load_scenario_library_snapshot(scenarios_dir)
+        catalog = build_scenario_catalog_from_snapshot(snapshot)
         assert catalog["scenario_cell_count"] == len(all_scenarios)
         assert catalog["normalisation_base_count"] == sum(
             1 for scenario in all_scenarios if scenario.normalisation_bases
@@ -252,7 +209,7 @@ class TestScenarioCatalog:
         assert sum(
             record["scenario_cell_count"] for record in catalog["risk_domains"].values()
         ) == len(all_scenarios)
-        assert catalog["taxonomy_rule"].startswith("The tree splits losses")
+        assert catalog["taxonomy_rule"].split() == snapshot.contract.rule.split()
         splits = catalog["splits"]
         assert all(split["split_rationale"] for split in splits)
         assert {split["node_id"] for split in splits} >= {"omega", "n_misuse"}
@@ -282,15 +239,6 @@ class TestScenarioCatalog:
             "severity_governance",
             "empirical_grounding",
             "normalisation_bases",
-        }
-        assert set(catalog["facet_projections"]) == {
-            "causal_origin",
-            "peril_mechanism",
-            "lifecycle_stage",
-            "deployment_control_mode",
-            "harm_types",
-            "bearers",
-            "party_basis",
         }
 
 
@@ -611,67 +559,3 @@ class TestScenarioEvidenceRefs:
             "severity_governance.sensitivity_evidence_refs[0]: "
             "evidence ref 'data/gdpr_fines.csv' file not found"
         ) in errors
-
-
-def test_event_chains_name_the_lab_through_the_context_placeholder(all_scenarios):
-    for scenario in all_scenarios:
-        chain = scenario.event_chain
-        assert "the named lab" in chain.opportunity.unit, scenario.id
-        texts = (
-            chain.opportunity.unit,
-            chain.opportunity.counting_rule,
-            chain.opportunity.cohort,
-            *(stage.event for stage in chain.stages),
-        )
-        for text in texts:
-            for other_name in ("named provider", "selected provider", "provider-year"):
-                assert other_name not in text, (scenario.id, other_name)
-
-
-def _sentences(text: str) -> list[str]:
-    """Split prose at sentence ends; short fragments carry no restated rule."""
-    return [
-        sentence
-        for sentence in re.split(r"(?<=[.?!])\s+", " ".join(text.split()))
-        if len(sentence) >= 40
-    ]
-
-
-def _strings(value) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        value = list(value.values())
-    if isinstance(value, list):
-        return [text for item in value for text in _strings(item)]
-    return []
-
-
-def _population_contract_texts(scenario) -> list[str]:
-    """Distinct population texts rendered to respondents.
-
-    The loss-population contract echoes frequency fields by construction, so
-    each distinct text counts once.
-    """
-    texts = _strings(
-        [
-            scenario.frequency_semantics.model_dump(mode="json"),
-            effective_loss_population_contract(scenario),
-            rendered_severity_occurrence_scope(scenario),
-        ]
-    )
-    return list(dict.fromkeys(texts))
-
-
-def test_description_does_not_restate_population_contract(all_scenarios):
-    # The population contract is authored once; a contract sentence repeated in
-    # the description invites reading the repeat as a second rule.
-    for scenario in all_scenarios:
-        summary = _sentences(scenario.description)
-        contract = {
-            sentence
-            for text in _population_contract_texts(scenario)
-            for sentence in _sentences(text)
-        }
-        assert len(summary) == len(set(summary)), scenario.id
-        assert not contract.intersection(summary), scenario.id

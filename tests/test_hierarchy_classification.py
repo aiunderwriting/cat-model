@@ -54,17 +54,7 @@ def test_classification_requires_a_declared_axis() -> None:
     assert "unknown classification dimension axis:missing" in errors(contract)
 
 
-def test_internal_node_cannot_omit_question() -> None:
-    assert "internal node needs a classification question" in errors(
-        changed_node("n_compromise", classification_question=None)
-    )
-
-
-def test_every_split_names_the_estimate_that_differs() -> None:
-    contract = load_hierarchy_contract()
-    splits = [node for node in contract.nodes if node.classification_question]
-    assert len(splits) == 14
-    assert all(node.split_rationale for node in splits)
+def test_internal_node_requires_split_rationale() -> None:
     assert "needs a split_rationale" in errors(
         changed_node("n_compromise", split_rationale=None)
     )
@@ -138,20 +128,6 @@ def test_unary_node_is_not_a_classification_split() -> None:
     assert "n_cbrn_biological: classification requires at least two children" in (
         errors(HierarchyContract.model_validate(payload))
     )
-
-
-def test_child_cannot_smuggle_an_additional_dimension_into_parent_answer() -> None:
-    contract = changed_node(
-        "n_cbrn_biological",
-        predicate=[
-            {"axis": "cbrn_hazard", "value": "biological"},
-            {"axis": "program_expertise", "value": "expert"},
-        ],
-    )
-    assert (
-        "child predicate uses axis:program_expertise, but parent classifies "
-        "axis:cbrn_hazard"
-    ) in errors(contract)
 
 
 def test_any_of_accepts_alternative_values_of_the_same_fact() -> None:

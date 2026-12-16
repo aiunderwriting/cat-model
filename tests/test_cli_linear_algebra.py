@@ -95,7 +95,6 @@ def test_the_thread_setting_is_importable_without_the_cli_or_numpy():
     [
         "backtest_public_frontier",
         "conditioning_pilot",
-        "run_hypothetical_lab_study",
         "respondent_calibration",
     ],
 )

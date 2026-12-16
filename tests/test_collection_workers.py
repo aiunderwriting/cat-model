@@ -16,6 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import litellm
 import pytest
@@ -181,40 +182,32 @@ async def test_turns_let_the_event_loop_run_between_requests():
     assert iterations >= 50
 
 
-async def test_a_held_event_loop_is_reported(monkeypatch):
-    monkeypatch.setattr(collection_scheduler, "LOOP_LATE_SECONDS", 0.05)
-    with structlog.testing.capture_logs() as logs:
-        watch = asyncio.ensure_future(watch_event_loop(interval=0.01))
-        await asyncio.sleep(0.05)
-        assert logs == []
-        time.sleep(0.2)
-        await asyncio.sleep(0.05)
-        watch.cancel()
-    assert [row["late_checks"] for row in logs] == [1]
-    assert logs[0]["event"].startswith("event loop late") and logs[0]["worst_s"] >= 0.1
+async def test_watch_distinguishes_a_busy_core_from_a_late_timer(monkeypatch):
+    # (wall time, process time) after an idle minute, two minutes at 90%
+    # of a core, then a timer that fires eight seconds late.
+    samples = iter([(60, 0), (120, 54), (180, 108), (248, 108)])
+    wall = cpu = 0
 
+    async def advance(interval):
+        nonlocal wall, cpu
+        try:
+            wall, cpu = next(samples)
+        except StopIteration:
+            raise asyncio.CancelledError from None
 
-async def test_a_process_at_the_limit_of_its_core_is_reported(monkeypatch):
-    monkeypatch.setattr(collection_scheduler, "LOOP_REPORT_SECONDS", 0.1)
-    # A fifth of a core, so that a loaded test machine still shows it.
-    monkeypatch.setattr(collection_scheduler, "BUSY_SHARE", 0.2)
-    with structlog.testing.capture_logs() as logs:
-        watch = asyncio.ensure_future(watch_event_loop(interval=0.01))
-        # Idle, the process is not reported.
-        await asyncio.sleep(0.3)
-        assert logs == []
-        # Working without holding the loop, it is.
-        until = time.monotonic() + 0.4
-        while time.monotonic() < until:
-            sum(range(1000))
-            await asyncio.sleep(0)
-        watch.cancel()
-    assert logs and all(
-        row["event"].startswith("collector bound by its CPU core") for row in logs
-    )
-    assert logs[0]["cpu_share"] >= 0.2
-    # No two reports are the same warning, which the log would write once.
-    assert len({row["elapsed_s"] for row in logs}) == len(logs) > 1
+    clock = SimpleNamespace(time=lambda: wall, process_time=lambda: cpu)
+    timers = SimpleNamespace(get_running_loop=lambda: clock, sleep=advance)
+    monkeypatch.setattr(collection_scheduler, "time", clock)
+    monkeypatch.setattr(collection_scheduler, "asyncio", timers)
+    with (
+        structlog.testing.capture_logs() as logs,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await watch_event_loop(interval=60)
+
+    assert [entry["elapsed_s"] for entry in logs] == [120, 180, 248]
+    assert [entry["cpu_share"] for entry in logs[:2]] == [0.9, 0.9]
+    assert (logs[2]["late_checks"], logs[2]["worst_s"]) == (1, 8)
 
 
 def test_collectors_freeze_what_one_process_freezes(tmp_path, monkeypatch):

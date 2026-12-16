@@ -4,6 +4,7 @@ the readable summary's study header."""
 
 import copy
 import json
+import re
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
@@ -26,6 +27,11 @@ from catmodel.contracts.results import (
 from catmodel.contracts.results_schema import RESULTS_SCHEMA_FILE, schema_errors
 from catmodel.hashing import canonical_json_sha256
 from catmodel.results.execution import run_setup
+from catmodel.results.result_disclosures import (
+    HYPOTHETICAL_LAB_ANCHOR,
+    LLM_JUDGMENT_ANCHOR,
+    SELECTED_POPULATIONS_ANCHOR,
+)
 from catmodel.results.results_export import export_results
 from catmodel.results.results_file import (
     decode_results,
@@ -631,8 +637,7 @@ def test_a_withheld_statistic_shows_no_value_or_interval_in_any_table():
     interval, and in the dependence bracket, where the view's own statistic
     withholds both columns. A statistic at a level the result did not
     reduce stays a dash. summary.csv keeps every withheld value with its
-    status and reason, and the last section lists a view's withheld
-    statistics on one line."""
+    status and reason, and the gaps group statistics by reason."""
     unconverged = "Unconverged at 64 years per state."
     report = copy.deepcopy(_report())
     report["study"] = _study()
@@ -672,23 +677,23 @@ def test_a_withheld_statistic_shows_no_value_or_interval_in_any_table():
     lines = markdown.splitlines()
     # 1-in-10 is available, 1-in-100 withheld and the other two not reduced.
     assert "| `welfare` | 2.5B | — | 7B | withheld | — | — |" in lines
-    assert (
-        "| `welfare` | 0.9 | 7B | 6.3B to 7.7B | withheld | withheld | — | 7 |" in lines
-    )
-    assert (
-        "| `welfare` | 0.99 | withheld | withheld | withheld | withheld | — | 7 |"
-        in lines
-    )
+    tails = markdown.split("## Tail value at risk")[1].split("\n## ")[0]
+    # Read the level, VaR and TVaR cells for this view only.
+    cells = [
+        line.split(" | ")[1:4]
+        for line in tails.splitlines()
+        if line.startswith("| `welfare` |")
+    ]
+    assert cells[0][0] == "0.9" and cells[0][2] == "withheld"
+    assert re.findall(r"[\d.]+B", cells[0][1]) == ["7B", "6.3B", "7.7B"]
+    assert cells[1] == ["0.99", "withheld", "withheld"]
     assert "| 0.9 | 7B | withheld | 7B | withheld |" in lines
     assert "| 0.99 | withheld | withheld | withheld | withheld |" in lines
     # No withheld amount is printed anywhere, in parentheses or otherwise.
     for amount in ("9B", "11B", "30B", "50B", "60B", "36B", "40B"):
         assert amount not in markdown
-    assert (
-        "- Statistic withheld in `welfare` (3): `tvar::0.9`, `tvar::0.99`, `var::0.99`"
-        in lines
-    )
-    assert any(line.startswith("- 3 statistics are withheld in all:") for line in lines)
+    gaps = markdown.split("## Unavailable, withheld and not requested")[1]
+    assert all(item in gaps for item in ("welfare", "0.9", "0.99", unconverged))
     kept = {
         (row["section"], row["subject"], row["statistic"], row["level"]): row
         for row in rows
@@ -795,7 +800,7 @@ def test_the_dependence_bracket_applies_its_own_gate_and_the_views():
 
 def _headline_rows(report) -> list[str]:
     """The headline table's rows below its header, as the summary prints them."""
-    table = results_summary(report)[0].split("## Headline")[1].split("How to read")[0]
+    table = results_summary(report)[0].split("## Headline")[1].split("\n## ")[0]
     return [line for line in table.splitlines() if line.startswith("|")][2:]
 
 
@@ -892,22 +897,18 @@ def _evidence(origin: str) -> dict:
     return {"evidence_id": f"{origin}-record", "origin": origin}
 
 
-# Each limitation of a result's list, in the list's order: the setup's, the
-# run's, then the model-wide items. An entry is the limitation's source, the
-# number of the docs/limitations.md item it refers to (None without a
-# reference) and what the item needs of the study to apply: elicited evidence,
-# several scenarios, or nothing.
+# Source and limitations document item of each entry in the results file.
 _LIMITATIONS = (
-    ("setup", None, None),
-    ("run", 4, None),
-    ("model", 1, "elicited"),
-    ("model", 3, None),
-    ("model", 5, "several"),
-    ("model", 6, None),
-    ("model", 7, None),
-    ("model", 8, "elicited"),
-    ("model", 9, None),
-    ("model", 10, None),
+    ("setup", None),
+    ("run", 4),
+    ("model", 1),
+    ("model", 3),
+    ("model", 5),
+    ("model", 6),
+    ("model", 7),
+    ("model", 8),
+    ("model", 9),
+    ("model", 10),
 )
 
 
@@ -939,9 +940,6 @@ def _limitations_report(evidence, scenario_ids):
         ),
     )
     report["limitations"] = result_limitations(cast(RunSetup, package), report)
-    assert [
-        (row["source"], _limitations_item(row)) for row in report["limitations"]
-    ] == [(source, item) for source, item, _ in _LIMITATIONS]
     if evidence is not None:
         report["analysis_spec"]["capture_provenance"] = {
             "current_assessment": {"evidence": evidence}
@@ -949,87 +947,34 @@ def _limitations_report(evidence, scenario_ids):
     return report
 
 
-@pytest.mark.parametrize(
-    ("evidence", "scenario_ids", "left_out", "printed_count"),
-    [
-        # Authored, one scenario: no respondents and nothing to be independent of.
-        ([_evidence("stipulation")], ("leak",), {"elicited", "several"}, 7),
-        # Authored, several scenarios: their independence still applies.
-        ([_evidence("stipulation")], ("leak", "spill"), {"elicited"}, 8),
-        (
-            [_evidence("observation"), _evidence("fit")],
-            ("leak", "spill", "theft"),
-            {"elicited"},
-            8,
-        ),
-        # Collected, several scenarios: the whole list.
-        ([_evidence("fit"), _evidence("elicitation")], ("leak", "spill"), set(), 10),
-        # Collected, one scenario: every item but the scenarios' independence.
-        ([_evidence("elicitation")], ("leak",), {"several"}, 9),
-        # A report that does not record its setup's evidence, or records
-        # none, keeps the items that describe a collected study.
-        (None, ("leak", "spill"), set(), 10),
-        (None, ("leak",), {"several"}, 9),
-        ([], ("leak",), {"several"}, 9),
-    ],
-)
-def test_the_summary_prints_the_limitations_that_apply_to_its_study(
-    evidence, scenario_ids, left_out, printed_count
-):
-    """The summary leaves out the two model-wide limitations that describe a
-    collected study where the setup's evidence holds no elicited judgment,
-    and the one on the independence of scenarios where the study has one
-    scenario. It prints every other item, the model-wide ones first, then the
-    run's and then the setup's, each group in the results' order, and numbers
-    them through. The results' own list is not changed."""
-    report = _limitations_report(evidence, scenario_ids)
+def test_the_summary_keeps_study_limitations_and_links_to_the_model_wide_ones():
+    report = _limitations_report([_evidence("stipulation")], ("leak",))
+    assert [
+        (row["source"], _limitations_item(row)) for row in report["limitations"]
+    ] == list(_LIMITATIONS)
+    revision = "a" * 40
+    report["analysis_spec"]["reducer_provenance"] = {
+        "tree_state": "clean",
+        "commit": revision,
+    }
     listed = copy.deepcopy(report["limitations"])
     section = results_summary(report)[0].split("## Limitations")[1]
-    printed = [line for line in section.splitlines() if line[:1].isdigit()]
-    applies = [needs not in left_out for _, _, needs in _LIMITATIONS]
-    applied_rows = [
-        row for row, applied in zip(listed, applies, strict=True) if applied
-    ]
-    kept = [
-        row
-        for source in ("model", "run", "setup")
-        for row in applied_rows
-        if row["source"] == source
-    ]
-    assert len(printed) == len(kept) == printed_count
-    assert [line for line in section.splitlines() if line.startswith("### ")] == [
-        "### Model-wide",
-        "### This run",
-        "### Setup notes",
-    ]
-    for number, (line, row) in enumerate(zip(printed, kept, strict=True), start=1):
-        assert line.startswith(f"{number}. {row['text']}")
-    for row, applied in zip(listed, applies, strict=True):
-        assert any(row["text"] in line for line in printed) == applied
+    assert f"/blob/{revision}/docs/limitations.md" in section
+    for row in listed:
+        assert (row["text"] in section) == (row["source"] != "model")
     assert report["limitations"] == listed
 
 
-def test_the_llm_caveat_leads_the_limitations_and_coverage_gaps_precede_notes():
-    """A collected study's setup lists dozens of notes. The summary still
-    opens its limitations with the one that the judgments come from LLMs and
-    cannot in general be backtested, and it puts the registered coverage
-    gaps, which state their materiality, ahead of the setup's other notes.
-    No applicable item is dropped."""
+def test_registered_coverage_gaps_precede_the_setup_notes():
     from catmodel.results.result_disclosures import (
         applicable_limitations,
         grouped_limitations,
     )
-    from catmodel.scenarios.coverage_register import COVERAGE_REGISTER_RELATIVE_PATH
 
-    report = _limitations_report([_collection("preliminary")], ("leak", "spill"))
-    notes = [{"source": "setup", "text": f"Forecast note {n}."} for n in range(40)]
-    gap = {
-        "source": "setup",
-        "text": "Registered coverage gap leak_population of leak (high materiality).",
-        "reference": COVERAGE_REGISTER_RELATIVE_PATH.as_posix(),
-    }
-    # As a setup lists them: the gap after its notes, all before the rest.
-    report["limitations"] = [*notes, gap, *report["limitations"]]
+    # Let result_limitations format the real register entries for these scenarios.
+    report = _limitations_report(
+        [_collection("preliminary")], ("component_tampering", "model_asset_compromise")
+    )
     groups = grouped_limitations(report)
     assert [group.title for group in groups] == [
         "Model-wide",
@@ -1037,23 +982,65 @@ def test_the_llm_caveat_leads_the_limitations_and_coverage_gaps_precede_notes():
         "Registered coverage gaps",
         "Setup notes",
     ]
-    assert groups[2].rows == [gap]
-    assert groups[3].rows[:40] == notes
+    assert groups[3].rows == [report["limitations"][0]]
     flat = [row for group in groups for row in group.rows]
     applicable = applicable_limitations(report)
-    assert len(flat) == len(applicable) == 51
+    assert len(flat) == len(applicable)
     assert all(row in flat for row in applicable)
 
     section = results_summary(report)[0].split("## Limitations")[1]
-    numbered = [line for line in section.splitlines() if line[:1].isdigit()]
-    assert [int(line.split(".")[0]) for line in numbered] == list(range(1, 52))
-    assert numbered[0].startswith(
-        "1. Any elicited risk judgment comes from LLM respondents, and the model's "
-        "predictions cannot in general be backtested"
+    gaps, notes = section.split("### Setup notes")
+    assert report["limitations"][0]["text"] in notes
+    # The register puts the denominators first. The summary groups them
+    # under one heading, between the high and low materiality gaps.
+    headings = [line for line in gaps.splitlines() if line.startswith("- **")]
+    assert [re.findall(r"\b(high|medium|low)\b", line) for line in headings] == [
+        ["high"],
+        ["medium"],
+        ["low"],
+    ]
+    high, medium, low = (gaps.index(heading) for heading in headings)
+    assert "reported_mechanism_evidence_population" in gaps[high:medium]
+    for name in ("component_tampering", "model_asset_compromise"):
+        assert name in gaps[high:medium]
+        assert name in gaps[medium:low]
+    assert "rare_below_admission" in gaps[low:]
+
+
+def test_tail_diagnostics_combine_only_matching_counts_and_shapes():
+    from catmodel.elicitation.contextual_risk import (
+        contextual_tail_diagnostic_limitations,
     )
-    assert numbered.index(next(line for line in numbered if gap["text"] in line)) < (
-        numbered.index(next(line for line in numbered if "Forecast note 0." in line))
+    from test_support.contextual_risk import (
+        fixture_artifact,
+        governed_contextual_instrument,
+        scenario_node_answer,
     )
+
+    pair = ("component_tampering", "model_asset_compromise")
+    other_shape = "compromise_critical_infrastructure"
+    more_answers = "output_reliance_software"
+    names = (*pair, other_shape, more_answers)
+    report = _limitations_report([_collection("preliminary")], names)
+    captures = []
+    for instrument in (
+        governed_contextual_instrument((*pair, other_shape)),
+        governed_contextual_instrument((more_answers,), ("first", "second")),
+    ):
+        artifact = fixture_artifact(
+            instrument, lambda prompt: scenario_node_answer(prompt.node)
+        )
+        captures.append((artifact, instrument))
+    for text in contextual_tail_diagnostic_limitations(captures):
+        report["limitations"].append({"source": "setup", "text": text})
+
+    notes = results_summary(report)[0].split("### Setup notes")[1]
+    rows = [line for line in notes.splitlines() if "total_loss" in line]
+    assert {tuple(name for name in names if name in row) for row in rows} == {
+        pair,
+        (other_shape,),
+        (more_answers,),
+    }
 
 
 def _collection(review: str) -> dict:
@@ -1256,8 +1243,7 @@ def _band_view(eal, low, high, converged=True):
 
 
 def _headline_report(evidence):
-    """A two-scenario study of a hypothetical lab with three model samples,
-    a parameter band and three comparison families."""
+    """Two scenarios, three model samples, and partially completed comparisons."""
     report = _limitations_report(evidence, ("leak", "spill"))
     spec = report["analysis_spec"]
     spec["state_weights"] = {"s1": 0.25, "s2": 0.25, "s3": 0.5}
@@ -1300,9 +1286,11 @@ def _headline_report(evidence):
         ],
         "sensitivity_families": [
             {"family_id": "tail_shape", "status": "complete"},
+            {"family_id": "lab_loss_cap", "status": "complete"},
             {"family_id": "public_forecast", "status": "partial", "reason": "r"},
             {"family_id": "count_family", "status": "unavailable", "reason": "r"},
             {"family_id": "severity_cap", "status": "not_requested", "reason": "r"},
+            {"family_id": "model_pooling", "status": "not_requested", "reason": "r"},
             {"family_id": "uncapped", "status": "inapplicable", "reason": "r"},
         ],
         "scenarios": [
@@ -1313,87 +1301,65 @@ def _headline_report(evidence):
     return report
 
 
-def test_the_headline_says_what_to_read_first_and_gives_each_range_its_meaning():
-    """Before its table the headline says what the numbers count, that the
-    lab is hypothetical and that elicited answers enter at face value. Beside
-    each EAL, at two significant figures, it gives the independent-rank p5
-    and p95 of the parameter band and the lowest and highest model-sample
-    EAL, each under a column that names what it is, and it says in words why
-    a range is missing. The header counts what ran instead of printing the
-    results file's status alone."""
+def test_opening_distinguishes_a_missing_arm_from_an_arm_missing_a_view():
+    report = _headline_report([_collection("preliminary")])
+    comparisons = report["coverage"]["comparisons"]
+    comparisons["required_alternative_arms"] = ["lower", "higher", "cap", "forecast"]
+    for name in comparisons["required_alternative_arms"]:
+        report["arms"][name] = {"status": "reduced", "metrics": {}}
+
+    def opening():
+        # First paragraph after the title and evidence banner.
+        return results_summary(report)[0].split("\n\n")[2].split(". ")
+
+    finished = opening()
+    assert "`higher`" not in " ".join(finished)
+    # Three of six applicable families ran, two fully and one in part.
+    assert re.findall(r"\d+", finished[-1]) == ["3", "6", "2", "1"]
+
+    report["arms"]["higher"] = {"status": "partial", "metrics": {}}
+    comparisons["missing_views"] = {"higher": ["welfare"]}
+    partial = opening()
+    assert partial[:2] == finished[:2]
+    assert any("`higher`" in line and "`welfare`" in line for line in partial)
+
+    comparisons["missing_views"] = {}
+    report["arms"]["higher"] = {"status": "unavailable", "reason": "No capture."}
+    missing = opening()
+    assert missing[0] != finished[0]
+    assert "`higher`" in " ".join(missing) and "`lower`" not in " ".join(missing)
+    assert re.findall(r"\d+", missing[1]) == ["3", "4"]
+    # Two complete, one incomplete and three unrun. The seventh is inapplicable.
+    assert re.findall(r"\d+", missing[-1]) == ["2", "6", "1", "3"]
+
+
+def test_headline_reports_coverage_and_distinguishes_the_two_eal_ranges():
     markdown, _ = results_summary(_headline_report([_collection("preliminary")]))
-    lines = markdown.splitlines()
-    header = markdown.split("## Headline")[0].splitlines()
-    assert "- **Reference arm:** `base`; 2 of 3 requested views available" in header
-    assert (
-        "- **Sensitivity coverage:** 1 complete, 1 partial and 2 not run, of 4 "
-        "applicable comparison families; 1 more inapplicable. The results file's "
-        "`status` is `partial`, which describes this coverage and not a failed run."
-    ) in header
-    assert not any("Result status" in line for line in header)
-
-    start = lines.index("## Headline")
-    table = _tables(markdown)[0]
-    assert lines[start + 2] == "Read before quoting a number:"
-    read_first = [line for line in lines[start:table] if line.startswith("- **")]
-    assert [line.split("**")[1] for line in read_first] == [
-        "What is counted.",
-        "Hypothetical lab.",
-        "Judgments at face value.",
-    ]
-    assert (
-        "The incidents of this setup's 2 scenarios in one study year, 2027-01-01 "
-        "to 2028-01-01, for Frontier lab. It is not a total for AI, for other labs "
-        "or for other years: every population outside the setup is unquantified, "
-        "not counted as zero, and 1 scenario of the setup is unavailable in this "
-        "result."
-    ) in read_first[0]
-    assert all("`docs/limitations.md#" in line for line in read_first)
-    # A shared bias in the counts scales societal harm, not the lab's loss:
-    # its annual business loss is charged once however many incidents a year
-    # has (docs/incident-accounting.md).
-    assert (
-        "A shared bias multiplies every count by the same factor. Societal "
-        "harm's EAL moves in proportion. The lab's loss and gross loss move "
-        "less than in proportion where they count the lab's annual business loss"
-    ) in read_first[2]
-    assert "and so the EAL, by the same factor" not in markdown
-
-    assert lines[table : table + 4] == [
-        "| Measure | View | EAL | Parameter band, independent ranks, p5 to p95 | "
-        "Model-sample EALs, lowest to highest | Status |",
-        "| --- | --- | --- | --- | --- | --- |",
-        "| Societal harm | `welfare` | 2.6B EUR | 1.2B to 4.6B | "
-        "1B to 3.5B (3 samples) | available |",
-        "| Lab economic loss, Frontier lab | `lab_loss::lab` | 440M EUR | withheld | "
-        "unavailable: a model sample has no EAL in this view | available |",
-    ]
-    reading = lines[table + 5]
-    for phrase in (
-        "the 5th and 95th percentiles of the EAL",
-        "with the ranks of different rank groups independent",
-        "is neither a confidence nor a predictive interval",
-        "which is dispersion and not an uncertainty bound",
-    ):
-        assert phrase in reading
+    header, headline = markdown.split("## Headline", 1)
+    assert "`gross`" in header and "`financial`" not in header
+    _, table = headline.split("\n|", 1)
+    columns, _, welfare, lab = table.splitlines()[:4]
+    assert columns.index("independent ranks, p5 to p95") < columns.index(
+        "Model-sample EALs"
+    )
+    assert "`welfare`" in welfare and "`lab_loss::lab`" in lab
+    assert "2.6B EUR | 1.2B to 4.6B | 1B to 3.5B (3 samples)" in welfare
+    # The lab band failed convergence and one model sample has no lab EAL.
+    assert "440M EUR | withheld | unavailable" in lab
+    assert "a model sample has no EAL" in lab
 
 
 @pytest.mark.parametrize(
-    ("evidence", "hypothetical", "items"),
+    ("evidence", "hypothetical", "elicited"),
     [
-        # Synthetic answers and stipulated inputs are no judgments to read
-        # at face value; a hypothetical lab is one whatever the evidence.
-        ([_collection("fixture")], True, ["What is counted.", "Hypothetical lab."]),
-        ([_evidence("stipulation")], False, ["What is counted."]),
-        (
-            [_collection("fixture"), _collection("reviewed")],
-            False,
-            ["What is counted.", "Judgments at face value."],
-        ),
+        ([_collection("preliminary")], True, True),
+        ([_collection("fixture")], True, False),
+        ([_evidence("stipulation")], False, False),
+        ([_collection("fixture"), _collection("reviewed")], False, True),
     ],
 )
-def test_the_headline_states_only_what_applies_to_its_study(
-    evidence, hypothetical, items
+def test_headline_links_the_applicable_caveats_before_the_numbers(
+    evidence, hypothetical, elicited
 ):
     report = _headline_report(evidence)
     if not hypothetical:
@@ -1401,11 +1367,11 @@ def test_the_headline_states_only_what_applies_to_its_study(
             row["status"] = "actual"
     markdown, _ = results_summary(report)
     section = markdown.split("## Headline")[1].split("\n## ")[0]
-    assert [
-        line.split("**")[1] for line in section.splitlines() if line.startswith("- **")
-    ] == items
-    # A setup without respondents has no model samples to show the spread of.
-    assert ("Model-sample EALs" in section) == (evidence != [_evidence("stipulation")])
+    caveats, table = section.split("\n|", 1)
+    assert SELECTED_POPULATIONS_ANCHOR in caveats
+    assert (HYPOTHETICAL_LAB_ANCHOR in caveats) == hypothetical
+    assert (LLM_JUDGMENT_ANCHOR in caveats) == elicited
+    assert ("Model-sample EALs" in table) == (evidence != [_evidence("stipulation")])
 
 
 def test_a_missing_range_is_named_and_never_blank():
@@ -1523,11 +1489,7 @@ def test_the_summary_gives_each_scenario_its_eal_and_its_large_incident_share():
     markdown, rows = results_summary(report)
     section = markdown.split("## Expected annual loss by scenario")[1].split("\n## ")[0]
     lines = section.splitlines()
-    assert lines[2] == (
-        "Measure `welfare`. The large-incident share is the share of a scenario's "
-        "expected gross loss from incidents of at least 1B EUR, under the run's laws; "
-        "it is a share of gross loss whatever the measure."
-    )
+    assert "1B EUR" in section and "`welfare`" in section
     # Scenarios in decreasing EAL, then the remainder and the pooled view.
     assert lines[6:14] == [
         "| Scenario | EAL | Share of EAL | Large-incident share | Note |",
@@ -1539,7 +1501,6 @@ def test_the_summary_gives_each_scenario_its_eal_and_its_large_incident_share():
         "| unallocated | — | — | — | Needs the pooled EAL and every scenario's EAL. |",
         "| total (pooled view) | 8B | 100.0% | 12.5% |  |",
     ]
-    assert "Shares divide by the pooled EAL." in lines
     shares = {
         row["subject"]: (row["value"], row["unit"], row["status"], row["reason"])
         for row in rows

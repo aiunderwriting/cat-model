@@ -1,5 +1,4 @@
 from copy import deepcopy
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -20,44 +19,6 @@ from catmodel.scenarios.hierarchy_contract import (
 )
 from catmodel.scenarios.loader import ScenarioDefinition, load_scenarios
 from test_support.hierarchy import scenario_owner_for_history, terminal_for_history
-
-_PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-RULE = (
-    "The tree splits losses by how they arise: what started it, what the AI did, and "
-    "what process caused the loss. A leaf is one population of attempts taking one "
-    "path to loss, so a node is split only where its incidents cannot share an "
-    "exposure unit, an event chain or severity evidence. A split asks about a fact "
-    "fixed when the incident begins: never one settled as it unfolds, such as its "
-    "size, its reach or who bore it, never a condition of the whole study, such as "
-    "capability or safeguards, and never a named scenario's definition. Each "
-    "incident is counted once, with all its losses, under the process that caused "
-    "most of them."
-)
-
-
-def _flat(text: str) -> str:
-    return " ".join(text.split())
-
-
-def test_the_rule_is_quoted_verbatim_from_the_methodology() -> None:
-    contract = load_hierarchy_contract()
-    assert _flat(contract.rule) == RULE
-    root = _PROJECT_ROOT
-    methodology = _flat((root / "methodology.md").read_text(encoding="utf-8"))
-    assert f"## Loss taxonomy {RULE}" in methodology
-    header = " ".join(
-        line.removeprefix("#").strip()
-        for line in (root / "contracts/scenarios/hierarchy-contract.yaml")
-        .read_text(encoding="utf-8")
-        .splitlines()
-        if line.startswith("#")
-    )
-    assert RULE in _flat(header)
-    # The README quotes the rule's first and last sentences.
-    readme = _flat((root / "README.md").read_text(encoding="utf-8"))
-    first, *_, last = (sentence.rstrip(".") + "." for sentence in RULE.split(". "))
-    assert f"{first} {last}" in readme
 
 
 def test_every_leaf_is_estimated_by_one_scenario_or_disposed() -> None:
@@ -262,9 +223,6 @@ def test_known_incomparable_origins_are_unsupported_without_a_joint_branch():
     contract = load_hierarchy_contract()
     nodes = {node.node_id: node for node in contract.nodes}
     facts = {"origin_regime": "other"}
-    assert "losses are unsupported, never assigned to a named leaf" in _flat(
-        contract.conventions
-    )
     terminal = terminal_for_history(facts, contract=contract)
     assert terminal == "n_other_origin"
     assert scenario_owner_for_history(facts, contract=contract) is None

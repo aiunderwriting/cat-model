@@ -54,6 +54,7 @@ packages = ["src/catmodel"]
 [tool.hatch.build.targets.wheel.force-include]
 "config" = "catmodel/_resources/config"
 "scenarios" = "catmodel/_resources/scenarios"
+"data/capability/public-frontier-forecast-template.json" = "catmodel/_resources/data/capability/public-frontier-forecast-template.json"
 "data/example_model_profiles.yaml" = "catmodel/_resources/data/example_model_profiles.yaml"
 "data/reference" = "catmodel/_resources/data/reference"
 "contracts" = "catmodel/_resources/contracts"
@@ -149,7 +150,7 @@ constraint-dependencies = [
     "aiohttp>=3.14.4",
     "anyio>=4.14.2",
     "certifi>=2026.10.19",
-    "filelock>=4.2.1",
+    "filelock>=4.3.0",
     "fsspec>=2026.6.0",
     "multidict>=6.9.1",
     "soupsieve>=4.0.0",

@@ -658,18 +658,18 @@ def test_a_script_without_an_entry_point_guard_is_told_so(tmp_path):
     assert 'guard its entry point with if __name__ == "__main__":' in result.stderr
 
 
+@pytest.mark.parametrize("resident", [100, None], ids=["measured", "unmeasured"])
 def test_each_round_reserves_its_arrays_and_sizes_workers_from_the_last_peak(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, resident
 ):
     package = _arms_package(tmp_path, _GATE, both_gate=_BOTH_GATE)
     bounds, peaks = [], []
-    bound = execution.memory_bounded_workers
+    pooled = WorkerPool.map
 
     def recorded_bound(workers, per_worker, reserved=0):
         bounds.append((per_worker, reserved))
-        return bound(workers, per_worker, reserved)
-
-    pooled = WorkerPool.map
+        # Run the second round in this process, as when memory is short.
+        return 1 if len(bounds) == 2 else 2
 
     def recorded_map(self, function, tasks, **kwargs):
         result = pooled(self, function, tasks, **kwargs)
@@ -678,6 +678,8 @@ def test_each_round_reserves_its_arrays_and_sizes_workers_from_the_last_peak(
 
     monkeypatch.setattr(execution, "memory_bounded_workers", recorded_bound)
     monkeypatch.setattr(WorkerPool, "map", recorded_map)
+    monkeypatch.setattr(worker_pool, "_resident_bytes", lambda: resident)
+    monkeypatch.setattr(worker_pool, "_peak_bytes", lambda: 150)
     run_setup(
         setup_path=package.root,
         output=tmp_path / "run",
@@ -687,51 +689,16 @@ def test_each_round_reserves_its_arrays_and_sizes_workers_from_the_last_peak(
     # The first round extends three states to 50 years of one view, so this
     # process will hold 3 x 50 floats; its workers are sized by the formula.
     assert bounds[0] == (simulation_worker_bytes(50), 8 * 50 * 3)
-    # The next round's workers are sized at twice the first round's peak.
-    assert peaks[0] is not None and bounds[1] == (2 * peaks[0], 8 * 100 * 3)
-
-
-def test_a_round_run_here_measures_its_tasks_for_the_next(tmp_path, monkeypatch):
-    # Rounds of 50, 100, 200 and more years; the second runs in this
-    # process, as when memory is short, and the third is sized from it.
-    package = _arms_package(tmp_path, _GATE, both_gate=_BOTH_GATE)
-    sizes, peaks = [], []
-    pooled = WorkerPool.map
-
-    def recorded_bound(workers, per_worker, reserved=0):
-        sizes.append(per_worker)
-        return 1 if len(sizes) == 2 else 2
-
-    def recorded_map(self, function, tasks, **kwargs):
-        result = pooled(self, function, tasks, **kwargs)
-        peaks.append(self.peak_task_bytes)
-        return result
-
-    monkeypatch.setattr(execution, "memory_bounded_workers", recorded_bound)
-    monkeypatch.setattr(WorkerPool, "map", recorded_map)
-    run_setup(
-        setup_path=package.root,
-        output=tmp_path / "run",
-        code_commit="fixture",
-        workers=2,
-    )
-    assert len(sizes) >= 3 and None not in peaks
-    # Measured here: what the task raised this process's peak above its
-    # resident memory, plus a worker's own imports.
-    assert peaks[1] >= worker_pool.WORKER_BASE_BYTES
-    assert sizes[1:3] == [2 * peaks[0], 2 * peaks[1]]
-    # Where this process cannot measure, the earlier measurement is scaled.
-    sizes.clear()
-    peaks.clear()
-    monkeypatch.setattr(worker_pool, "_resident_bytes", lambda: None)
-    run_setup(
-        setup_path=package.root,
-        output=tmp_path / "unmeasured",
-        code_commit="fixture",
-        workers=2,
-    )
-    assert peaks[1] is None
-    assert peaks[0] is not None and sizes[1:3] == [2 * peaks[0], 4 * peaks[0]]
+    assert peaks[0] is not None
+    assert bounds[1] == (2 * peaks[0], 8 * 100 * 3)
+    if resident is None:
+        # Without a local measurement, scale the first peak from 50 to 200 years.
+        assert peaks[1] is None
+        assert bounds[2][0] == 4 * peaks[0]
+    else:
+        # Local memory growth plus the worker's imports, doubled for 200 years.
+        assert peaks[1] == worker_pool.WORKER_BASE_BYTES + 50
+        assert bounds[2][0] == 2 * peaks[1]
 
 
 def _callers_handler(signum, frame):

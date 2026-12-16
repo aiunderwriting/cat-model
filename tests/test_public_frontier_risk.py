@@ -15,6 +15,7 @@ from catmodel.contracts.elicitation import Quantiles
 from catmodel.contracts.public_frontier_condition import PublicTrajectoryCondition
 from catmodel.contracts.run_setup import RunSetup
 from catmodel.elicitation.contextual_risk import contextual_prompts
+from catmodel.elicitation.question_text import trajectory_text
 from catmodel.results.execution import run_setup
 from catmodel.setup.contextual_node import ContextualLawUnavailable
 from catmodel.setup.contextual_setup import compile_contextual_setup
@@ -130,36 +131,19 @@ def _compile(inputs=None, setup_id="synthetic-public"):
 
 
 def test_prompt_conditions_on_whole_public_path_without_internal_forecast():
-    instrument = _inputs()[0].instrument
-    text = contextual_prompts(instrument)[0].render()
-    internal = "No path is given for the lab's not-yet-public models"
-    assert internal not in text
-    assert internal in contextual_prompts(_inputs()[1].instrument)[0].render()
-    assert "A publicly available model used inside the lab remains public" in text
-    assert "including its changes within the year" in text
-    assert "date        lab_a  lab_b  frontier" in text
-    assert "general capability" in text
-    assert "lab_annual_business_loss, defined as: " in text
-    assert "lab_compensation, defined as: " in text
-    assert instrument.lab_compensation_definition in text
-    assert instrument.lab_annual_business_loss_definition in text
-    for stale in (
-        "Hold the lab's",
-        '"anchor_score"',
-        '"reference_eci"',
-        '"capability_access"',
-        "exact supplied ECI held constant",
-        "Constant-year answers",
-        "lab_loss_fraction",
-        "lab_costs_complete",
-        "Exact-zero anchors",
-    ):
-        assert stale not in text
-    assert instrument.digest() != _inputs()[2].instrument.digest()
+    public, internal, faster, _ = _inputs()
+    text = contextual_prompts(public.instrument)[0].render()
+    private_text = contextual_prompts(internal.instrument)[0].render()
+    condition = public.instrument.public_trajectory
+    assert condition is not None
+    assert trajectory_text(condition) in text
+    caveat = "No path is given for the lab's not-yet-public models"
+    assert caveat in private_text and caveat not in text
+    assert public.instrument.digest() != faster.instrument.digest()
     with pytest.raises(ValueError, match="public-frontier compiler"):
         compile_contextual_setup(
-            instrument,
-            _inputs()[0].artifact,
+            public.instrument,
+            public.artifact,
             setup_id="invalid",
         )
 
@@ -221,18 +205,11 @@ def test_domain_benchmark_evidence_remains_in_general_conditioned_prompt():
     )
     changed = ContextualRiskInstrument.model_validate(payload)
     prompt = contextual_prompts(changed)[0].render()
-    assert "general capability" in prompt and "cyber or biology" in prompt
-    assert "Benchmark results in the evidence are context" in prompt
-    assert '<excerpt id="synthetic-cyber-benchmark">' in prompt
-    assert '<excerpt id="synthetic-bci-benchmark">' in prompt
-    assert (
-        "Synthetic BCI result retained in its own units as contextual evidence."
-        in prompt
-    )
-    assert "Synthetic cyber benchmark result retained as contextual evidence." in prompt
-    # The benchmarks stay evidence: the trajectory has general-ECI labs only.
-    assert "date        lab_a  lab_b  frontier" in prompt
-    assert '"domain_id": "bio"' not in prompt
+    # Both excerpts remain visible without changing the public trajectory.
+    for card in payload["nodes"][0]["source_cards"]:
+        assert card["text"] in prompt
+    assert instrument.public_trajectory is not None
+    assert trajectory_text(instrument.public_trajectory) in prompt
     assert changed.digest() != instrument.digest()
 
 

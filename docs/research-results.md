@@ -1,45 +1,48 @@
 # Reading and presenting research results
 
-A figure, table or paper reports one recorded result of one setup, with the sensitivities its plan requires, and states its study year, currency, monetary basis, scenarios, reference case and loss view. The [glossary](glossary.md) defines the terms used here.
+Start with [`summary.md`](setup-run-results.md#readable-summary). Check the evidence label, study year, lab, scenarios, currency and valuation basis before reading the dollar amounts. Keep that context and the [status of each statistic](setup-run-results.md#status-and-coverage) with any figure you publish. Stipulated examples and synthetic answers only test the software.
 
 ## What the headline measures
 
-The headline reports societal harm (`welfare`) and each named lab's economic loss (`lab_loss::<lab_id>`). [Incident accounting](incident-accounting.md) defines these and the other views, and the [coverage assessment](taxonomy-coverage.md) lists the harms that stay unquantified.
+**Expected annual loss (EAL)** is the mean across possible years, with no margin for risk. An incident's contribution depends on mean severity, so rare losses can move EAL far above what a typical year costs.
 
-- `welfare` counts losses to theft, fraud and ransom in full, without offsetting the perpetrators' gains. Report `net_resource_cost`, which cancels every transfer on the same incidents, beside it.
-- `gross` is not what any payer pays.
-- Lab and provider views do not add up to the welfare total, and scenario quantiles do not add up to a portfolio quantile.
-- EAL is the expected annual loss under the model's own judgments, with no margin added for risk. A scenario's EAL uses the mean loss per incident of the whole severity law, not its median.
+| Question | Measure |
+| --- | --- |
+| How much monetary harm do the incidents cause? | `welfare` counts resource costs, injury valuations and appropriated assets. It gives no credit for perpetrators' gains. |
+| How much remains after cancelling all transfers? | Show `net_resource_cost` alongside `welfare` to isolate the effect of counting theft, fraud and ransom. |
+| What does the lab bear? | `lab_loss::<lab_id>` includes direct costs, liabilities and lost business before recoveries. It overlaps with societal harm. |
+
+`gross` spans all parties. Use [incident accounting](incident-accounting.md) to identify individual payers. Break down the total using scenario EALs. Scenario medians and other quantiles generally don't add up to the portfolio quantile. Leave [omitted harms](taxonomy-coverage.md) unquantified.
 
 ## Reference, sensitivities and controls
 
-Report the reference from the [standard elicitation and pooling procedure](../methodology.md#pooling-and-parameter-uncertainty), without selecting answers or framings for their dollar amounts.
+Show the [reference case](../methodology.md#pooling-and-parameter-uncertainty) and the comparisons its plan requires, including unavailable ones. Keep the original answer selection and framing regardless of the dollar amounts.
 
-- **EAL parameter band** (`eal_parameter_band`). Label its p5 to p95 range as modeled uncertainty about the EAL; it is not a range of annual losses. A study in which a model does not answer a scenario reports no band for a view that weights the model's samples, and states the reason (`POOL-UNANSWERED-SCENARIOS`). Medians do not add across scenarios, so breakdowns use expected contributions.
-- **Sensitivities.** Show the comparisons the frozen plan requires beside the headline, with unavailable arms visible, and absolute effects where the baseline is zero or tiny. Tornado bars do not add and are not confidence intervals.
-- **Plausibility checks** ([`NUM-PLAUSIBILITY`](../assumptions.md#num-plausibility)). They give each welfare EAL as a share of world output and, for a contextual setup, the expected annual number of incidents of at least USD 1 billion, which a reader can set against the incidents of that size the public record attributes to any one developer's models. Show a flagged figure with the result.
-- **Risk domains by severity tier.** For a contextual setup, [`summary.md`](setup-run-results.md#readable-summary) has a table with one row for each risk domain, such as CBRN weapons or cyber and fraud. A row adds up its scenarios' EALs and the expected annual numbers of incidents of at least USD 1 billion and of at least USD 100 billion that the run's laws imply. The count at USD 100 billion rests on the governed tail shape: no law reads the respondents' stated count at that level.
+- **Sensitivity bars** show separate changes against the reference or a matched control. Don't add them or read them as confidence intervals. Show absolute changes when the baseline is zero or small.
+- **Plausibility flags** identify welfare EALs large relative to world output or unusually frequent billion-dollar incidents. Show [flagged figures](../assumptions.md#num-plausibility) with the result.
+- **Severity tiers** show each domain's EAL and expected annual counts at or above two [loss thresholds](taxonomy.md#severity-tiers). At USD 100 billion the reference uses the assumed tail shape. The stated count at that level enters only the [two-anchor comparison](../methodology.md#conditional-severity).
 
-Fixed-ECI, timing, provider and rank comparisons are statistical diagnostics: they do not establish the causal effect of a deployment, safeguard or mitigation.
-
-The repository ships no interactive view of results. If a presentation adds one, such as a slider over safeguard levels or capability paths, each setting should select an executed case or run the model's calculation again. It should not rescale a stored loss curve.
+These comparisons cannot establish what a deployment change or safeguard would cause. An interactive chart should select an executed case or rerun the calculation. Rescaling a stored curve can misrepresent the change.
 
 ## Curves and uncertainty
 
-VaR, TVaR and the occurrence (OEP) statistics are illustrative. They depend on the governed tail shapes, the caps and the conditional independence of scenarios far more than EAL does ([limitation 3](limitations.md#3-tail-shapes-caps-and-spread-factors-are-judgments), [limitation 5](limitations.md#5-scenarios-are-conditionally-independent)). `summary.md` labels their tables illustrative; keep the label wherever they are shown.
+| Quantity | What varies |
+| --- | --- |
+| Annual loss distribution | Simulated years, including variation in incident counts and losses |
+| EAL parameter band (p5–p95) | Expected loss under different respondents and ranks of their count distributions |
+| Respondent-sampling standard error | Which answers a fresh sample from the same models might give |
+| Numerical interval | Simulation error and any applicable integration allowance |
 
-- A 1-in-N loss is the annual quantile at `1 − 1/N` of the predictive annual law, which mixes the ECI forecast, respondents and parameter ranks.
-- An occurrence curve (OEP) describes the year's largest single loss, which is zero in a year without an incident. State its occurrence scope with it.
-- Exports use strict exceedance, `P(loss > threshold)`, which differs from inclusive exceedance at atoms such as caps.
-- Keep the evidence basis with every figure and table. `summary.md` states it under its title and above each table, and `summary.csv` names it on every row ([readable summary](setup-run-results.md#readable-summary)). A number from a setup whose answers are synthetic, or whose inputs are stipulated, is never shown as a risk estimate.
-- Carry each statistic's status through plotting and rounding: a `withheld` or `unavailable` value stays so. `summary.md` prints neither a withheld value nor its numerical interval; do not quote one from `summary.csv` or the results file as a result.
+The EAL band excludes uncertainty in the assumed tail shape. A view that borrows another model's answers lacks both the band and the respondent-sampling error ([why](../methodology.md#pooling-and-parameter-uncertainty)).
+
+A 1-in-100 loss is the 99th percentile for **one predictive year**. AEP describes total annual loss. OEP describes the largest single occurrence, zero in a year without one. State how the study defines an occurrence. Exports use strict exceedance, `P(loss > threshold)`, which matters when losses can equal the threshold exactly.
+
+Label VaR, TVaR and OEP **illustrative**. They depend heavily on [tail shapes and caps](limitations.md#3-tail-shapes-caps-and-spread-factors-are-judgments) and [dependence between scenarios](limitations.md#5-scenarios-are-conditionally-independent).
 
 ## Capability-conditioned results
 
-A public-study result reports `capability_scenarios` at four paths ([`NUM-CAPABILITY-SCENARIOS`](../assumptions.md#num-capability-scenarios)): `current_frontier`, which is the no-progress counterfactual at `node-00`, and the 10th, 50th and 90th percentiles of the base forecast's [frontier progress](../methodology.md#trajectory-quadrature) (`p10`, `p50`, `p90`). Each is one conditioning path with no probability mass of its own.
+[`capability_scenarios`](../assumptions.md#num-capability-scenarios) shows four paths. `current_frontier` holds capability fixed at `node-00`. `p10`, `p50` and `p90` are percentiles of forecast [frontier progress](../methodology.md#trajectory-quadrature). Each gives losses conditional on that path. None carries probability mass of its own.
 
-A percentile path interpolates between its two bracketing nodes with weight `t`, so it rests on the answers at about two trajectory nodes. Its EAL is interpolated linearly, with standard error `sqrt((1−t)² SE_a² + t² SE_b²)`, and is not the mean of the interpolated loss curve. A percentile outside the collected interior nodes is unavailable. In `safeguard_grid`, which gives the same four paths for each level of a study with safeguard-level variants, a percentile outside a level's node range instead takes the nearest node's law and is marked `capability_clamped`.
+For a percentile between nodes, EAL interpolates linearly with weight `t` and standard error `sqrt((1−t)² SE_a² + t² SE_b²)`. Use that EAL directly. Taking the mean of the interpolated curve can give a different answer.
 
-Show the exhibit's `disclosures` with any chart of it. `results export` writes the exhibit as `capability_scenarios.json` and, without the grid, as `capability_scenarios.csv` and `capability_nodes.csv`; `contracts/results/results.diagnostics.schema.json` gives its fields (`CapabilityScenarios`).
-
-Results are research estimates ([limitation 10](limitations.md#10-results-are-research-estimates-not-actuarial-work-product)); the [intended-purpose statement](../model-intended-purpose.md) says what they are for.
+Outside the collected nodes a percentile is unavailable. The `safeguard_grid` instead uses the nearest node for that safeguard level and marks it `capability_clamped`. Show `disclosures` with the chart. [Exports](setup-run-results.md#portable-results-and-conditional-distributions) include the grid in `capability_scenarios.json` only.

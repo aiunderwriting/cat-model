@@ -430,9 +430,6 @@ def _cli(*arguments):
 
 def test_the_command_leaves_answers_out_unless_asked(imported, tmp_path):
     root, _ = imported
-    result = _cli("results", "export", "--help")
-    assert result.exit_code == 0, result.output
-    assert "--include-answers" in result.output
     command = ("results", "export", "--setup", root / "setup")
     command += ("--capture", root / "run/capture")
     for name, options in (("default", ()), ("whole", ("--include-answers",))):

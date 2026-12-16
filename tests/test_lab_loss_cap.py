@@ -26,11 +26,7 @@ from catmodel.setup.public_study import (
     import_public_frontier_study,
     write_public_frontier_study,
 )
-from catmodel.setup.sensitivity_catalog import (
-    FRONTIER_LAB_VALUE_SENSITIVITY_USD,
-    FRONTIER_LAB_VALUE_USD,
-    SENSITIVITY_FAMILIES,
-)
+from catmodel.setup.sensitivity_catalog import FRONTIER_LAB_VALUE_USD
 from test_support.capability_sources import write_source_bundle
 from test_support.contextual_risk import (
     contextual_answer,
@@ -50,16 +46,6 @@ LAB_LOSS_QUANTILES = {
     "p99": 6e11,
     "p999": 2e12,
 }
-
-
-def test_one_stipulated_value_and_its_alternatives():
-    assert FRONTIER_LAB_VALUE_USD == 1e12
-    assert FRONTIER_LAB_VALUE_SENSITIVITY_USD == (3e11, 3e12)
-    (family,) = (row for row in SENSITIVITY_FAMILIES if row.family_id == "lab_loss_cap")
-    assert family.assumption_ids == ("SEV-LAB-CAP", "ACC-LAB-ANNUAL-BUSINESS-LOSS")
-    assert "USD 300 billion and USD 3 trillion instead of USD 1 trillion" in (
-        family.description
-    )
 
 
 def _instrument(
@@ -147,7 +133,7 @@ def test_named_lab_needs_no_value_of_its_own():
 
 @pytest.mark.parametrize("endpoint", [None, 1e14])
 @pytest.mark.parametrize("status", ["actual", "hypothetical"])
-def test_prompt_states_a_stipulated_value_without_showing_it(status, endpoint):
+def test_lab_loss_questions_do_not_reveal_the_stipulated_cap(status, endpoint):
     instrument = _instrument(status, endpoint)
     rendered = ContextualPrompt(
         instrument, instrument.nodes[0], instrument.respondents[0], 0

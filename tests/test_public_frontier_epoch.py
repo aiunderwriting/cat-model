@@ -657,7 +657,7 @@ def test_the_frontier_a_year_earlier_reads_only_releases_available_then():
     assert one_year_before(leap) == datetime(2027, 2, 28, 12, tzinfo=UTC)
 
 
-def _synthetic_records(discrepancy_sd, *, labs=80, seed=11):
+def _synthetic_records(discrepancy_sd, *, labs, seed=11):
     rng = np.random.default_rng(seed)
     payload = synthetic_forecast().model_dump(mode="json")
     template = payload["coordinates"][0]
@@ -686,6 +686,7 @@ def _synthetic_records(discrepancy_sd, *, labs=80, seed=11):
     return PublicFrontierForecast.model_validate(payload)
 
 
+@pytest.mark.stochastic
 def test_pooled_reml_recovers_the_discrepancy_and_brackets_it():
     results = [
         estimate_trend_discrepancy(_synthetic_records(2.0, labs=30, seed=seed))
@@ -696,11 +697,35 @@ def test_pooled_reml_recovers_the_discrepancy_and_brackets_it():
     )
     # A 90% profile interval: 18 of 20 expected; 15 or more passes.
     assert sum(lower < 2.0 < upper for _, (lower, upper) in results) >= 15
-    forecast = _synthetic_records(2.0)
-    estimate, _ = estimate_trend_discrepancy(forecast)
+
+
+def _balanced_records(residual_size):
+    # Each lab's residuals sum to zero and are orthogonal to elapsed time,
+    # so fitting the two intercepts and shared slope leaves them unchanged.
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    releases = [
+        synthetic_release(
+            lab,
+            f"r{step}",
+            (start + timedelta(weeks=6 * step)).isoformat(),
+            level + 10 * step + residual_size * sign,
+            sd=0.5,
+        )
+        for lab, level in (("lab_a", 100), ("lab_b", 90))
+        for step, sign in enumerate((-1, 1, 0, 1, -1))
+    ]
+    return synthetic_forecast(releases=releases).model_copy(
+        update={"trend_discrepancy_sd": None}
+    )
+
+
+def test_public_trend_uses_the_pooled_estimate_unless_a_value_is_authored():
+    forecast = _balanced_records(2.0)
+    estimate, interval = estimate_trend_discrepancy(forecast)
     posterior = fit_public_trend(forecast)
     assert posterior.trend_discrepancy_basis == "pooled_reml_estimate"
     assert posterior.trend_discrepancy_sd == pytest.approx(estimate)
+    assert posterior.trend_discrepancy_interval == pytest.approx(interval)
     authored = fit_public_trend(forecast.model_copy(update={"trend_discrepancy_sd": 3}))
     assert (authored.trend_discrepancy_basis, authored.trend_discrepancy_sd) == (
         "authored",
@@ -709,57 +734,14 @@ def test_pooled_reml_recovers_the_discrepancy_and_brackets_it():
     assert authored.trend_discrepancy_interval is None
 
 
-def _complex_step_restricted_score(forecast, discrepancy_sd):
-    """d/d(log τ) of the restricted negative log-likelihood, by complex step.
-
-    An independent dense implementation, differentiated to roundoff without
-    a finite difference.
-    """
-    records = [
-        (lab, row)
-        for lab, rows in lab_frontier_records(forecast).items()
-        for row in rows
-        if row.available_at >= forecast.trend_window_start
-    ]
-    labs = sorted({lab for lab, _ in records})
-    design = np.array(
-        [
-            [
-                *(lab == other for other in labs),
-                (row.available_at - forecast.as_of).total_seconds() / YEAR_SECONDS,
-            ]
-            for lab, row in records
-        ]
-    )
-    values = np.array([row.value for _, row in records])
-    benchmark = np.array([row.benchmark_error_sd**2 for _, row in records])
-    step = 1e-30
-    variance = np.exp(2 * (np.log(discrepancy_sd) + 1j * step)) + benchmark
-    inverse = np.diag(1 / variance)
-    information = design.T @ inverse @ design
-    projection = inverse - inverse @ design @ np.linalg.solve(
-        information, design.T @ inverse
-    )
-    restricted = 0.5 * (
-        np.sum(np.log(variance))
-        + np.log(np.linalg.det(information))
-        + values @ projection @ values
-    )
-    return float(restricted.imag / step)
-
-
 def test_reml_discrepancy_is_the_score_root_whatever_the_search_path(monkeypatch):
-    # Import refits a frozen forecast and compares the estimate at a relative
-    # 1e-8, so the bounded search's stopping point must not leak into it.
-    forecast = _synthetic_records(2.0, labs=30, seed=3)
+    forecast = _balanced_records(2.0)
     estimate, interval = estimate_trend_discrepancy(forecast)
-    # The independent score changes sign within 1e-9 of the estimate in log τ.
-    assert (
-        _complex_step_restricted_score(forecast, estimate * np.exp(-1e-9))
-        < 0
-        < _complex_step_restricted_score(forecast, estimate * np.exp(1e-9))
-    )
+    # With equal benchmark errors, REML gives residual sum of squares over
+    # 10 - 3 degrees of freedom, less the known benchmark variance.
+    assert estimate == pytest.approx(np.sqrt(8 * 2.0**2 / 7 - 0.5**2), rel=1e-9)
 
+    # Import refits a frozen forecast, so the search bounds must not move the root.
     monkeypatch.setattr(
         public_frontier_calibration, "DISCREPANCY_SEARCH_RANGE", (0.02, 40.0)
     )
@@ -769,8 +751,8 @@ def test_reml_discrepancy_is_the_score_root_whatever_the_search_path(monkeypatch
 
 
 def test_benchmark_error_alone_gives_an_interval_reaching_zero():
-    estimate, (lower, _) = estimate_trend_discrepancy(_synthetic_records(1e-6))
-    assert estimate < 0.3
+    estimate, (lower, _) = estimate_trend_discrepancy(_balanced_records(0.5))
+    assert estimate == pytest.approx(np.sqrt(8 * 0.5**2 / 7 - 0.5**2), rel=1e-9)
     assert lower == 0
 
 

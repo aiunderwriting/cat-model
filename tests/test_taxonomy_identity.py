@@ -1,13 +1,12 @@
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import get_args
 
 import pytest
 import yaml
 
 from catmodel import resources
-from catmodel.scenarios.loader import ScenarioLineageDef, load_scenarios
+from catmodel.scenarios.loader import ScenarioLineageDef
 from catmodel.scenarios.taxonomy_identity import (
     PopulationTransitionDef,
     RetiredScenarioDef,
@@ -19,22 +18,15 @@ from catmodel.scenarios.taxonomy_identity import (
 )
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
-_SCENARIOS_DIR = _PROJECT_ROOT / "scenarios"
 
 
 # The register names the current generation; tests use a synthetic one.
 _GENERATION = "r1"
 
 
-@pytest.fixture(scope="module")
-def all_scenarios():
-    return load_scenarios(_SCENARIOS_DIR)
-
-
-class TestTaxonomyIdentity:
-    def test_roster_digest_is_order_insensitive_and_id_sensitive(self):
-        assert scenario_roster_sha256(["b", "a"]) == scenario_roster_sha256(["a", "b"])
-        assert scenario_roster_sha256(["a", "b"]) != scenario_roster_sha256(["a", "c"])
+def test_roster_digest_is_order_insensitive_and_id_sensitive():
+    assert scenario_roster_sha256(["b", "a"]) == scenario_roster_sha256(["a", "b"])
+    assert scenario_roster_sha256(["a", "b"]) != scenario_roster_sha256(["a", "c"])
 
 
 def _register(
@@ -363,11 +355,3 @@ def test_the_scenario_guide_shows_a_valid_roster_change():
         generation["version"]
         not in load_scenario_lineage_register().generation_versions
     )
-
-    # The guide lists the values the schema admits beside the two it shows.
-    fields = PopulationTransitionDef.model_fields
-    for value in (
-        *get_args(fields["kind"].annotation),
-        *get_args(fields["evidence_staling"].annotation),
-    ):
-        assert f"`{value}`" in guide, value

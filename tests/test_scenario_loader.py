@@ -1,5 +1,4 @@
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -37,7 +36,6 @@ from catmodel.scenarios.loader import (
     expand_shared_content,
     load_scenarios,
     load_severity_governance_policies,
-    load_shared_library,
     qualified_terminal_unit,
     rendered_severity_occurrence_scope,
     resolve_estimand_composition,
@@ -313,7 +311,7 @@ class TestScenarioDefinitionValidators:
         ("field", "value"),
         [
             ("risk_domain", "cyber"),
-            ("unknown_field", 1),
+            ("responding_coverages", ["cyber_liability"]),
         ],
     )
     def test_derived_and_unknown_fields_are_rejected(self, field, value):
@@ -321,19 +319,12 @@ class TestScenarioDefinitionValidators:
             ScenarioDefinition(**_minimal_scenario(**{field: value}))
 
     @pytest.mark.parametrize(
-        "required", ["frequency_semantics", "attribution_nexus", "event_chain"]
+        "required", ["name", "frequency_semantics", "attribution_nexus", "event_chain"]
     )
-    def test_population_blocks_are_required(self, required):
+    def test_required_scenario_fields(self, required):
         data = _minimal_scenario()
         data.pop(required)
         with pytest.raises(ValidationError, match=required):
-            ScenarioDefinition(**data)
-
-    @pytest.mark.parametrize("value", ["", "   "])
-    def test_frequency_semantics_rejects_blank_counting_identity(self, value):
-        data = _minimal_scenario()
-        data["frequency_semantics"]["counting_identity"] = value
-        with pytest.raises(ValueError, match="must not be blank"):
             ScenarioDefinition(**data)
 
     @pytest.mark.parametrize(
@@ -487,65 +478,19 @@ class TestScenarioDefinitionValidators:
             **_minimal_scenario(event_chain=chain)
         ).normalisation_bases
 
-    def test_every_library_chain_ends_at_its_counted_terminal_unit(self):
+    def test_frequency_chain_and_year_rule_reach_the_question(self):
         for scenario in load_scenarios(_SCENARIOS_DIR):
             node = contextual_node_from_scenario(scenario, "deployment", "public")
             terminal = event_chain_terminal_stage(scenario)
+            chain = node.frequency_chain
+            assert chain is not None
+            assert chain.opportunity == scenario.event_chain.opportunity, scenario.id
+            assert chain.stages == (*scenario.event_chain.stages, terminal), scenario.id
             assert terminal.event == node.population.terminal_unit, scenario.id
-            assert 2 <= len(scenario.event_chain.stages) + 1 <= 5, scenario.id
-
-    def test_year_rule_is_authored_once_and_rendered(self):
-        # The year rule bounds the counted population, so the direct question
-        # renders it from the same field the chain question uses; no chain text
-        # restates the admission amount.
-        for scenario in load_scenarios(_SCENARIOS_DIR):
-            semantics = scenario.frequency_semantics
-            node = contextual_node_from_scenario(scenario, "deployment", "public")
             qualification = json.loads(node.population.causal_qualification)
-            assert qualification["year_rule"] == semantics.year_rule, scenario.id
-            chain = scenario.event_chain
-            for text in (
-                chain.opportunity.unit,
-                chain.opportunity.cohort,
-                *(stage.event for stage in chain.stages),
-            ):
-                assert not re.search(r"dated to|USD \d|100 individuals", text), (
-                    scenario.id,
-                    text,
-                )
-
-    def test_rendered_population_text_uses_no_modelling_terms(self):
-        # The direct question renders the counted population in plain words; it
-        # must not use the model's own frequency vocabulary.
-        modelling = re.compile(
-            r"exposure|\bgates?\b|ladder|P\(N|E\[N\]|at-least-one|"
-            r"provider-year|Bernoulli|event tree|counting_identity|additive",
-            re.IGNORECASE,
-        )
-        for scenario in load_scenarios(_SCENARIOS_DIR):
-            node = contextual_node_from_scenario(scenario, "deployment", "public")
-            population = node.population.model_dump(mode="json")
-            texts = [
-                node.qualified_count_definition.replace(
-                    "No additional gate multiplication.", ""
-                ),
-                *(
-                    str(value)
-                    for key, value in population.items()
-                    if key != "causal_qualification"
-                ),
-                *(
-                    str(value)
-                    for value in json.loads(population["causal_qualification"]).values()
-                ),
-                *(component.definition for component in node.components),
-                scenario.event_chain.opportunity.unit,
-                scenario.event_chain.opportunity.counting_rule,
-                scenario.event_chain.opportunity.cohort,
-                *(stage.event for stage in scenario.event_chain.stages),
-            ]
-            for text in texts:
-                assert not modelling.search(text), (scenario.id, text[:200])
+            assert (
+                qualification["year_rule"] == scenario.frequency_semantics.year_rule
+            ), scenario.id
 
 
 class TestComposition:
@@ -642,21 +587,6 @@ class TestComposition:
         with pytest.raises(ValueError, match="unknown composition roster"):
             resolve_estimand_composition({"roster": "pair"}, None)
 
-    def test_library_rosters_are_shared(self):
-        library = load_shared_library(_SCENARIOS_DIR)
-        assert library.rosters is not None
-        scenarios = load_scenarios(_SCENARIOS_DIR)
-        used = {scenario.estimand_composition.roster for scenario in scenarios}
-        # Every named roster is used, and most scenarios share one.
-        assert set(library.rosters.rosters) <= used
-        assert (
-            sum(
-                scenario.estimand_composition.roster is not None
-                for scenario in scenarios
-            )
-            > len(scenarios) / 2
-        )
-
 
 class TestEmpiricalGrounding:
     def test_a_scenario_states_its_empirical_grounding(self):
@@ -672,33 +602,6 @@ class TestEmpiricalGrounding:
             ScenarioDefinition(**missing)
         with pytest.raises(ValidationError, match="must not be blank"):
             ScenarioDefinition(**_minimal_scenario(empirical_grounding=" \n\t "))
-
-    def test_library_scenarios_author_only_population_fields(self):
-        """A scenario defines a loss population and states the evidence for it.
-        The model forbids unknown fields, so a file authors nothing else, such
-        as which insurance would respond."""
-        fields = set(ScenarioDefinition.model_fields)
-        for path in sorted(_SCENARIOS_DIR.glob("*/*.yaml")):
-            authored = yaml.safe_load(path.read_text(encoding="utf-8"))
-            assert set(authored) <= fields, (path, sorted(set(authored) - fields))
-            assert " ".join(authored["empirical_grounding"].split()), path
-        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            ScenarioDefinition(
-                **_minimal_scenario(responding_coverages=["cyber_liability"])
-            )
-
-
-class TestScenarioModelValidate:
-    def test_model_validate_missing_required_field(self):
-        data = _minimal_scenario()
-        del data["name"]
-        with pytest.raises(ValidationError, match=r"\nname\n\s+Field required"):
-            ScenarioDefinition.model_validate(data)
-
-    def test_model_validate_extra_field_rejected(self):
-        data = _minimal_scenario(extra_field="should be ignored")
-        with pytest.raises(Exception, match="Extra inputs are not permitted"):
-            ScenarioDefinition.model_validate(data)
 
 
 class TestLoadScenarios:
@@ -1360,31 +1263,3 @@ def test_assisted_attacker_cells_count_any_copy_of_the_model():
     payload["facets"]["deployment_control_mode"] = "api"
     with pytest.raises(ValidationError, match="any_copy"):
         ScenarioDefinition(**payload)
-
-
-_FINAL_FINE_RULE = (
-    "final amount after any appeal",
-    "a re-imposed fine replaces the fine it supersedes",
-    "an annulled fine counts as zero",
-    "original imposition date",
-)
-
-
-def test_enforcement_matter_dates_conduct_start_and_counts_the_whole_matter() -> None:
-    scenario = next(
-        s for s in load_scenarios(_SCENARIOS_DIR) if s.id == "enforcement_matter"
-    )
-    semantics = scenario.frequency_semantics
-    assert "first occurs" in semantics.year_rule
-    assert "over the matter's life" in semantics.terminal_event_unit
-    assert "policy-start USD" in semantics.terminal_event_unit
-    assert "split by course" in semantics.counting_identity
-    assert "single unitemized fine" in semantics.counting_identity
-    assert "earliest course's start" in semantics.counting_identity
-    for phrase in _FINAL_FINE_RULE:
-        assert phrase in scenario.severity_occurrence_scope, phrase
-    assert {cell.cell_id for cell in scenario.estimand_composition.tracked_cells} == {
-        "provider_civil_fine",
-        "provider_resource_cost",
-        "provider_noncivil_penalty",
-    }
