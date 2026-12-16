@@ -12,7 +12,7 @@ With 0.5 incidents per year and an average loss of USD 28 per incident, **gross 
 | Payment `Y = min(max(X − 20, 0), 50)` | 0 for a loss of 10 and 50 for a loss of 100 |
 | Simulation | 20,000 years, seed 20261029, one fixed state |
 
-[`setup.json`](setup.json) represents each loss amount by setting all five severity quantiles to it. [`plan.json`](plan.json) requests annual totals (`gross` and `financial`) and the year's largest incident loss and payment (`oep_gross` and `oep_financial`).
+[`setup.json`](setup.json) gives each incident one outcome. Its single component draws from a mixture of two fixed amounts, each represented by five identical severity quantiles. [`plan.json`](plan.json) requests annual totals (`gross` and `financial`) and the year's largest incident loss and payment (`oep_gross` and `oep_financial`).
 
 ## Run it
 

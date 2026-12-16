@@ -2,7 +2,7 @@
 
 An event-addressed origin whose gross loss is one shared severity draw split by
 fixed shares has two independent per-event marks that the views read: its
-gross loss ``Y`` (the shared draw behind the member gate, times the summed
+gross loss ``Y`` (the shared draw times the summed
 shares) and its aggregate lab loss ``L``. Every linear view is a fixed
 multiple of ``Y``, plus ``L`` for the lab's own view. Given an origin-year's
 event count, a multinomial draw splits its events into the rectangle
@@ -222,7 +222,7 @@ class SmallEventSplit:
 
     Gross uniforms below ``rank_gross`` and aggregate-lab uniforms below
     ``rank_lab`` form the small rectangle. ``gross_moments`` are raw moments
-    1-3 of an event's gross loss there (gated-out events count as zero), and
+    1-3 of an event's gross loss there, and
     ``lab_moments`` of its aggregate lab loss.
     """
 
@@ -233,15 +233,13 @@ class SmallEventSplit:
     sampler: SeveritySampler
     rank_gross: float
     rank_lab: float
-    member_probability: float
-    small_member_probability: float
     gross_moments: tuple[float, float, float]
     lab_moments: tuple[float, float, float]
     minimum_count: int
 
     @property
     def large_gross_probability(self) -> float:
-        return self.member_probability * (1.0 - self.rank_gross)
+        return 1.0 - self.rank_gross
 
     @property
     def large_lab_probability(self) -> float:
@@ -255,17 +253,15 @@ class SmallEventSplit:
         """The three cells' addresses and rank intervals, large cells first."""
         return {
             "large_gross": EventCell(
-                "small-events::large-gross::", 1.0, (self.rank_gross, 1.0), (0.0, 1.0)
+                "small-events::large-gross::", (self.rank_gross, 1.0), (0.0, 1.0)
             ),
             "large_lab": EventCell(
                 "small-events::large-lab::",
-                self.small_member_probability,
                 (0.0, self.rank_gross),
                 (self.rank_lab, 1.0),
             ),
             "small": EventCell(
                 "small-events::small::",
-                self.small_member_probability,
                 (0.0, self.rank_gross),
                 (0.0, self.rank_lab),
             ),
@@ -275,20 +271,18 @@ class SmallEventSplit:
         """The largest gross loss among each year's ``counts`` small events.
 
         Exact in law: the maximum of ``n`` draws from the rectangle's gross law
-        is its quantile at ``uniform ** (1 / n)``, zero below the gated-out mass.
+        is its quantile at ``uniform ** (1 / n)``.
         """
         result = np.zeros(len(counts))
         positive = counts > 0
         level = np.ones(len(counts))
         level[positive] = uniforms[positive] ** (1.0 / counts[positive])
-        gated = 1.0 - self.small_member_probability
-        member = positive & (level > gated)
-        if np.any(member):
-            ranks = (level[member] - gated) / self.small_member_probability
+        if np.any(positive):
+            ranks = level[positive]
             ranks = np.minimum(
                 ranks * self.rank_gross, np.nextafter(self.rank_gross, 0.0)
             )
-            result[member] = self.gross_per_rank_value * (
+            result[positive] = self.gross_per_rank_value * (
                 self.sampler.sample_from_uniforms_uncapped(ranks)
             )
         return result
@@ -307,7 +301,6 @@ class SmallEventBuckets:
     each bucket's split, or why its years are drawn event by event.
     """
 
-    segment: int
     gross_per_raw: float
     edges: tuple[float, ...]
     rates: tuple[float, ...]
@@ -366,15 +359,12 @@ class SmallEventBuckets:
         }
 
 
-def fixed_rate_buckets(
-    prepared: SmallEventLaw, segment: int, rate: float
-) -> SmallEventBuckets | str:
+def fixed_rate_buckets(prepared: SmallEventLaw, rate: float) -> SmallEventBuckets | str:
     """A law without a parameter rank: one bucket at its rate."""
     split = prepared.split(rate)
     if isinstance(split, str):
         return split
     return SmallEventBuckets(
-        segment=segment,
         gross_per_raw=prepared.gross_per_raw,
         edges=(),
         rates=(rate,),
@@ -398,7 +388,6 @@ def _lowest_scores_reaching(multiplier, targets: np.ndarray, low: float, high: f
 
 def ranked_buckets(
     prepared: SmallEventLaw,
-    segment: int,
     reference_rate: float,
     multiplier,
     breaks: tuple[float, ...],
@@ -458,7 +447,6 @@ def ranked_buckets(
     rates.reverse()
     shares = bucket_mean_shares(multiplier, np.asarray(edges), breaks)
     return SmallEventBuckets(
-        segment=segment,
         gross_per_raw=prepared.gross_per_raw,
         edges=tuple(edges),
         rates=tuple(rates),
@@ -557,11 +545,6 @@ class _RankLaw:
         return (float(fine[0]), float(fine[1]), float(fine[2]))
 
 
-def _gated(moments, member: float) -> tuple[float, float, float]:
-    """Raw moments of ``G * X`` where ``P(G = 1) = member``."""
-    return (member * moments[0], member * moments[1], member * moments[2])
-
-
 def skewness(moments) -> float:
     """Absolute skewness from raw moments 1-3 (zero for a point mass)."""
     m1, m2, m3 = moments
@@ -634,6 +617,15 @@ class SmallEventLaw:
         self.refusal: str | None = None
         self.cap_refusal: str | None = None
         outcome = law.outcome
+        if (
+            outcome.identified_gross_total is not None
+            or not outcome.composition_complete
+            or not outcome.overlap_resolved
+        ):
+            self.refusal = (
+                "Small-event sums require gross to be the sum of the components."
+            )
+            return
         if outcome.memberships or outcome.payment_kernel is not None:
             self.refusal = "The outcome carries policy terms."
             return
@@ -651,8 +643,7 @@ class SmallEventLaw:
             component.amount is not None
             or other is not sampler
             or component.multiplier != first.multiplier
-            or (component.rank_scope, component.rank_group_id)
-            != (first.rank_scope, first.rank_group_id)
+            or component.rank_group_id != first.rank_group_id
             for component, other in stochastic
         ):
             self.refusal = shared
@@ -692,7 +683,6 @@ class SmallEventLaw:
             self.lab_cap = lab.episode_cap / 2
             if lab.amount is not None and lab.amount >= self.lab_cap:
                 self.cap_refusal = CAP_AT_FLOOR
-        self.member_probability = law.member_probability
         # Ranks below these keep each mark under its caps.
         self.gross_ceiling = (
             _TOP_RANK
@@ -740,10 +730,9 @@ class SmallEventLaw:
             return BELOW_TARGET
         if self.cap_refusal is not None:
             return self.cap_refusal
-        q = self.member_probability
         stochastic_lab = self.stochastic_lab
         target = controls.target / 2 if stochastic_lab else controls.target
-        gross_speed = min(self.gross_ceiling, 1.0 - target / (rate * q))
+        gross_speed = min(self.gross_ceiling, 1.0 - target / rate)
         if stochastic_lab:
             lab_floor = self.lab_floor
             lab_speed = min(self.lab_ceiling, 1.0 - target / rate)
@@ -752,8 +741,7 @@ class SmallEventLaw:
         gross_law, lab_law = self._rank_laws()
 
         def gross_skew(rank: float) -> float:
-            member = q * rank / (1.0 - q + q * rank)
-            return skewness(_gated(gross_law.approximate(rank), member))
+            return skewness(gross_law.approximate(rank))
 
         # Both sums share each year's small-event count, and lowering a
         # threshold shrinks the count a year leaves, so repeat until it holds.
@@ -787,7 +775,7 @@ class SmallEventLaw:
             )
             if gross_rank is None:
                 return NO_GROSS_SPLIT
-            expected = rate * (1.0 - q + q * gross_rank) * lab_rank
+            expected = rate * gross_rank * lab_rank
             need = max(
                 controls.min_summed,
                 (gross_skew(gross_rank) / controls.max_skewness) ** 2,
@@ -802,8 +790,6 @@ class SmallEventLaw:
         gross_moments = gross_law.certified(gross_rank)
         if gross_moments is None:
             return "The small events' moments cannot be integrated to the tolerance."
-        member = q * gross_rank / (1.0 - q + q * gross_rank)
-        gross_moments = _gated(gross_moments, member)
         if stochastic_lab and lab_rank == lab_floor:
             lab_moments, lab_split = (0.0, 0.0, 0.0), 0.0
         elif stochastic_lab:
@@ -837,8 +823,6 @@ class SmallEventLaw:
             sampler=self.sampler,
             rank_gross=gross_rank,
             rank_lab=lab_rank,
-            member_probability=q,
-            small_member_probability=member,
             gross_moments=gross_moments,
             lab_moments=lab_moments,
             minimum_count=minimum,
@@ -917,7 +901,6 @@ def small_event_results(
         # The positive weight of each set of weights a view reads, by identity.
         totals = {id(weights[arm]): total}
         variances: dict[str, list[float]] = {}
-        reasons: set[str] = set()
         for state, execution in rows.items():
             record: Mapping[str, Any] = execution["small_events"]
             controls = controls or dict(record["controls"])
@@ -929,8 +912,6 @@ def small_event_results(
             )
             if state not in positive:
                 continue
-            if record["envelope_reason"]:
-                reasons.add(record["envelope_reason"])
             for view, variance in record["body_variance_by_view"].items():
                 of = weights[arm] if view_weights is None else view_weights[arm](view)
                 if of is None or of.get(state, 0.0) <= 0:
@@ -943,15 +924,13 @@ def small_event_results(
                     of[state] / totals[id(of)] * variance
                 )
         envelopes[arm] = {
-            "reason": "; ".join(sorted(reasons)) or None,
             "views": {
                 view: {
                     "body_standard_deviation": (
                         deviation := math.sqrt(math.fsum(parts))
                     ),
                     "tvar_bound": {
-                        str(level): None if reasons else tvar_envelope(deviation, level)
-                        for level in levels
+                        str(level): tvar_envelope(deviation, level) for level in levels
                     },
                 }
                 for view, parts in sorted(variances.items())

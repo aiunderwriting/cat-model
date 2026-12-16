@@ -22,11 +22,9 @@ def _study(*, finite_mean=False, shape=1.2):
     payload = encode_scientific(_financial_study(shape=shape))
     payload["alternatives"] = []
     for state in payload["joint_states"]:
-        state["laws"][0]["reference_annual_rate"] = 1e-6
+        state["laws"][0]["reference_annual_rate"] = 2e-6
         if finite_mean:
-            component = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0][
-                "components"
-            ][0]
+            component = state["laws"][0]["kernel"]["outcome"]["components"][0]
             severity = NativeSeverityLaw.model_validate(component["severity"])
             component["severity"] = severity.model_copy(
                 update={
@@ -49,14 +47,7 @@ def test_rare_native_draws_preserve_optional_mean_status(finite_mean):
     assert np.isfinite(draw.annual_losses["gross"]).all()
     assert draw.views["gross"].mean_exists is finite_mean
     if finite_mean:
-        severity = (
-            study.joint_states[0]
-            .laws[0]
-            .segments[0]
-            .kernel.member_outcomes[0]
-            .components[0]
-            .severity
-        )
+        severity = study.joint_states[0].laws[0].kernel.outcome.components[0].severity
         sampler = native_severity_sampler(severity)
         assert any(view.native_mean is not None for view in draw.views.values())
         assert draw.views["gross"].native_mean is not None

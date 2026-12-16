@@ -1716,9 +1716,8 @@ def test_a_severity_factor_moves_a_capped_leaf_less_than_proportionally():
         instrument, node, {0.5: answer}, 0.5, severity_factors={0.5: 3.0}
     )
     assert isinstance(plain, IncidentLaw) and isinstance(scaled, IncidentLaw)
-    (before,), (after,) = plain.segments, scaled.segments
     # The separately elicited business loss does not move.
-    assert before.kernel.campaign_lab_losses == after.kernel.campaign_lab_losses
+    assert plain.kernel.lab_losses == scaled.kernel.lab_losses
     _, unscaled = leaf_eal(instrument, node.node_id, answer, 0.5)
     assert unscaled is not None and unscaled > 0
     effects = {}
@@ -1747,8 +1746,7 @@ def test_a_severity_factor_below_one_keeps_a_floored_leaf_admitted():
     assert isinstance(law, IncidentLaw)
     floors = {
         component.severity.components[0].severity_minimum
-        for outcome in law.segments[0].kernel.member_outcomes
-        for component in outcome.components
+        for component in law.kernel.outcome.components
         if component.severity is not None
         and component.severity.components[0].severity_minimum
     }

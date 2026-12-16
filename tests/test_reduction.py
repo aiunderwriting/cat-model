@@ -290,7 +290,7 @@ def test_common_explicit_defense_component_keeps_transformed_moment_admission(ou
     payload = encode_scientific(_financial_study(shape=0.6))
     payload["contracts"][0]["occurrence_retention"] = 0
     for state in payload["joint_states"]:
-        outcome = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]
+        outcome = state["laws"][0]["kernel"]["outcome"]
         outcome["components"][0]["loss_type"] = "defense"
         outcome["memberships"][0]["outside_limits"] = outside
     study = setup_from_payload(payload)
@@ -485,9 +485,7 @@ def test_positive_mean_below_numeric_range_cannot_certify_an_exact_zero_law():
 
     payload = encode_scientific(_study(rate=1e-316))
     for state in payload["joint_states"]:
-        state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]["components"][
-            0
-        ]["amount"] = 1e-9
+        state["laws"][0]["kernel"]["outcome"]["components"][0]["amount"] = 1e-9
     study = setup_from_payload(payload)
     plan = _plan(64).model_copy(update={"requested_views": ("gross",)})
     compiled = compile_incident_state(study, "low")
@@ -835,7 +833,7 @@ def test_scenario_severity_units_and_matched_control_bases_must_agree():
                 "base": {
                     "s": {"view_bases": {"scenario::one": basis()}},
                     "other": {
-                        "view_bases": {"scenario::one": basis(severity_unit="campaign")}
+                        "view_bases": {"scenario::one": basis(severity_unit="origin")}
                     },
                 }
             }

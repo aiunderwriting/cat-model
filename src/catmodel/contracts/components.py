@@ -80,7 +80,6 @@ class ComponentAmountLaw(ComponentIdentity):
     amount: NonnegativeAmount | None = None
     severity: NativeSeverityLaw | None = None
     rank_group_id: RequiredIdentifier | None = None
-    rank_scope: Literal["member", "campaign"] = "member"
     multiplier: NonnegativeAmount = 1.0
     post_multiplier: NonnegativeAmount = 1.0
 
@@ -112,7 +111,7 @@ class AggregateLabLossLaw(_Record):
     The episode's lab view is the components' ``lab_loss_weights`` allocations
     from the same draw plus this amount, capped at ``episode_cap``; the cap
     never changes any other view. The draw is independent of physical marks,
-    payment marks and member count.
+    payment marks.
     """
 
     lab_id: RequiredIdentifier
@@ -203,7 +202,6 @@ class NativePaymentKernel(_Record):
     basis: Literal["reduced_form_developer_share"] = "reduced_form_developer_share"
     source_severity: NativeSeverityLaw
     rank_group_id: RequiredIdentifier
-    rank_scope: Literal["member", "campaign"] = "member"
     entity_id: RequiredIdentifier
     liability_component_ids: tuple[RequiredIdentifier, ...] = ()
     direct_component_ids: tuple[RequiredIdentifier, ...] = ()
@@ -252,14 +250,12 @@ class PolicyMembership(_Record):
     defense_loading: NonnegativeAmount = 0.0
     defense_outside_limits: bool = False
     occurrence_id: RequiredIdentifier | None = None
-    occurrence_scope: Literal["member", "campaign", "contract_year"] = "campaign"
+    occurrence_scope: Literal["member", "contract_year"] = "member"
 
     @model_validator(mode="after")
     def scoped_occurrence(self) -> Self:
-        if self.occurrence_id is None and self.occurrence_scope != "campaign":
-            raise ValueError(
-                "a non-campaign occurrence scope requires an occurrence ID"
-            )
+        if self.occurrence_id is None and self.occurrence_scope == "contract_year":
+            raise ValueError("a contract-year occurrence requires an occurrence ID")
         return self
 
 

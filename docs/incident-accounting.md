@@ -12,7 +12,7 @@ Suppose a customer spends USD 200,000 responding to one incident. The lab reimbu
 
 ## Loss and view definitions
 
-The model uses the same incidents and simulated years for each view. A component ID identifies one distinct loss, even if several providers contributed. Matching names, distributions or row numbers cannot establish that two losses are the same.
+The model uses the same incidents and simulated years for each view. Each incident has one outcome, which can include several loss components. A component ID identifies one distinct loss, even if several providers contributed. Matching names, distributions or row numbers cannot establish that two losses are the same.
 
 | View | What counts |
 | --- | --- |
@@ -45,7 +45,7 @@ The [cap](../assumptions.md#sev-lab-cap) is USD 1 trillion or the tail-class end
 
 Lost revenue and franchise value largely reflect transfers to competitors and customers. Annual business loss enters only the lab and gross views, including their breakdowns. It affects neither incident admission nor `oep_gross`. [Missing lab-loss estimates](../methodology.md#missing-lab-losses) affect those same lab and gross views.
 
-In [authored setups](../src/catmodel/contracts/components.py), `lab_loss_weights` gives each lab's full share of a component. A missing or null map means unknown. An omitted lab in a supplied map has zero weight. An `AggregateLabLossLaw` can add an amount per incident before applying `episode_cap`. A consolidated group needs one explicit allocation. Pooled amounts must share a currency and valuation basis.
+In [authored setups](../src/catmodel/contracts/components.py), `lab_loss_weights` gives each lab's full share of a component. A missing or null map means unknown. An omitted lab in a supplied map has zero weight. The incident kernel stores each lab’s `episode_cap` in `lab_losses` with an aggregate amount of zero. An authored `AggregateLabLossLaw` can add a fixed or random amount per incident before applying the cap. A consolidated group needs one explicit allocation. Pooled amounts must share a currency and valuation basis.
 
 ## Financial routing
 

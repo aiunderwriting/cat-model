@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from catmodel.contracts.conditional import validate_conditional_contexts
@@ -219,83 +219,6 @@ def _arm_check(setup: RunSetup, check_law: Callable[[IncidentLaw], None]) -> Arm
     return check
 
 
-def _laws_by_state(
-    overrides: Iterable[LawOverride],
-) -> dict[str, dict[str, IncidentLaw]]:
-    result: dict[str, dict[str, IncidentLaw]] = {}
-    for row in overrides:
-        result.setdefault(row.state_id, {})[row.law.origin_id] = row.law
-    return result
-
-
-def _validate_matched_controls(setup: RunSetup) -> None:
-    arms = {row.alternative_id: row for row in setup.alternatives}
-    controls = {
-        row.alternative_id: arms.get(row.matched_control_id)
-        for row in setup.alternatives
-        if row.matched_control_id is not None
-    }
-    if None in controls.values():
-        raise ValueError("a matched control must be a declared alternative")
-    all_origins = {law.origin_id for state in setup.joint_states for law in state.laws}
-    for alternative in setup.alternatives:
-        experiment = alternative.count_experiment
-        if experiment is None:
-            continue
-        if alternative.purpose != "scientific_alternative":
-            raise ValueError("count-dependence experiments are scientific alternatives")
-        if set(experiment.origin_groups) != all_origins:
-            raise ValueError(
-                "count experiment groups must cover exactly the initiating origins"
-            )
-        control_arm = controls[alternative.alternative_id]
-        control = None if control_arm is None else control_arm.count_experiment
-        if control is None or control.kind != experiment.kind:
-            raise ValueError("count experiments require their named matched control")
-        if experiment.kind == "fixed_marginal_gaussian":
-            if (
-                control.correlation != 0
-                or control.origin_groups != experiment.origin_groups
-            ):
-                raise ValueError(
-                    "Gaussian count stress requires the same groups at zero correlation as control"
-                )
-        elif (
-            control.coefficient_of_variation != experiment.coefficient_of_variation
-            or len(set(control.origin_groups.values())) != len(control.origin_groups)
-        ):
-            raise ValueError(
-                "shared gamma stress requires independent origin factors at the same CV as control"
-            )
-    for alternative in setup.alternatives:
-        experiment = alternative.count_experiment
-        if experiment is None:
-            continue
-        control = controls[alternative.alternative_id]
-        assert control is not None
-        if (
-            alternative.state_weights
-            or {row.state_id: row.weight for row in setup.joint_states}
-        ) != (
-            control.state_weights
-            or {row.state_id: row.weight for row in setup.joint_states}
-        ):
-            raise ValueError(
-                "matched count controls must retain the same joint-state weights"
-            )
-        # Read in turn: these keep the arm's laws while its control's are read.
-        stressed = _laws_by_state(setup.overrides.of(alternative.alternative_id))
-        controlled = _laws_by_state(setup.overrides.of(control.alternative_id))
-        for state in setup.joint_states:
-            baseline = {law.origin_id: law for law in state.laws}
-            stress_laws = {**baseline, **stressed.get(state.state_id, {})}
-            control_laws = {**baseline, **controlled.get(state.state_id, {})}
-            if stress_laws != control_laws:
-                raise ValueError(
-                    "matched count controls must hold every conditional scientific incident law and mark kernel fixed"
-                )
-
-
 def _incident_law_check(setup: RunSetup) -> Callable[[IncidentLaw], None]:
     """The check of one incident law against the setup's rosters, for every
     reference law and every override."""
@@ -338,146 +261,57 @@ def _incident_law_check(setup: RunSetup) -> Callable[[IncidentLaw], None]:
             raise ValueError(
                 "unavailable and annual lab losses must refer to declared lab entities"
             )
-        for segment in law.segments:
-            kernel = segment.kernel
+        if any(
+            loss.lab_id not in roster or roster[loss.lab_id].kind != "lab"
+            for loss in law.kernel.lab_losses
+        ):
+            raise ValueError("aggregate lab losses must refer to declared lab entities")
+        outcome = law.kernel.outcome
+        tags = set(outcome.scenario_ids)
+        for component in outcome.components:
+            tags.update(component.scenario_ids)
             if any(
-                aggregate.lab_id not in roster or roster[aggregate.lab_id].kind != "lab"
-                for aggregate in kernel.campaign_lab_losses
+                lab not in roster or roster[lab].kind != "lab"
+                for lab in component.lab_loss_weights or ()
             ):
                 raise ValueError(
-                    "aggregate lab losses must refer to declared lab entities"
+                    "lab loss allocations must refer to declared lab entities"
                 )
-            tags = {
-                tag
-                for component in kernel.campaign_components
-                for tag in component.scenario_ids
+        if not tags <= scenarios:
+            raise ValueError("scenario report tags must refer to declared populations")
+
+        obligation_ids = {
+            (row.component_id, row.entity_id) for row in outcome.obligations
+        }
+        payment_ids = {(row.component_id, row.entity_id) for row in outcome.payments}
+        if (payment := outcome.payment_kernel) is not None:
+            inferred = {
+                (key, payment.entity_id)
+                for key in (
+                    *payment.liability_component_ids,
+                    *payment.direct_component_ids,
+                )
             }
-            outcomes = list(kernel.member_outcomes)
-            for branch in kernel.explicit_joint_members:
-                tags.update(
-                    tag
-                    for component in branch.campaign_components
-                    for tag in component.scenario_ids
-                )
-                outcomes.extend(branch.members)
-            for outcome in outcomes:
-                tags.update(outcome.scenario_ids)
-                tags.update(
-                    tag
-                    for component in outcome.components
-                    for tag in component.scenario_ids
-                )
-            components = [*kernel.campaign_components]
-            components.extend(
-                component
-                for branch in kernel.explicit_joint_members
-                for component in branch.campaign_components
-            )
-            components.extend(
-                component for outcome in outcomes for component in outcome.components
-            )
-            for component in components:
-                if any(
-                    entity_id not in roster or roster[entity_id].kind != "lab"
-                    for entity_id in component.lab_loss_weights or ()
-                ):
-                    raise ValueError(
-                        "lab loss allocations must refer to declared lab entities"
-                    )
-            if not tags <= scenarios:
+            obligation_ids |= inferred
+            payment_ids |= inferred
+        for membership in outcome.memberships:
+            contract = contract_map.get(membership.contract_id)
+            if contract is None:
+                raise ValueError("policy membership refers to an undeclared contract")
+            if membership.obligated_entity_id != contract.entity_id:
                 raise ValueError(
-                    "scenario report tags must refer to declared populations"
+                    "policy membership entity differs from the contract entity"
                 )
-            mappings = [
-                (
-                    kernel.campaign_obligations,
-                    kernel.campaign_payments,
-                    kernel.campaign_memberships,
-                    kernel.campaign_payment_kernel,
-                    kernel.campaign_financial_mapping_complete,
+            key = (membership.component_id, membership.obligated_entity_id)
+            if (
+                outcome.financial_mapping_complete
+                and membership.eligible
+                and membership.covered_fraction > 0
+                and (key not in obligation_ids or key not in payment_ids)
+            ):
+                raise ValueError(
+                    "eligible coverage requires separate explicit obligation and payment outcomes"
                 )
-            ]
-            mappings.extend(
-                (
-                    outcome.obligations,
-                    outcome.payments,
-                    outcome.memberships,
-                    outcome.payment_kernel,
-                    outcome.financial_mapping_complete,
-                )
-                for outcome in kernel.member_outcomes
-            )
-            for branch in kernel.explicit_joint_members:
-                mappings.append(
-                    (
-                        branch.campaign_obligations,
-                        branch.campaign_payments,
-                        branch.campaign_memberships,
-                        branch.campaign_payment_kernel,
-                        branch.campaign_financial_mapping_complete,
-                    )
-                )
-                mappings.extend(
-                    (
-                        member.obligations,
-                        member.payments,
-                        member.memberships,
-                        member.payment_kernel,
-                        member.financial_mapping_complete,
-                    )
-                    for member in branch.members
-                )
-            for (
-                obligations,
-                payments,
-                memberships,
-                payment_kernel,
-                complete,
-            ) in mappings:
-                obligation_ids = {
-                    (row.component_id, row.entity_id) for row in obligations
-                }
-                payment_ids = {(row.component_id, row.entity_id) for row in payments}
-                if payment_kernel is not None:
-                    inferred = {
-                        (key, payment_kernel.entity_id)
-                        for key in (
-                            *payment_kernel.liability_component_ids,
-                            *payment_kernel.direct_component_ids,
-                        )
-                    }
-                    obligation_ids |= inferred
-                    payment_ids |= inferred
-                for membership in memberships:
-                    contract = contract_map.get(membership.contract_id)
-                    if contract is None:
-                        raise ValueError(
-                            "policy membership refers to an undeclared contract"
-                        )
-                    if membership.obligated_entity_id != contract.entity_id:
-                        raise ValueError(
-                            "policy membership entity differs from the contract entity"
-                        )
-                    if (
-                        complete
-                        and membership.eligible
-                        and membership.covered_fraction > 0
-                        and (
-                            (
-                                membership.component_id,
-                                membership.obligated_entity_id,
-                            )
-                            not in obligation_ids
-                            or (
-                                membership.component_id,
-                                membership.obligated_entity_id,
-                            )
-                            not in payment_ids
-                        )
-                    ):
-                        raise ValueError(
-                            "eligible coverage requires separate explicit obligation and payment outcomes"
-                        )
         if not set(law.evidence_ids) <= evidence:
             raise ValueError("incident law refers to undeclared evidence")
 
@@ -500,9 +334,12 @@ def validate_setup_inputs(setup: RunSetup) -> ArmCheck:
 
 
 def validate_setup_arms(setup: RunSetup) -> None:
-    """The checks that compare an arm with its matched control or with a
-    conditional context. They read the overrides of the arms they concern,
-    arm by arm, and leave none held."""
-    _validate_matched_controls(setup)
+    """Check controls and conditional contexts once all arms are available."""
+    arms = {row.alternative_id for row in setup.alternatives}
+    if any(
+        row.matched_control_id is not None and row.matched_control_id not in arms
+        for row in setup.alternatives
+    ):
+        raise ValueError("a matched control must be a declared alternative")
     validate_conditional_contexts(setup)
     setup.overrides.release()

@@ -18,17 +18,11 @@ def _study(*, zero=None, shape=0.6):
     payload["alternatives"] = []
     for state in payload["joint_states"]:
         law = state["laws"][0]
-        component = law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0]
+        component = law["kernel"]["outcome"]["components"][0]
         if zero == "rate":
             law["reference_annual_rate"] = 0
         elif zero == "coefficient":
             component["multiplier"] = 0
-        elif zero in {"underflow", "response_underflow"}:
-            law["reference_annual_rate"] = 1e-200
-            if zero == "underflow":
-                law["segments"][0]["initiation_probability"] = 1e-200
-            else:
-                law["response"]["points"][0]["multiplier"] = 1e-200
     return setup_from_payload(payload)
 
 
@@ -101,9 +95,7 @@ def test_scoped_zero_view_keeps_proof_beside_positive_heavy_population():
     for state in payload["joint_states"]:
         other = deepcopy(state["laws"][0])
         other.update(origin_id="positive", scenario_id="positive")
-        other["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-            "multiplier"
-        ] = 1
+        other["kernel"]["outcome"]["components"][0]["multiplier"] = 1
         state["laws"].append(other)
     draw, mixture = _run(
         setup_from_payload(payload), years=128, views=("gross", "scenario::loss::gross")
@@ -114,11 +106,3 @@ def test_scoped_zero_view_keeps_proof_beside_positive_heavy_population():
     assert draw.views[view].variance_exists
     tail = tail_diagnostics(mixture, view, levels=(0.99,))["tails"]["0.99"]
     assert tail["tvar_numerical_interval_95"] == [0, 0]
-
-
-@pytest.mark.parametrize("zero", ["underflow", "response_underflow"])
-def test_positive_intensity_below_float_range_is_not_a_structural_zero(zero):
-    with pytest.raises(
-        ValueError, match=r"positive integrated initiating intensity.*range"
-    ):
-        compile_incident_state(_study(zero=zero), "low")

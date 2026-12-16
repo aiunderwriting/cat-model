@@ -59,15 +59,15 @@ The [tail table](../tests/fixtures/summary/golden-poisson-summary.md#tail-value-
 
 ## Frozen workflow
 
-This example uses the [stipulated campaign](../config/setups/stipulated-campaign/) to build, inspect, run and replay a setup. From the repository root after [installation](../README.md#quickstart), use a fresh directory for each output.
+Build, inspect, run and replay the [golden Poisson setup](../config/setups/golden-poisson/). From the repository root after [installation](../README.md#quickstart), use a fresh directory for each output.
 
 ```sh
 out=$(mktemp -d)
 uv run --frozen catmodel setup build \
-  --spec config/setups/stipulated-campaign/setup.json \
-  --plan config/setups/stipulated-campaign/plan.json \
-  --evidence config/setups/stipulated-campaign/evidence \
-  --setup-id stipulated-campaign --output "$out/setup"
+  --spec config/setups/golden-poisson/setup.json \
+  --plan config/setups/golden-poisson/plan.json \
+  --evidence config/setups/golden-poisson/evidence \
+  --setup-id golden-poisson --output "$out/setup"
 uv run --frozen catmodel setup inspect --setup "$out/setup"
 uv run --frozen catmodel run --setup "$out/setup" --output "$out/run"
 uv run --frozen catmodel results replay --setup "$out/setup" \
@@ -78,7 +78,9 @@ uv run --frozen catmodel results replay --setup "$out/setup" \
 
 `setup build --spec` takes a flat JSON object with all values inline. Specify annual rates explicitly. Converting `P(N ≥ 1) = p` to `−log(1 − p)` assumes a conditional Poisson count.
 
-The saved `setup.json` (schema 1) cannot serve as `--spec`. It stores repeated `severity_laws`, `mark_kernels`, `public_trajectories` and `texts` once, keyed by SHA-256. An alternative's `overrides` is null or points to `alternatives/<digest>.json` so the loader can read one arm at a time.
+Each law gives the expected annual count (`reference_annual_rate`), count family and optional `parameter_rank`. Its `kernel` holds one `outcome` and any `lab_losses` per incident. Annual business losses are separate. The law records any source model, revision and public status together. Its `domain` distinguishes a local law, optionally restricted to an `anchor_score`, from an annual kernel conditional on a public trajectory.
+
+The saved `setup.json` (schema 2) cannot serve as `--spec`. It stores repeated `severity_laws`, `mark_kernels`, `public_trajectories` and `texts` once, keyed by SHA-256. An alternative's `overrides` is null or points to `alternatives/<digest>.json` so the loader can read one arm at a time.
 
 `execution-plan.json` specifies the reference and required arms, views, years per state, seed, comparison requirements and numerical controls. Each requirement names its scenario scope, what stays fixed and whether the comparison is required, unavailable or inapplicable.
 
@@ -161,7 +163,7 @@ Both files carry `schema_version` and the same `analysis_sha256`. Each has a `re
 
 ### Results file versions
 
-Both files use `schema_version` **3**. Any field, type or meaning change to either file increments the shared version. Readers accept only the current version. To recover older results, run `results replay` on the capture or read the files with the code recorded in their provenance. The export index uses a separate `format` (`cat.results/1`).
+Both files use `schema_version` **4**. Any field, type or meaning change to either file increments the shared version. Readers accept only the current version. To recover older results, run `results replay` on the capture or read the files with the code recorded in their provenance. The export index uses a separate `format` (`cat.results/1`).
 
 The [headline schema](../contracts/results/results.schema.json) and [diagnostics schema](../contracts/results/results.diagnostics.schema.json) define the fields. Both ship in the wheel and source archive. Records reject unknown fields except inside collection-specific payloads such as `acquisition` and `eal_crosscheck`. The loader also checks the digest of `analysis_spec`, reason codes and the link between files. See [adding a results field](../ARCHITECTURE.md#adding-a-results-field) for regeneration.
 
@@ -175,6 +177,8 @@ The [headline schema](../contracts/results/results.schema.json) and [diagnostics
 | `--run-directory path/to/collection` | A fixed-anchor setup for conditional analysis, with only the reference arm |
 
 Import validates the source bundle, prompts, collection settings, raw attempts and fitted inputs, then compiles the annual incident distributions. Insurance terms require [authored inputs](#inputs-and-saved-setups).
+
+For custom instruments, `capability-risk collect --dry-run` warns about nodes with multiple outcome branches before any provider call. Import marks a node unavailable if more than one branch has positive probability at the requested score. This can leave pooled results unavailable. Branches with zero probability do not count.
 
 ### Contextual comparisons
 

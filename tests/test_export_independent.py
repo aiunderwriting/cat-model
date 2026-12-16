@@ -76,9 +76,7 @@ def test_missing_zero_prior_interior_peer_withholds_whole_supported_context(tmp_
     payload = encode_scientific(conditional_study())
     interior = payload["joint_states"][1]
     assert interior["weight"] == 0
-    interior["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]["components"][
-        0
-    ].pop("lab_loss_weights")
+    interior["laws"][0]["kernel"]["outcome"]["components"][0].pop("lab_loss_weights")
     package = _run(tmp_path, setup_from_payload(payload))
     index = export_results(
         setup_path=package.root,

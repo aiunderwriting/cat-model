@@ -13,7 +13,7 @@ from test_support.incident import common_case
 from test_support.policy_oracle import event_rows, exact_policy_views
 from test_support.run_setup import setup_from_payload
 
-RISK_UNIT = "risk_unit::campaign::occurrence_net_financial"
+RISK_UNIT = "risk_unit::origin::occurrence_net_financial"
 POLICY_VIEWS = ("financial", "oep_financial", RISK_UNIT)
 LINEAR_VIEWS = ("gross", "welfare", "net_resource_cost", "scenario::loss::gross")
 
@@ -30,10 +30,10 @@ def _liability():
     }
 
 
-def _rich_payload(*, shared_probability=0.7):
-    """A gated native law with a payment proxy, defense loadings and two contracts."""
+def _rich_payload():
+    """A native law with a payment proxy, defense loadings and two contracts."""
     study, *_ = common_case(
-        sampler=Distribution(1, 3, 10, 40, 100, gpd_shape=0.3), financial=True
+        sampler=Distribution(1, 3, 10, 40, 100, gpd_shape=0.3), financial=True, rate=4
     )
     payload = encode_scientific(study)
     payload["contracts"] = [
@@ -59,9 +59,8 @@ def _rich_payload(*, shared_probability=0.7):
         },
     ]
     for state in payload["joint_states"]:
-        kernel = state["laws"][0]["segments"][0]["kernel"]
-        kernel["shared_probability"] = shared_probability
-        outcome = kernel["member_outcomes"][0]
+        kernel = state["laws"][0]["kernel"]
+        outcome = kernel["outcome"]
         harm = outcome["components"][0]
         fees = {
             **harm,
@@ -136,7 +135,7 @@ def _run(payload, views, monkeypatch, *, counts=None, controls=None):
         }
     )
     if counts is not None:
-        monkeypatch.setattr(runtime, "_origin_counts", lambda *_: {"campaign": counts})
+        monkeypatch.setattr(runtime, "_origin_counts", lambda *_: {"origin": counts})
     return runtime.simulate_incident_state(plan, compiled, response_sha256="a" * 64)
 
 
@@ -156,11 +155,10 @@ def test_vectorized_policy_terms_match_the_exact_oracle_of_the_same_draws(
         return drawn
 
     monkeypatch.setattr(runtime, "_origin_counts", recorded)
-    vector, reasons, audit = _run(payload, views, monkeypatch)
+    vector, reasons, _ = _run(payload, views, monkeypatch)
     assert reasons == {}
-    assert audit.campaign_members == 0
     compiled = compile_incident_state(setup_from_payload(payload), "low")
-    rows = event_rows(compiled, "campaign", drawn["campaign"], seed=vector.seed)
+    rows = event_rows(compiled, "origin", drawn["origin"], seed=vector.seed)
     exact = [
         exact_policy_views(rows.get(year, ()), compiled.contracts)
         for year in range(vector.n_simulations)
@@ -191,9 +189,9 @@ def _deterministic_case(rate, *, scope="member"):
     study, _plan, _compiled, counts = common_case(financial=True, rate=rate)
     payload = encode_scientific(study)
     for state in payload["joint_states"]:
-        outcome = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]
+        outcome = state["laws"][0]["kernel"]["outcome"]
         outcome["memberships"][0]["occurrence_scope"] = scope
-    return payload, counts["campaign"]
+    return payload, counts["origin"]
 
 
 # Annual terms for the deterministic case, and the annual payments they give
@@ -210,21 +208,12 @@ ANNUAL_TERMS = {
 
 
 @pytest.mark.parametrize("terms", sorted(ANNUAL_TERMS))
-@pytest.mark.parametrize("evaluator", ["vectorized", "campaign_sampler"])
-def test_deterministic_policy_terms_match_the_annual_oracle(
-    monkeypatch, evaluator, terms
-):
+def test_deterministic_policy_terms_match_the_annual_oracle(monkeypatch, terms):
     contract_terms, annual_payments = ANNUAL_TERMS[terms]
     payload, _ = _deterministic_case(10)
     payload["contracts"][0].update(contract_terms)
     counts = np.array([0, 1, 3, 12, 13, 40], dtype=np.int64)
-    if evaluator == "campaign_sampler":
-        monkeypatch.setattr(runtime, "single_member_law", lambda _kernel: None)
-    draw, _, audit = _run(payload, ("gross", *POLICY_VIEWS), monkeypatch, counts=counts)
-    # The campaign sampler draws each event's one member as an episode member.
-    assert audit.campaign_members == (
-        0 if evaluator == "vectorized" else int(counts.sum())
-    )
+    draw, _, _ = _run(payload, ("gross", *POLICY_VIEWS), monkeypatch, counts=counts)
     np.testing.assert_array_equal(draw.views["gross"].array, 100 * counts)
     financial = draw.views["financial"].array
     occurrence_maximum = draw.views["oep_financial"].array
@@ -240,39 +229,13 @@ def test_deterministic_policy_terms_match_the_annual_oracle(
         assert np.all(occurrence_maximum[loss_years] > financial[loss_years])
 
 
-def test_campaign_members_take_their_own_allowance(monkeypatch):
-    """Single-member events count only as events; the same events drawn as
-    campaign episodes count their members too, against their own allowance,
-    and pay the same policy terms."""
-    payload, counts = _deterministic_case(10_000)
-    views = ("gross", "financial", "oep_financial")
-    draw, _, audit = _run(payload, views, monkeypatch, counts=counts)
-    assert audit.campaign_members == 0
-    expected = np.full(len(counts), 40 * 10_000 - 500)
-    np.testing.assert_allclose(draw.views["financial"].array, expected)
-    with monkeypatch.context() as campaign:
-        campaign.setattr(runtime, "single_member_law", lambda _kernel: None)
-        draw, _, audit = _run(payload, views, monkeypatch, counts=counts)
-        assert audit.campaign_members == int(counts.sum())
-        np.testing.assert_allclose(draw.views["financial"].array, expected)
-        with pytest.raises(ValueError, match="max_campaign_members_per_year"):
-            _run(
-                payload,
-                ("financial",),
-                monkeypatch,
-                counts=counts,
-                controls={"max_campaign_members_per_year": 9_999},
-            )
-
-
 def test_contract_year_occurrences_sum_across_events(monkeypatch):
     payload, _ = _deterministic_case(10, scope="contract_year")
     counts = np.array([0, 2, 7], dtype=np.int64)
-    draw, _, audit = _run(payload, ("gross", "financial"), monkeypatch, counts=counts)
+    draw, _, _ = _run(payload, ("gross", "financial"), monkeypatch, counts=counts)
     provenance = draw.evaluator_provenance_by_risk_unit
-    assert provenance is not None and provenance["campaign"] is not None
-    assert provenance["campaign"]["method"] == "vectorized_native_incident"
-    assert audit.campaign_members == 0
+    assert provenance is not None and provenance["origin"] is not None
+    assert provenance["origin"]["method"] == "vectorized_native_incident"
     # One contract-year occurrence: 100n - 60 before the 500 annual retention.
     np.testing.assert_array_equal(
         draw.views["financial"].array, np.maximum(100 * counts - 560, 0)
@@ -280,34 +243,30 @@ def test_contract_year_occurrences_sum_across_events(monkeypatch):
     np.testing.assert_array_equal(draw.views["gross"].array, 100 * counts)
 
 
-def test_contract_shared_with_a_campaign_origin_takes_annual_terms_once(monkeypatch):
+def test_contract_shared_with_another_origin_takes_annual_terms_once(monkeypatch):
     payload, _ = _deterministic_case(10)
     for state in payload["joint_states"]:
         other = deepcopy(state["laws"][0])
-        other["origin_id"] = "pairs"
-        other["segments"][0]["kernel"]["cluster"]["support"] = [
-            {"count": 2, "probability": 1}
-        ]
+        other["origin_id"] = "second"
         state["laws"].append(other)
     compiled = compile_incident_state(setup_from_payload(payload), "low")
     first = np.array([3, 20, 0], dtype=np.int64)
-    pairs = np.array([4, 0, 9], dtype=np.int64)
+    second = np.array([10, 0, 15], dtype=np.int64)
     monkeypatch.setattr(
-        runtime, "_origin_counts", lambda *_: {"campaign": first, "pairs": pairs}
+        runtime, "_origin_counts", lambda *_: {"origin": first, "second": second}
     )
     _study, plan, _compiled, _counts = common_case()
     plan = plan.model_copy(
         update={"simulations": 3, "requested_views": ("gross", "financial")}
     )
-    draw, _, audit = runtime.simulate_incident_state(
+    draw, _, _ = runtime.simulate_incident_state(
         plan, compiled, response_sha256="a" * 64
     )
     provenance = draw.evaluator_provenance_by_risk_unit
-    assert provenance is not None and provenance["campaign"] is not None
-    assert provenance["campaign"]["method"] == "vectorized_native_incident"
-    assert provenance["pairs"]["method"] == "vectorized_native_incident"
-    assert audit.campaign_members == 2 * int(pairs.sum())
-    members = first + 2 * pairs
+    assert provenance is not None and provenance["origin"] is not None
+    assert provenance["origin"]["method"] == "vectorized_native_incident"
+    assert provenance["second"]["method"] == "vectorized_native_incident"
+    members = first + second
     np.testing.assert_array_equal(
         draw.views["financial"].array, np.maximum(40 * members - 500, 0)
     )

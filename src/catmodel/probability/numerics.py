@@ -125,36 +125,3 @@ def product_at_least(left: float, right: float, threshold: float) -> bool:
     return left_numerator * right_numerator * threshold_denominator >= (
         threshold_numerator * left_denominator * right_denominator
     )
-
-
-def positive_product_ratio(
-    factors, divisors=(), *, quantity: str, exponential=0.0
-) -> float:
-    """Compose positive factors before subnormal intermediates lose precision."""
-    mantissa, exponent = 1.0, 0
-    for values, divide in ((factors, False), (divisors, True)):
-        for value in values:
-            part, power = math.frexp(value)
-            mantissa = mantissa / part if divide else mantissa * part
-            mantissa, adjustment = math.frexp(mantissa)
-            exponent += adjustment - power if divide else adjustment + power
-    if exponential != 0:
-        combined_log = math.log(mantissa) + exponent * math.log(2) + exponential
-        if not math.isfinite(combined_log) or not -746 < combined_log < 710:
-            raise ValueError(
-                f"positive {quantity} is outside the numerical floating-point range"
-            )
-        pieces = max(1, math.ceil(abs(exponential) / 500))
-        part, power = math.frexp(math.exp(exponential / pieces))
-        for _ in range(pieces):
-            mantissa, adjustment = math.frexp(mantissa * part)
-            exponent += power + adjustment
-    try:
-        result = math.ldexp(mantissa, exponent)
-    except OverflowError:
-        result = math.inf
-    if not math.isfinite(result) or result <= 0:
-        raise ValueError(
-            f"positive {quantity} is outside the numerical floating-point range"
-        )
-    return result

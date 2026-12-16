@@ -19,9 +19,7 @@ from test_support.study import _package, _plan, _study
 def test_numeric_underflow_stays_unavailable_within_its_epistemic_group(tmp_path):
     payload = encode_scientific(_study(rate=1e-316))
     low, high = payload["joint_states"]
-    low["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-        "amount"
-    ] = 1e-9
+    low["laws"][0]["kernel"]["outcome"]["components"][0]["amount"] = 1e-9
     high["laws"][0]["reference_annual_rate"] = 1
     payload["alternatives"] = []
     package = _package(

@@ -21,9 +21,7 @@ def _run(study, views, *, seed=42, simulations=32):
         update={
             "requested_views": tuple(views),
             "seed": seed,
-            "numerical_controls": {
-                "max_campaign_members_per_year": 25_000,
-            },
+            "numerical_controls": {},
         }
     )
     return runtime.simulate_incident_state(
@@ -31,14 +29,12 @@ def _run(study, views, *, seed=42, simulations=32):
     )
 
 
-def _defense_case(*, members=2, exclusive=False, zero_loading_payment=False):
+def _defense_case(*, zero_loading_payment=False):
     payload = encode_scientific(_financial_study())
     payload["contracts"][0].update(occurrence_retention=0, occurrence_limit=None)
     for state in payload["joint_states"]:
-        kernel = state["laws"][0]["segments"][0]["kernel"]
-        kernel["cluster"]["support"] = [{"count": members, "probability": 1}]
-        first = kernel["member_outcomes"][0]
-        first["probability"] = 0.5
+        kernel = state["laws"][0]["kernel"]
+        first = kernel["outcome"]
         first["components"][0]["loss_type"] = "indemnity"
         first["memberships"][0]["defense_loading"] = 0.2
         if zero_loading_payment:
@@ -47,16 +43,10 @@ def _defense_case(*, members=2, exclusive=False, zero_loading_payment=False):
         second["components"][0]["loss_type"] = "defense"
         second["memberships"][0]["defense_loading"] = 0
         second["payments"][0]["fraction"] = 1
-        kernel["member_outcomes"].append(second)
-        if exclusive:
-            kernel.update(
-                cluster=None,
-                member_outcomes=[],
-                explicit_joint_members=[
-                    {"probability": 0.5, "members": [{**outcome, "probability": 1}]}
-                    for outcome in (first, second)
-                ],
-            )
+        for key in ("components", "memberships", "obligations", "payments"):
+            item = second[key][0]
+            item["component_id"] = "defense"
+            first[key].append(item)
     return setup_from_payload(payload)
 
 
@@ -76,13 +66,8 @@ def test_jointly_possible_defense_loading_conflict_fails_before_random_draws(
     assert "same physical scope" in reasons["financial"]
 
 
-@pytest.mark.parametrize("mode", ["one_member", "exclusive_branch", "zero_payment"])
-def test_mutually_exclusive_or_zero_payment_routes_do_not_invent_loading_conflict(mode):
-    study = _defense_case(
-        members=1 if mode == "one_member" else 2,
-        exclusive=mode == "exclusive_branch",
-        zero_loading_payment=mode == "zero_payment",
-    )
+def test_zero_payment_does_not_invent_loading_conflict():
+    study = _defense_case(zero_loading_payment=True)
     draw, reasons, _ = _run(study, ("gross", "financial"))
     assert not reasons
     assert np.all(draw.annual_losses["financial"] >= 0)
@@ -92,14 +77,11 @@ def test_shared_contract_year_occurrence_withholds_only_source_allocation():
     payload = encode_scientific(_financial_study("contract_year"))
     for state in payload["joint_states"]:
         law = state["laws"][0]
-        law["segments"][0]["kernel"]["cluster"]["support"] = [
-            {"count": 1, "probability": 1}
-        ]
         other = copy.deepcopy(law)
         other["origin_id"] = "other"
         state["laws"].append(other)
     study = setup_from_payload(payload)
-    view = "risk_unit::campaign::occurrence_net_financial"
+    view = "risk_unit::origin::occurrence_net_financial"
     reasons, _, _ = runtime.view_admission(
         compile_incident_state(study, "low"), ("gross", "financial", view)
     )
@@ -122,9 +104,7 @@ def test_annual_limit_bounds_only_the_actual_in_limit_payment_paths(outside):
         outside_limits_subject_to_aggregate=False,
     )
     for state in payload["joint_states"]:
-        membership = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0][
-            "memberships"
-        ][0]
+        membership = state["laws"][0]["kernel"]["outcome"]["memberships"][0]
         membership["outside_limits"] = outside == "component"
         if outside == "loading":
             membership.update(defense_loading=0.2, defense_outside_limits=True)
@@ -146,10 +126,8 @@ def _add_origin(study, identifier):
     for state in payload["joint_states"]:
         law = copy.deepcopy(state["laws"][0])
         law.update(origin_id=identifier, scenario_id="other-loss")
-        for segment in law["segments"]:
-            for outcome in segment["kernel"]["member_outcomes"]:
-                for component in outcome["components"]:
-                    component["scenario_ids"] = ["other-loss"]
+        for component in law["kernel"]["outcome"]["components"]:
+            component["scenario_ids"] = ["other-loss"]
         state["laws"].append(law)
     return setup_from_payload(payload)
 
@@ -162,8 +140,7 @@ def test_adding_earlier_or_later_origins_preserves_original_counts_and_random_ma
             _add_origin(study, identifier), ("scenario::loss::gross",)
         )
         assert (
-            audit.initiating_counts["campaign"]
-            == base_audit.initiating_counts["campaign"]
+            audit.initiating_counts["origin"] == base_audit.initiating_counts["origin"]
         )
         np.testing.assert_array_equal(
             extended.annual_losses["scenario::loss::gross"],
@@ -177,9 +154,6 @@ def test_native_payment_endpoint_changes_preserve_the_same_physical_marks():
         payload = encode_scientific(_native_payment_study(mean=mean, recovery_rate=1))
         for state in payload["joint_states"]:
             state["laws"][0]["reference_annual_rate"] = 2
-            state["laws"][0]["segments"][0]["kernel"]["cluster"]["support"] = [
-                {"count": 1, "probability": 1}
-            ]
         outcomes.append(
             _run(
                 setup_from_payload(payload),
@@ -238,29 +212,24 @@ def test_bounded_annual_payment_mean_and_tvar_survive_public_run_and_replay(tmp_
     assert reduced_arm(replay["arms"]["reference"])["metrics"] == metrics
 
 
-@pytest.mark.parametrize("scope", ["campaign", "member"])
-def test_financial_only_rank_groups_do_not_consume_physical_randomness(scope):
+def test_financial_only_rank_groups_do_not_consume_physical_randomness():
     from catmodel.contracts.native_severity import native_severity_from_sampler
     from test_support.study import _study
 
-    study = _study(rate=1, response_cost=10, unit_probability=0.5)
+    study = _study(rate=1)
     baseline, _, _ = _run(study, ("gross",), simulations=100)
     payload = encode_scientific(study)
     for state in payload["joint_states"]:
-        kernel = state["laws"][0]["segments"][0]["kernel"]
+        kernel = state["laws"][0]["kernel"]
         native = {
             "source_severity": native_severity_from_sampler(
                 Distribution(1, 1, 1, 1, 1)
             ).model_dump(mode="json"),
             "rank_group_id": "payment-only",
-            "rank_scope": scope,
             "entity_id": "model",
-            "direct_component_ids": ["response" if scope == "campaign" else "harm"],
+            "direct_component_ids": ["harm"],
         }
-        if scope == "campaign":
-            kernel["campaign_payment_kernel"] = native
-        else:
-            kernel["member_outcomes"][0]["payment_kernel"] = native
+        kernel["outcome"]["payment_kernel"] = native
     changed, _, _ = _run(setup_from_payload(payload), ("gross",), simulations=100)
     np.testing.assert_array_equal(
         changed.annual_losses["gross"], baseline.annual_losses["gross"]
@@ -273,9 +242,7 @@ def test_native_zero_requires_support_proof_and_positive_underflow_is_unavailabl
 
     payload = encode_scientific(_study(rate=1e-316))
     for state in payload["joint_states"]:
-        state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]["components"][
-            0
-        ]["amount"] = 1e-9
+        state["laws"][0]["kernel"]["outcome"]["components"][0]["amount"] = 1e-9
     positive = setup_from_payload(payload)
     compiled = compile_incident_state(positive, "low")
     assert "gross" not in analytic_known_zero_views(compiled, ("gross",))
@@ -298,14 +265,14 @@ def test_native_zero_requires_support_proof_and_positive_underflow_is_unavailabl
 def test_invalid_optional_finance_preserves_complete_physical_gross(monkeypatch, views):
     study = _defense_case()
     counts = np.array([0, 1, 2, 3], dtype=np.int64)
-    monkeypatch.setattr(runtime, "_origin_counts", lambda *_: {"campaign": counts})
+    monkeypatch.setattr(runtime, "_origin_counts", lambda *_: {"origin": counts})
     monkeypatch.setattr(
         LiabilityAttenuation,
         "sample_conditional_from_uniforms",
         lambda *_: (_ for _ in ()).throw(AssertionError("unneeded payment draw")),
     )
     draw, unavailable, execution = _run(study, views, simulations=4)
-    np.testing.assert_array_equal(draw.annual_losses["gross"], 100 * counts)
+    np.testing.assert_array_equal(draw.annual_losses["gross"], 200 * counts)
     assert set(draw.annual_losses) == {"gross"}
     assert ("financial" in unavailable) == ("financial" in views)
     assert execution.available_views == ["gross"]
@@ -330,26 +297,23 @@ def test_independent_occurrence_payment_survives_another_sources_invalid_transfo
     for state in payload["joint_states"]:
         valid = copy.deepcopy(state["laws"][0])
         valid["origin_id"] = "independent"
-        kernel = valid["segments"][0]["kernel"]
-        kernel["cluster"]["support"] = [{"count": 1, "probability": 1}]
-        member = kernel["member_outcomes"][0]
-        member["probability"] = 1
+        kernel = valid["kernel"]
+        member = kernel["outcome"]
         member["memberships"][0]["defense_loading"] = 0
-        kernel["member_outcomes"] = [member]
         state["laws"].append(valid)
     study = setup_from_payload(payload)
     counts = np.array([0, 1, 2, 3], dtype=np.int64)
     monkeypatch.setattr(
         runtime,
         "_origin_counts",
-        lambda *_: {"campaign": counts, "independent": counts},
+        lambda *_: {"origin": counts, "independent": counts},
     )
     view = "risk_unit::independent::occurrence_net_financial"
     draw, unavailable, _ = _run(study, ("gross", "financial", view), simulations=4)
     assert "financial" in unavailable and view not in unavailable
     assert "financial" not in draw.annual_losses
-    np.testing.assert_array_equal(draw.annual_losses[view], 50 * counts)
-    np.testing.assert_array_equal(draw.annual_losses["gross"], 150 * counts)
+    np.testing.assert_array_equal(draw.annual_losses[view], 200 * counts)
+    np.testing.assert_array_equal(draw.annual_losses["gross"], 400 * counts)
 
 
 def test_omitting_native_finance_preserves_shared_physical_ranks(monkeypatch):

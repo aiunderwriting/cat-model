@@ -32,8 +32,6 @@
 
 **Arm.** One case in a run. The reference is the base case. An alternative changes an assumption (`scientific_alternative`) or the numerical budget (`numerical_refinement`).
 
-**Campaign, member and cluster.** One initiating incident can affect several members. A cluster law specifies how many. The scenario library uses one member per incident.
-
 **Category pool.** A weighted geometric mean of a category's expected annual harm and the sum for its children and remainder. It [scales the counts](../methodology.md#event-populations-and-frequency) of the leaves below it.
 
 **Chain pool.** The [rule](../assumptions.md#freq-chain-pool) combining direct and event-chain counts. It takes the geometric mean at each quantile, with exceptions for zero or missing estimates.
@@ -92,7 +90,7 @@
 
 **Leaf.** A population at the end of a branch of the [loss taxonomy](taxonomy.md). Each leaf is estimated, unestimated or unsupported.
 
-**Mark.** Details attached to a simulated incident, including its cluster size, member outcomes, loss components and their owners.
+**Mark.** Details attached to a simulated incident, including its outcome, loss components, their owners and the lab-loss terms.
 
 **Material assistance.** Under [convention 7](../methodology.md#loss-taxonomy), the model gave an attacker capability, scale or speed unavailable without generative AI, and more than half the loss depended on that gain.
 

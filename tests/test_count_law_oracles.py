@@ -19,7 +19,6 @@ sample variance and ``sqrt(p0 (1 - p0) / n)`` for the empirical zero
 frequency.
 """
 
-import copy
 import math
 
 import numpy as np
@@ -36,7 +35,7 @@ VARIANCE_TO_MEAN = 2.0
 SIMULATIONS = 100_000
 
 
-def _setup(arm_correlation: float | None):
+def _setup():
     payload = study_payload()
     law = payload["joint_states"][0]["laws"][0]
     law.update(
@@ -44,45 +43,10 @@ def _setup(arm_correlation: float | None):
         count_family="negative_binomial",
         count_variance_to_mean=VARIANCE_TO_MEAN,
     )
-    law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0]["amount"] = 1
-    required = ["reference"]
-    if arm_correlation is not None:
-        # The Gaussian count-rank experiment must keep each fixed NB marginal.
-        # The coupled origin reports to its own scenario so the checked
-        # scenario view holds exactly one origin's annual count.
-        other = copy.deepcopy(law)
-        other.update(origin_id="other", scenario_id="other")
-        other["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-            "scenario_ids"
-        ] = ["other"]
-        payload["joint_states"][0]["laws"].append(other)
-        payload["populations"].append(
-            {**payload["populations"][0], "scenario_id": "other"}
-        )
-        experiment = {
-            "kind": "fixed_marginal_gaussian",
-            "origin_groups": {"origin": "all", "other": "all"},
-        }
-        payload["alternatives"] = [
-            {
-                "alternative_id": "control",
-                "purpose": "scientific_alternative",
-                "description": "Independent count-rank control.",
-                "count_experiment": {**experiment, "correlation": 0},
-                "matched_control_id": "control",
-            },
-            {
-                "alternative_id": "coupled",
-                "purpose": "scientific_alternative",
-                "description": "Coupled count ranks with fixed marginals.",
-                "count_experiment": {**experiment, "correlation": arm_correlation},
-                "matched_control_id": "control",
-            },
-        ]
-        required += ["control", "coupled"]
+    law["kernel"]["outcome"]["components"][0]["amount"] = 1
     plan = ExecutionPlan(
         plan_id="count-law-oracle",
-        required_arms=tuple(required),
+        required_arms=("reference",),
         requested_views=("scenario::scenario::gross",),
         simulations=SIMULATIONS,
         seed=8_675_309,
@@ -90,10 +54,12 @@ def _setup(arm_correlation: float | None):
     return decode_scientific(payload, plan, setup_id="count-law-oracle"), plan
 
 
-def _annual_counts(arm: str, arm_correlation: float | None) -> np.ndarray:
-    setup, plan = _setup(arm_correlation)
+def _annual_counts() -> np.ndarray:
+    setup, plan = _setup()
     draw, unavailable, _ = simulate_incident_state(
-        plan, compile_incident_state(setup, "state", arm), response_sha256="a" * 64
+        plan,
+        compile_incident_state(setup, "state", "reference"),
+        response_sha256="a" * 64,
     )
     assert not unavailable
     counts = np.asarray(draw.annual_losses["scenario::scenario::gross"])
@@ -102,15 +68,8 @@ def _annual_counts(arm: str, arm_correlation: float | None) -> np.ndarray:
 
 
 @pytest.mark.stochastic
-@pytest.mark.parametrize(
-    ("arm", "arm_correlation"),
-    [("reference", None), ("coupled", 0.6)],
-    ids=["reference", "gaussian-rank-marginal"],
-)
-def test_negative_binomial_counts_have_declared_mean_variance_and_zero_mass(
-    arm, arm_correlation
-):
-    counts = _annual_counts(arm, arm_correlation)
+def test_negative_binomial_counts_have_declared_mean_variance_and_zero_mass():
+    counts = _annual_counts()
     n = counts.size
     beta = VARIANCE_TO_MEAN - 1
     size = RATE / beta

@@ -42,9 +42,9 @@ Run `catmodel COMMAND --help` for options. Put global flags before the command, 
 
 | Support | Features |
 | --- | --- |
-| Main pipeline | [Poisson counts](../methodology.md#the-equation) with one member per incident and all gates equal to one. [Societal harm and lab loss](incident-accounting.md), including breakdowns by source status in public studies. |
-| Supported outside the main pipeline | Fixed-anchor what-if studies. Authored setups can include cluster counts, member gates, exposure segments, capability response curves and [insurance terms](incident-accounting.md#financial-routing). |
-| Exploratory comparisons | Negative-binomial counts with a fixed variance-to-mean ratio (`count_family`). Authored setups can also test shared gamma intensity or a Gaussian count copula against independent controls. These assumptions use provisional parameters and enter no reference case. |
+| Main pipeline | [Poisson counts](../methodology.md#the-equation) at a constant annual rate given the state and parameter rank. One outcome per incident supplies all loss components. [Societal harm and lab loss](incident-accounting.md), including breakdowns by source status in public studies. |
+| Supported outside the main pipeline | Fixed-anchor what-if studies. Authored setups can include [insurance terms](incident-accounting.md#financial-routing). |
+| Exploratory comparisons | Negative-binomial counts with a fixed variance-to-mean ratio (`count_family`). |
 
 ## Scripts
 

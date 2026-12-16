@@ -5,10 +5,11 @@ import pytest
 from pydantic import ValidationError
 
 from catmodel.contracts.components import ComponentAmountLaw
+from catmodel.contracts.incident import JointMarkOutcome, MarkKernel
 from catmodel.economic_loss import LAB_LOSS_BASIS
 from catmodel.simulation import incident_runtime as runtime
 from catmodel.simulation.incident import compile_incident_state
-from catmodel.simulation.incident_linear import mark_projection
+from catmodel.simulation.incident_linear import linear_projection, single_member_law
 from catmodel.simulation.incident_runtime import simulate_incident_state
 from test_support.run_setup import setup_from_payload
 from test_support.study import _plan, study_payload
@@ -27,9 +28,9 @@ def _study_payload(weights):
             "status": "hypothetical",
         }
     )
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component["lab_loss_weights"] = weights
     return payload
 
@@ -95,26 +96,20 @@ def test_absent_lab_map_preserves_historical_serialization():
     assert explicit.model_dump(mode="json")["lab_loss_weights"] == {}
 
 
-def test_unsampled_positive_probability_branch_still_needs_lab_map():
+def test_unsampled_positive_rate_origin_still_needs_lab_map():
     payload = _study_payload({"lab": 0.5})
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    first = kernel["member_outcomes"][0]
-    first["probability"] = 1 - 1e-12
-    kernel["member_outcomes"].append(
-        {
-            "probability": 1e-12,
-            "components": [{**first["components"][0], "lab_loss_weights": None}],
-        }
-    )
+    law = payload["joint_states"][0]["laws"][0]
+    law["reference_annual_rate"] = 1e-12
+    law["kernel"]["outcome"]["components"][0]["lab_loss_weights"] = None
     _, unavailable, _ = _simulate(payload)
     assert "lab_loss::lab" in unavailable
 
 
 def test_zero_lab_allocation_does_not_inherit_unrelated_heavy_tail_precision():
     payload = _study_payload({})
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component.pop("amount")
     component.update(
         severity={
@@ -150,37 +145,31 @@ def test_unrequested_lab_observable_keeps_existing_capture_basis_shape():
     assert set(bases) == {"scenario::scenario", "pooled"}
 
 
-def test_mixed_outcome_lab_tail_keeps_infinite_variance_applicability():
+def test_mixed_component_lab_tail_keeps_infinite_variance_applicability():
     payload = _study_payload({})
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    light = kernel["member_outcomes"][0]
-    light["probability"] = 0.5
-    kernel["member_outcomes"].append(
+    kernel = payload["joint_states"][0]["laws"][0]["kernel"]
+    light = kernel["outcome"]
+    light["components"].append(
         {
-            "probability": 0.5,
-            "components": [
-                {
-                    "component_id": "lab_tail",
-                    "nature": "resource_cost",
-                    "lab_loss_weights": {"lab": 1},
-                    "rank_group_id": "lab_tail",
-                    "severity": {
-                        "representation": "distribution",
-                        "components": [
-                            {
-                                "p5": 1,
-                                "p25": 2,
-                                "p50": 3,
-                                "p75": 4,
-                                "p95": 5,
-                                "gpd_shape": 0.75,
-                                "gpd_scale": 1,
-                            }
-                        ],
-                        "weights": [1],
-                    },
-                }
-            ],
+            "component_id": "lab_tail",
+            "nature": "resource_cost",
+            "lab_loss_weights": {"lab": 1},
+            "rank_group_id": "lab_tail",
+            "severity": {
+                "representation": "distribution",
+                "components": [
+                    {
+                        "p5": 1,
+                        "p25": 2,
+                        "p50": 3,
+                        "p75": 4,
+                        "p95": 5,
+                        "gpd_shape": 0.75,
+                        "gpd_scale": 1,
+                    }
+                ],
+                "weights": [1],
+            },
         }
     )
     draw, unavailable, _ = _simulate(payload)
@@ -190,7 +179,8 @@ def test_mixed_outcome_lab_tail_keeps_infinite_variance_applicability():
 
 
 def _projected(laws, view):
-    projection = mark_projection(laws, (), (), (view,), scenario_id="loss")
+    law = single_member_law(MarkKernel(outcome=JointMarkOutcome(components=laws)))
+    projection = linear_projection(law, (view,), scenario_id="loss")
     assert projection is not None
     return sum(
         law.amount * weight

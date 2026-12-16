@@ -83,7 +83,7 @@ __all__ = [
     "scientific_sha256",
 ]
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _RECORDS = TypeAdapter(tuple[Evidence, ...])
 _SECTIONS = {"scope": RunScope, "assumptions": AssumptionSet}
 # Not keys of the inline encoding: the package's own identity and plan, and the

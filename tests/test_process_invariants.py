@@ -65,39 +65,6 @@ def test_joint_gross_payout_tail_matches_multivariate_poisson_oracle():
     assert np.all(gross >= payout)
 
 
-def test_canonical_gate_states_keep_post_cluster_limit_and_zero_mass():
-    estimates = []
-    for shared, unit in ((0.01, 1), (1, 0.01)):
-        study, plan, _ = _financial_law(simulations=5000)
-        payload = encode_scientific(study)
-        for state in payload["joint_states"]:
-            kernel = state["laws"][0]["segments"][0]["kernel"]
-            kernel.update(shared_probability=shared, unit_probability=unit)
-            kernel["cluster"]["support"] = [{"count": 100, "probability": 1}]
-            outcome = kernel["member_outcomes"][0]
-            outcome["components"][0]["amount"] = 1
-            outcome["memberships"][0].update(occurrence_scope="campaign")
-        study = setup_from_payload(payload)
-        draw, unavailable, _ = simulate_incident_state(
-            plan, compile_incident_state(study, "low"), response_sha256="a" * 64
-        )
-        assert not unavailable
-        estimates.append(
-            (
-                np.mean(draw.annual_losses["gross"] > 0),
-                np.mean(draw.annual_losses["financial"]),
-            )
-        )
-    annual_positive = 0.5 * (-math.expm1(-0.01) - math.expm1(-(1 - 0.99**100)))
-    expected_payout = 0.5 * (0.01 + 1 - 0.99**100)
-    assert np.mean(np.array(estimates)[:, 0]) == pytest.approx(
-        annual_positive, abs=0.025
-    )
-    assert np.mean(np.array(estimates)[:, 1]) == pytest.approx(
-        expected_payout, abs=0.025
-    )
-
-
 def test_direct_common_marks_keep_a_capped_heavy_tail_finite():
     severity = Distribution(
         1, 2, 4, 8, 16, gpd_shape=5.0, gpd_scale=1000, severity_cap=100

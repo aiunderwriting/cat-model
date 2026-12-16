@@ -72,7 +72,7 @@ These names differ from the [glossary](docs/glossary.md) or depend on the packag
 | `contextual`, `capability-risk` | Questions about one lab, model and deployment |
 | `ContextualRiskNode` | A scenario as presented in an instrument. A forecast node holds a capability path. |
 | `cell` | Usually a scenario. A composition `cell_id` identifies a loss form. |
-| `episode` | One simulated incident. `CampaignLaw` describes multi-member incidents in authored setups. |
+| `episode` | One simulated incident. Each incident has one outcome. |
 | `terminal_event_unit`, `qualified_terminal` | What counts as one incident |
 | `severity_occurrence_scope`, `occurrence_unit_id` | The unit of severity. `oep_*` views take the year's maximum occurrence. |
 | `event_chain.cohort` | The year's set of opportunities |

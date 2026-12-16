@@ -156,8 +156,8 @@ def _annual(law: IncidentLaw) -> float:
 
 def _episode_lab(law: IncidentLaw) -> float:
     """One episode's exact capped lab loss: every fixture amount is fixed."""
-    kernel = law.segments[0].kernel
-    (aggregate,) = kernel.campaign_lab_losses
+    kernel = law.kernel
+    (aggregate,) = kernel.lab_losses
     result = capped_episode_lab_mean(kernel, aggregate)
     assert result is not None
     mean, bound = result
@@ -277,8 +277,7 @@ def test_compensation_is_a_share_of_the_same_draw_and_business_loss_adds_to_it(
 def test_episode_lab_loss_is_provider_plus_share_of_others(share, expected):
     law = _fixture_law(_fixture_answer(compensation=share))
     components = {
-        row.component_id: row.lab_loss_weights
-        for row in law.segments[0].kernel.member_outcomes[0].components
+        row.component_id: row.lab_loss_weights for row in law.kernel.outcome.components
     }
     assert components["fine"] == {"lab": 1.0}
     assert components["victim"] == ({"lab": share} if share else {})
@@ -296,9 +295,7 @@ def test_compensation_share_interpolates_inside_the_unit_interval():
     law = compile_contextual_node(instrument, instrument.nodes[0], {0: low, 2: high}, 1)
     assert isinstance(law, IncidentLaw)
     (victim,) = (
-        row
-        for row in law.segments[0].kernel.member_outcomes[0].components
-        if row.component_id == "victim"
+        row for row in law.kernel.outcome.components if row.component_id == "victim"
     )
     assert victim.lab_loss_weights == {"lab": pytest.approx(0.6)}
 
@@ -338,10 +335,7 @@ def test_severity_factor_scales_compensation_but_not_business_loss():
     assert _episode_lab(scaled) == pytest.approx(40 + 100, rel=1e-12)
     assert _annual(plain) == _annual(scaled) == 70
     assert plain.annual_lab_losses == scaled.annual_lab_losses
-    assert (
-        plain.segments[0].kernel.campaign_lab_losses
-        == scaled.segments[0].kernel.campaign_lab_losses
-    )
+    assert plain.kernel.lab_losses == scaled.kernel.lab_losses
 
 
 def test_severity_factor_scales_the_compensation_share_of_a_shared_total():
@@ -366,12 +360,12 @@ def test_severity_factor_scales_the_compensation_share_of_a_shared_total():
         instrument, node, answers, 1, severity_factors=factors
     )
     assert isinstance(plain, IncidentLaw) and isinstance(scaled, IncidentLaw)
-    before, after = plain.segments[0].kernel, scaled.segments[0].kernel
-    assert before.campaign_lab_losses == after.campaign_lab_losses
+    before, after = plain.kernel, scaled.kernel
+    assert before.lab_losses == after.lab_losses
     assert plain.annual_lab_losses == scaled.annual_lab_losses
     for old, new in zip(
-        before.member_outcomes[0].components,
-        after.member_outcomes[0].components,
+        before.outcome.components,
+        after.outcome.components,
         strict=True,
     ):
         assert new.lab_loss_weights == old.lab_loss_weights
@@ -388,7 +382,7 @@ def test_lab_cap_applies_once_to_the_episode_sum_and_to_the_annual_loss(
     # sum can bind; capping each part separately would leave USD 70. The same
     # value caps the USD 70 annual business loss on its own.
     law = _fixture_law(_fixture_answer(compensation=0.5), frontier_lab_value=frontier)
-    (aggregate,) = law.segments[0].kernel.campaign_lab_losses
+    (aggregate,) = law.kernel.lab_losses
     assert aggregate.episode_cap == frontier
     assert _episode_lab(law) == pytest.approx(episode, rel=1e-12)
     assert _annual(law) == annual
@@ -426,13 +420,12 @@ def test_simulated_lab_cap_applies_once_per_episode(tmp_path):
 
 def test_provider_only_bound_drops_compensation_and_business_loss():
     law = _fixture_law(_fixture_answer(compensation=0.5), lab_loss_provider_only=True)
-    kernel = law.segments[0].kernel
+    kernel = law.kernel
     weights = {
-        row.component_id: row.lab_loss_weights
-        for row in kernel.member_outcomes[0].components
+        row.component_id: row.lab_loss_weights for row in kernel.outcome.components
     }
     assert weights == {"victim": {}, "fine": {"lab": 1.0}}
-    assert [row.amount for row in kernel.campaign_lab_losses] == [0]
+    assert [row.amount for row in kernel.lab_losses] == [0]
     assert _episode_lab(law) == 20
     assert law.annual_lab_losses == ()
     assert law.conditioning_context["lab_loss_provider_only"] is True
@@ -470,19 +463,18 @@ def test_episode_cap_is_the_lower_of_value_and_endpoint_and_spares_welfare(
         1,
     )
     assert isinstance(law, IncidentLaw) and isinstance(reference, IncidentLaw)
-    kernel = law.segments[0].kernel
-    (episode,) = kernel.campaign_lab_losses
+    kernel = law.kernel
+    (episode,) = kernel.lab_losses
     assert episode.episode_cap == expected
     assert episode.amount == 0
     assert _annual(law) == min(2e12, expected)
     weights = {
-        row.component_id: row.lab_loss_weights
-        for row in kernel.member_outcomes[0].components
+        row.component_id: row.lab_loss_weights for row in kernel.outcome.components
     }
     assert weights["provider_resource_cost"] == {"lab": 1.0}
     assert weights["directly_affected_party_injury"] == {"lab": 0.1}
     # The cap belongs to the lab view only: the societal marks are identical.
-    assert kernel.member_outcomes == reference.segments[0].kernel.member_outcomes
+    assert kernel.outcome == reference.kernel.outcome
 
 
 def test_lab_view_is_known_zero_only_when_every_lab_part_is():

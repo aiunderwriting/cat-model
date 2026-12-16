@@ -32,9 +32,8 @@ def test_scaled_components_preserve_decimal_amounts_and_native_means(
     payload = encode_scientific(_study(rate=100))
     payload["alternatives"] = []
     for state in payload["joint_states"]:
-        kernel = state["laws"][0]["segments"][0]["kernel"]
-        kernel["cluster"]["support"] = [{"count": 1, "probability": 1}]
-        component = kernel["member_outcomes"][0]["components"][0]
+        kernel = state["laws"][0]["kernel"]
+        component = kernel["outcome"]["components"][0]
         component.update(
             amount=amount, multiplier=multiplier, post_multiplier=post_multiplier
         )

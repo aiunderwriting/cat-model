@@ -4,7 +4,7 @@ They are generated from the results contracts and committed under
 ``contracts/results/``. Real results files are checked against the committed
 documents where a fixture already writes them: the golden Poisson run and
 replay, with a misspelt and a retyped field (``test_golden_poisson.py``), the
-stipulated campaign (``test_workflow_cli.py``) and a synthetic public study
+authored setup workflow (``test_workflow_cli.py``) and a synthetic public study
 and its export (``test_capability_scenarios.py``). Reading a results file checks
 it against its document, and ``conftest.py`` reads back each one a test's run or
 replay writes.

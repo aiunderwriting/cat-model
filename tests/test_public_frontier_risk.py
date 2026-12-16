@@ -221,13 +221,11 @@ def test_risk_mixture_preserves_nonlinearity_and_both_source_populations():
     occurrence = 0.0
     for state in setup.joint_states:
         assert len(state.laws) == 2
-        assert {law.segments[0].source_public_status for law in state.laws} == {
+        assert {law.source_public_status for law in state.laws} == {
             "public",
             "not_yet_public",
         }
-        assert all(
-            law.response.domain == "conditional_annual_kernel" for law in state.laws
-        )
+        assert all(law.domain == "conditional_annual_kernel" for law in state.laws)
         assert all(
             len(law.conditioning_context["public_trajectory"]["values"]) == 13
             for law in state.laws
@@ -369,9 +367,7 @@ def test_setup_uses_within_draw_frontier_without_changing_laws():
         for law in state.laws
     )
     assert all(
-        law.response.points[0].multiplier == 1
-        for state in setup.joint_states
-        for law in state.laws
+        law.anchor_score is None for state in setup.joint_states for law in state.laws
     )
 
 

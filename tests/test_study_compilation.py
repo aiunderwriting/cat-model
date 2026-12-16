@@ -3,79 +3,11 @@ from copy import deepcopy
 
 import pytest
 
-from catmodel.contracts.incident import EntityPath, LocalResponse
 from catmodel.simulation.incident import (
-    _integrate_local_response,
     compile_incident_state,
 )
 from test_support.run_setup import setup_from_payload
 from test_support.study import study_payload
-
-
-def test_nonlinear_response_precedes_average_path() -> None:
-    payload = study_payload()
-    path = payload["joint_states"][0]["entity_paths"][0]
-    path["knots"] = [
-        {"time": 0, "value": 0, "model_revision": "r1"},
-        {"time": 0.5, "value": 1, "model_revision": "r1"},
-        {"time": 1, "value": 1, "model_revision": "r1"},
-    ]
-    study = setup_from_payload(payload)
-    state = compile_incident_state(study, "state")
-    assert state.incidents[0].annual_rate == pytest.approx(2.5)
-    path["knots"] = [
-        {"time": 0, "value": 0.5, "model_revision": "r1"},
-        {"time": 1, "value": 0.5, "model_revision": "r1"},
-    ]
-    averaged = compile_incident_state(setup_from_payload(payload), "state")
-    assert averaged.incidents[0].annual_rate == pytest.approx(2)
-
-
-def test_exact_linear_path_log_response_integral() -> None:
-    payload = study_payload()
-    payload["joint_states"][0]["entity_paths"][0]["interpolation"] = "linear"
-    payload["joint_states"][0]["entity_paths"][0]["knots"][-1]["value"] = 1
-    assert compile_incident_state(setup_from_payload(payload), "state").incidents[
-        0
-    ].annual_rate == pytest.approx(3 / math.log(4))
-
-
-def test_changing_marks_are_intensity_weighted_not_duration_averaged() -> None:
-    payload = study_payload()
-    state = payload["joint_states"][0]
-    state["entity_paths"][0]["knots"] = [
-        {"time": 0, "value": 0, "model_revision": "r1"},
-        {"time": 0.5, "value": 1, "model_revision": "r1"},
-        {"time": 1, "value": 1, "model_revision": "r1"},
-    ]
-    first = state["laws"][0]["segments"][0]
-    first.update(end=0.5, reference_exposure_share=0.5)
-    second = deepcopy(first)
-    second.update(start=0.5, end=1)
-    second["kernel"]["member_outcomes"][0]["components"][0]["amount"] = 100
-    state["laws"][0]["segments"].append(second)
-    incident = compile_incident_state(setup_from_payload(payload), "state").incidents[0]
-    assert incident.annual_rate == pytest.approx(2.5)
-    assert [segment.weight for segment in incident.segments] == pytest.approx(
-        [0.2, 0.8]
-    )
-    marked_mean = 0.0
-    for segment in incident.segments:
-        amount = segment.kernel.member_outcomes[0].components[0].amount
-        assert amount is not None
-        marked_mean += segment.integrated_rate * amount
-    assert marked_mean == pytest.approx(205)
-    assert marked_mean != pytest.approx(2.5 * (10 + 100) / 2)
-
-
-def test_partial_exposure_is_never_normalized() -> None:
-    payload = study_payload()
-    payload["joint_states"][0]["laws"][0]["segments"][0]["reference_exposure_share"] = (
-        0.2
-    )
-    assert compile_incident_state(setup_from_payload(payload), "state").incidents[
-        0
-    ].annual_rate == pytest.approx(0.2)
 
 
 def test_sparse_correlated_epistemic_paths_preserve_eal() -> None:
@@ -131,27 +63,6 @@ def test_weight_only_reduction_preserves_conditional_kernel() -> None:
     ]
 
 
-def test_negative_local_intensity_is_not_hidden_by_positive_integral() -> None:
-    payload = study_payload()
-    path = payload["joint_states"][0]["entity_paths"][0]
-    path["interpolation"] = "linear"
-    path["knots"][1]["value"] = 2.5
-    response = payload["joint_states"][0]["laws"][0]["response"]
-    # The capped last-slope continuation reaches multiplier -1 at x = 2, while
-    # the path's integral stays positive (0.6).
-    response.update(
-        interpolation="linear",
-        points=[{"value": 0, "multiplier": 3}, {"value": 1, "multiplier": 1}],
-    )
-    with pytest.raises(ValueError, match="negative"):
-        _integrate_local_response(
-            EntityPath.model_validate(path),
-            LocalResponse.model_validate(response),
-            0,
-            1,
-        )
-
-
 def test_numerical_refinement_cannot_change_the_law() -> None:
     payload = study_payload()
     payload["alternatives"] = [
@@ -171,9 +82,9 @@ def test_numerical_refinement_cannot_change_the_law() -> None:
 def test_report_split_does_not_change_mathematical_identity() -> None:
     payload = study_payload()
     before = compile_incident_state(setup_from_payload(payload), "state")
-    payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]["member_outcomes"][
-        0
-    ]["components"][0]["report_labels"] = ["one display", "another display"]
+    payload["joint_states"][0]["laws"][0]["kernel"]["outcome"]["components"][0][
+        "report_labels"
+    ] = ["one display", "another display"]
     after = compile_incident_state(setup_from_payload(payload), "state")
     assert before.law_sha256 == after.law_sha256
     assert before.conditional_key == after.conditional_key
@@ -191,9 +102,9 @@ def test_population_and_component_ownership_change_scientific_identity() -> None
         != before.conditional_key
     )
     changed = deepcopy(payload)
-    changed["joint_states"][0]["laws"][0]["segments"][0]["kernel"]["member_outcomes"][
-        0
-    ]["components"][0]["bearer_id"] = "other_victim"
+    changed["joint_states"][0]["laws"][0]["kernel"]["outcome"]["components"][0][
+        "bearer_id"
+    ] = "other_victim"
     assert (
         compile_incident_state(setup_from_payload(changed), "state").law_sha256
         != before.law_sha256
@@ -209,7 +120,7 @@ def test_evidence_origin_changes_provenance_without_changing_law() -> None:
         "selected_sha256": "a" * 64,
         "target": "Conditional initiating count",
         "conditioning": "Given the authored state",
-        "units": "campaigns per study year",
+        "units": "incidents per study year",
         "transport": "None, directly stipulated for this exact target.",
         "review": "Unreviewed fixture",
         "reliance": "Internal numerical test only",
@@ -235,9 +146,7 @@ def test_pooled_accounting_standing_cannot_borrow_the_first_population_label():
     payload["populations"].append(population)
     law = deepcopy(payload["joint_states"][0]["laws"][0])
     law.update(origin_id="provider-origin", scenario_id="provider_only")
-    law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-        "scenario_ids"
-    ] = ["provider_only"]
+    law["kernel"]["outcome"]["components"][0]["scenario_ids"] = ["provider_only"]
     payload["joint_states"][0]["laws"].append(law)
     compiled = compile_incident_state(setup_from_payload(payload), "state")
     assert "accounting standing" in compiled.unavailable_views["pooled"]
@@ -301,9 +210,7 @@ def test_pooled_disclosure_retains_every_incompatible_basis():
     payload["populations"].append(population)
     law = deepcopy(payload["joint_states"][0]["laws"][0])
     law.update(origin_id="other-origin", scenario_id="other")
-    law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-        "scenario_ids"
-    ] = ["other"]
+    law["kernel"]["outcome"]["components"][0]["scenario_ids"] = ["other"]
     payload["joint_states"][0]["laws"].append(law)
     compiled = compile_incident_state(setup_from_payload(payload), "state")
     reason = compiled.unavailable_views["pooled"]

@@ -27,10 +27,8 @@ from catmodel.contracts.incident import (
     ExecutionPlan,
     IncidentLaw,
     JointState,
-    LocalResponse,
     PathKnot,
     PopulationAbsence,
-    ResponsePoint,
 )
 from catmodel.contracts.law_overrides import OverrideWriter
 from catmodel.contracts.public_frontier import NO_PROGRESS_NODE_ID
@@ -392,24 +390,12 @@ def _conditioned(
     return law.model_copy(
         update={
             "deployment_id": instrument.deployment.entity_id,
-            "response": LocalResponse(
-                domain="conditional_annual_kernel",
-                interpolation="linear",
-                extrapolation="flat",
-                points=(ResponsePoint(value=0, multiplier=1),),
-                held_fixed="Annual law conditional on the complete public trajectory; no capability response is applied again.",
-            ),
-            "segments": tuple(
-                segment.model_copy(
-                    update={
-                        "source_public_status": status,
-                        "source_model_id": instrument.model.entity_id,
-                        "source_model_revision": instrument.model.revision
-                        or "hypothetical-source-population",
-                    }
-                )
-                for segment in law.segments
-            ),
+            "domain": "conditional_annual_kernel",
+            "anchor_score": None,
+            "source_public_status": status,
+            "source_model_id": instrument.model.entity_id,
+            "source_model_revision": instrument.model.revision
+            or "hypothetical-source-population",
             "conditioning_context": {
                 **{
                     key: value
@@ -1529,7 +1515,6 @@ def _execution_plan(
         numerical_controls={
             # Work allowances per simulated year (NUM-BUDGETS).
             **work_allowances,
-            "max_members_per_campaign": 2_000_000,
             "tail_gate": tail_gate,
         },
     )
@@ -1597,7 +1582,7 @@ def _setup_limitations(
                 variant_excluded, max_excluded_sample_share
             )
         ),
-        "Native incident simulation retains the separately elicited lab business-loss law. Frozen work allowances per simulated year refuse a run whose individually drawn events or campaign members exceed them.",
+        "Native incident simulation retains the separately elicited lab business-loss law. The work limit bounds the average number of individually drawn incidents per simulated year.",
         "Annual laws are elicited conditional on complete shared public trajectories. Internal capability uncertainty is implicit in those judgments.",
         "Shared public paths preserve that source of dependence only; residual incident independence and parameter coupling remain explicit assumptions.",
         "Source status is defined at incident origin, separately from where a model is used; a public model used internally remains public.",

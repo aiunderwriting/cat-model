@@ -127,9 +127,7 @@ def test_replay_preserves_law_and_numeric_moment_distinctions(tmp_path, case):
         payload = study_payload()
         law = payload["joint_states"][0]["laws"][0]
         law["reference_annual_rate"] = 1e-316 if case == "underflow" else 0
-        law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0][
-            "amount"
-        ] = 1e-9
+        law["kernel"]["outcome"]["components"][0]["amount"] = 1e-9
     plan = _plan(16).model_copy(
         update={"required_arms": ("reference",), "requested_views": views}
     )
@@ -294,7 +292,7 @@ def test_arm_specific_targets_and_effective_sample_controls_round_trip(tmp_path)
             "simulations_by_arm": {"selection": 80},
             "required_state_ids_by_arm": {"selection": ("low",)},
             "numerical_controls_by_arm": {
-                "selection": {"max_campaign_members_per_year": 125}
+                "selection": {"max_vectorized_events_per_year": 125}
             },
         }
     )
@@ -415,7 +413,7 @@ def test_uncoordinated_contract_exposures_can_exceed_unique_gross_and_are_labele
         for identifier in ("first", "second")
     ]
     for state in payload["joint_states"]:
-        outcome = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0]
+        outcome = state["laws"][0]["kernel"]["outcome"]
         outcome["memberships"] = [
             {
                 "component_id": "harm",

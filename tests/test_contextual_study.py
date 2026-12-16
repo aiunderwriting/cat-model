@@ -27,7 +27,7 @@ from catmodel.setup.contextual_node import (
 from catmodel.setup.contextual_setup import compile_contextual_setup
 from catmodel.setup.sensitivity_catalog import FIXED_ANCHOR_UNAVAILABLE_CHALLENGES
 from catmodel.setup.store import build_setup
-from catmodel.simulation.incident import _integrate_local_response
+from catmodel.simulation.incident import compile_incident_state
 from catmodel.simulation.incident_runtime import state_key
 from test_support.contextual_risk import (
     contextual_answer,
@@ -198,7 +198,7 @@ def test_anchor_count_laws_interpolate_and_stay_separate_from_process_loss():
         assert laws[1].reference_annual_rate == pytest.approx(
             5 / 3 * laws[0.5].reference_annual_rate
         )
-        assert laws[1].segments[0].kernel.member_outcomes[0].components[0].amount == 100
+        assert laws[1].kernel.outcome.components[0].amount == 100
 
 
 @pytest.mark.parametrize("field", ["lab_compensation", "lab_annual_business_loss"])
@@ -430,10 +430,10 @@ def test_zero_lab_anchor_is_usable_and_does_not_identify_an_interior_positive_la
     assert not isinstance(middle, PopulationAbsence)
     assert low.annual_lab_losses == ()
     assert high.annual_lab_losses[0].amount == 70
-    assert not middle.segments[0].kernel.campaign_lab_losses
+    assert not middle.kernel.lab_losses
     assert not middle.annual_lab_losses
     assert "both bounding anchors" in middle.unavailable_lab_losses["lab"]
-    assert middle.segments[0].kernel.member_outcomes[0].components[0].amount == 100
+    assert middle.kernel.outcome.components[0].amount == 100
 
 
 def test_heavy_stated_lab_p999_is_a_diagnostic_and_keeps_lab_mean_finite(tmp_path):
@@ -602,6 +602,30 @@ def test_exact_zero_count_retains_structural_zero_even_without_amount_evidence(
     )
 
 
+@pytest.mark.parametrize("second_probability", [0, 0.25])
+def test_import_requires_one_positive_outcome_branch(second_probability):
+    spec = contextual_instrument().model_dump(mode="json")
+    spec["nodes"][0]["branches"].append(
+        {"branch_id": "two", "definition": "A second synthetic event type"}
+    )
+    instrument = ContextualRiskInstrument.model_validate(spec)
+    payload = contextual_answer().model_dump(mode="json")
+    first = payload["branches"][0]
+    first["probability"] = 1 - second_probability
+    payload["branches"].append(
+        {**first, "branch_id": "two", "probability": second_probability}
+    )
+    answer = ContextualRiskAnswer.model_validate(payload)
+    law = compile_contextual_node(instrument, instrument.nodes[0], {0: answer}, 0)
+    if second_probability:
+        assert isinstance(law, PopulationAbsence)
+        assert law.disposition == "unavailable"
+        assert "More than one outcome branch has positive probability" in law.reason
+    else:
+        assert not isinstance(law, PopulationAbsence)
+        assert len(law.kernel.outcome.components) == len(first["components"])
+
+
 def test_native_severity_retains_governed_tail_and_rank_group_but_not_p999_authority():
     instrument = contextual_instrument()
     payload = contextual_answer().model_dump(mode="json")
@@ -633,10 +657,7 @@ def test_native_severity_retains_governed_tail_and_rank_group_but_not_p999_autho
         0,
     )
     assert first == second
-    assert (
-        first.segments[0].kernel.member_outcomes[0].components[0].rank_group_id
-        == "severity"
-    )
+    assert first.kernel.outcome.components[0].rank_group_id == "contextual::severity"
 
 
 def test_native_qualification_rejection_marks_only_that_node_unavailable():
@@ -759,7 +780,8 @@ def test_fixed_score_law_cannot_be_reattached_to_a_moving_path(interpolation):
     study = composed_setup
     state = next(row for row in study.joint_states if row.weight)
     law = state.laws[0]
-    assert _integrate_local_response(state.entity_paths[0], law.response, 0, 1) == 1
+    assert law.anchor_score == state.entity_paths[0].knots[0].value
+    compile_incident_state(study, state.state_id)
     path = state.entity_paths[0].model_copy(
         update={
             "interpolation": interpolation,
@@ -772,8 +794,17 @@ def test_fixed_score_law_cannot_be_reattached_to_a_moving_path(interpolation):
             ),
         }
     )
-    with pytest.raises(ValueError, match="outside its authored coordinate support"):
-        _integrate_local_response(path, law.response, 0, 1)
+    from dataclasses import replace
+
+    moved = state.model_copy(update={"entity_paths": (path, *state.entity_paths[1:])})
+    modified = replace(
+        study,
+        joint_states=tuple(
+            moved if row is state else row for row in study.joint_states
+        ),
+    )
+    with pytest.raises(ValueError, match="outside its anchor score"):
+        compile_incident_state(modified, state.state_id)
 
 
 def test_multiple_nodes_need_an_authored_origin_and_amount_partition():

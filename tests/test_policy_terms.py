@@ -1,7 +1,6 @@
 """The array reduction of policy terms matches an exact scalar oracle.
 
-Seeded random years of episodes (a campaign mark and members, from two source
-origins) carry covered shares of components under memberships of every
+Seeded random years of incidents from two source origins carry covered shares of components under memberships of every
 occurrence scope, with defense loadings inside and outside the limits; random
 contracts carry occurrence and annual retentions and limits and either
 outside-limit aggregation. ``PolicyReduction`` must give each year's
@@ -73,60 +72,50 @@ def _contracts(rng, dyadic):
 def _year(rng, dyadic, contracts, year):
     """One year's covered parts, as rows in the order they add.
 
-    Each row is (origin, event, mark member, occurrence scope, occurrence ID,
-    contract, amount, outside): an episode's campaign mark (member -1) comes
-    before its members, and each covered share's base part before its
+    Each row contains the origin, event, occurrence scope and ID, contract,
+    amount and outside flag. Each covered share's base part comes before its
     membership's and its contract's defense loadings.
     """
     rows = []
     for event in range(int(rng.integers(0, 4))):
         origin = ORIGINS[int(rng.integers(len(ORIGINS)))]
-        marks = ([-1] if rng.random() < 0.5 else []) + list(
-            range(int(rng.integers(0, 4)))
-        )
-        for member in marks:
-            for _ in range(int(rng.integers(1, 4))):
-                component = _value(rng, dyadic, scale=10)
-                for number, contract in enumerate(contracts):
-                    if rng.random() >= 0.6:
-                        continue
-                    scopes = ["campaign", "contract_year"] + (
-                        ["member"] if member >= 0 else []
-                    )
-                    scope = scopes[int(rng.integers(len(scopes)))]
-                    occurrence = (
-                        None
-                        if scope == "campaign" and rng.random() < 0.5
-                        else ("x", "y")[int(rng.integers(2))]
-                    )
-                    covered = (
-                        component * _fraction(rng, dyadic) * _fraction(rng, dyadic)
-                    )
-                    outside = bool(rng.random() < 0.2)
-                    parts = [(outside, covered)]
-                    loading = _value(rng, dyadic, scale=0.5, zero=0.6)
-                    if contract.defense_loading == 0 and loading > 0:
-                        parts.append((bool(rng.random() < 0.5), covered * loading))
-                    if contract.defense_loading > 0 and not outside:
-                        parts.append(
-                            (
-                                contract.defense_outside_limits,
-                                covered * contract.defense_loading,
-                            )
-                        )
-                    rows.extend(
+        for _ in range(int(rng.integers(1, 4))):
+            component = _value(rng, dyadic, scale=10)
+            for number, contract in enumerate(contracts):
+                if rng.random() >= 0.6:
+                    continue
+                scopes = ["member", "contract_year"]
+                scope = scopes[int(rng.integers(len(scopes)))]
+                occurrence = (
+                    None
+                    if scope == "member" and rng.random() < 0.5
+                    else ("x", "y")[int(rng.integers(2))]
+                )
+                covered = component * _fraction(rng, dyadic) * _fraction(rng, dyadic)
+                outside = bool(rng.random() < 0.2)
+                parts = [(outside, covered)]
+                loading = _value(rng, dyadic, scale=0.5, zero=0.6)
+                if contract.defense_loading == 0 and loading > 0:
+                    parts.append((bool(rng.random() < 0.5), covered * loading))
+                if contract.defense_loading > 0 and not outside:
+                    parts.append(
                         (
-                            origin,
-                            (year, event),
-                            member,
-                            scope,
-                            occurrence,
-                            number,
-                            value,
-                            is_outside,
+                            contract.defense_outside_limits,
+                            covered * contract.defense_loading,
                         )
-                        for is_outside, value in parts
                     )
+                rows.extend(
+                    (
+                        origin,
+                        (year, event),
+                        scope,
+                        occurrence,
+                        number,
+                        value,
+                        is_outside,
+                    )
+                    for is_outside, value in parts
+                )
     return rows
 
 
@@ -145,14 +134,11 @@ def _reduced(year_rows, contracts):
         columns = defaultdict(list)
         for rows in year_rows:
             for row in rows:
-                source, event, member, scope, occurrence, contract, amount, outside = (
-                    row
-                )
+                source, event, scope, occurrence, contract, amount, outside = row
                 if source != origin:
                     continue
                 number = events.setdefault(event, len(events))
                 columns["event"].append(number)
-                columns["member"].append(member if scope == "member" else -1)
                 columns["occurrence"].append(reduction.code(scope, occurrence))
                 columns["contract"].append(contract)
                 columns["contract_year"].append(scope == "contract_year")
@@ -162,7 +148,6 @@ def _reduced(year_rows, contracts):
             continue
         parts = CoveredParts(
             np.array(columns["event"], dtype=np.int64),
-            np.array(columns["member"], dtype=np.int64),
             np.array(columns["occurrence"], dtype=np.int64),
             np.array(columns["contract"], dtype=np.int64),
             np.array(columns["contract_year"], dtype=bool),
@@ -180,7 +165,7 @@ def _tolerance(rows, contracts):
     and limit steps adds at most one rounding of a quantity no larger than
     ``magnitude``, the year's covered parts and retentions together."""
     count = 4 * (len(rows) + len(contracts) + 1)
-    magnitude = math.fsum(row[6] for row in rows) + math.fsum(
+    magnitude = math.fsum(row[5] for row in rows) + math.fsum(
         (contract.occurrence_retention + 1) * (len(rows) + 1)
         + contract.annual_retention
         for contract in contracts
@@ -230,7 +215,6 @@ def _single_year(parts, contracts, **views):
         np.zeros(max(events) + 1, dtype=np.int64),
         CoveredParts(
             np.array(events, dtype=np.int64),
-            np.full(len(parts), -1, dtype=np.int64),
             np.array(codes, dtype=np.int64),
             np.array(numbers, dtype=np.int64),
             np.zeros(len(parts), dtype=bool),

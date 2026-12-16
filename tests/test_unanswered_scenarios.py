@@ -1748,7 +1748,7 @@ def _panel_laws(setup):
         _, model, index = respondents[int(state.epistemic_group_id.rsplit("-", 1)[1])]
         weights[node, (model, index)] = state.weight
         for law in state.laws:
-            (status,) = {segment.source_public_status for segment in law.segments}
+            status = law.source_public_status
             laws[node, (model, index), law.scenario_id, status] = law
     assert len(laws) == len(weights) * len(LEAF_COUNTS) * len(SOURCE_STATUSES)
     return weights, laws

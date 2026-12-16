@@ -41,7 +41,7 @@ def test_setup_run_results_reuses_capture_without_simulating(tmp_path, monkeypat
     from catmodel.results import execution
     from catmodel.setup.store import load_setup
 
-    source = config_path("setups", "stipulated-campaign")
+    source = config_path("setups", "golden-poisson")
     plan = json.loads((source / "plan.json").read_bytes())
     plan["simulations"] = 24
     plan_path = tmp_path / "plan.json"
@@ -141,7 +141,7 @@ def test_setup_run_results_reuses_capture_without_simulating(tmp_path, monkeypat
     assert replay["analysis_sha256"] == initial["analysis_sha256"]
 
     weights_path = tmp_path / "weights.json"
-    weights_path.write_text(json.dumps({"slow_fixed": 0.25, "fast_rising": 0.75}))
+    weights_path.write_text(json.dumps({"fixed": 1}))
     reweighted_path = tmp_path / "reweighted"
     invoke(
         "results",
@@ -221,9 +221,9 @@ def test_paths_that_are_not_what_an_option_reads_are_named(tmp_path):
 
 def test_setup_build_refuses_an_unsupported_numerical_control(tmp_path):
     """A plan naming an unsupported control fails at build, not when it runs."""
-    source = config_path("setups", "stipulated-campaign")
+    source = config_path("setups", "golden-poisson")
     plan = json.loads((source / "plan.json").read_bytes())
-    plan["numerical_controls"]["max_events"] = 200_000
+    plan.setdefault("numerical_controls", {})["max_events"] = 200_000
     plan_path = tmp_path / "plan.json"
     plan_path.write_text(json.dumps(plan))
     result = CliRunner().invoke(
@@ -261,8 +261,8 @@ def test_setup_build_refuses_an_unsupported_numerical_control(tmp_path):
             "numerical control event_batch_size must be a positive integer",
         ),
         (
-            {"max_campaign_members_per_year": None},
-            "numerical control max_campaign_members_per_year must be a positive integer",
+            {"max_vectorized_events_per_year": None},
+            "numerical control max_vectorized_events_per_year must be a positive integer",
         ),
     ],
     ids=["string-views", "misspelt-view", "null-batch-size", "null-allowance"],

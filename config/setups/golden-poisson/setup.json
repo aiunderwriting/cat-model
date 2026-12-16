@@ -12,7 +12,7 @@
       "scale_id": "fixed_score",
       "quantity_definition": "Stipulated constant capability coordinate",
       "unit": "stipulated index points",
-      "reference_definition": "Zero is the rate reference",
+      "reference_definition": "Zero is the reference score",
       "measurement_protocol": "Openly stipulated example, not measurement."
     }
   ],
@@ -55,7 +55,7 @@
       "original_sha256": "98bb9d590b1354edb31649d55f1b25520e7fac8a8f8097e5ad327c60e8e9fd79",
       "selected_sha256": "98bb9d590b1354edb31649d55f1b25520e7fac8a8f8097e5ad327c60e8e9fd79",
       "target": "Annual incident count, ground-up loss per incident and policy terms of the hand-checkable example",
-      "conditioning": "One fixed state: a constant rate with no capability response",
+      "conditioning": "One state with a constant annual rate",
       "units": "Incidents per year; USD at study start before recovery",
       "transport": "No evidence transfer; every number is authored for the hand derivation",
       "review": "Software numerical checks only",
@@ -99,110 +99,73 @@
           "evidence_ids": [
             "stipulated_inputs"
           ],
-          "response": {
-            "interpolation": "linear",
-            "extrapolation": "flat",
-            "points": [
-              {
-                "value": 0,
-                "multiplier": 1
-              }
-            ],
-            "held_fixed": "Constant rate; no capability response."
-          },
-          "segments": [
-            {
-              "start": 0,
-              "end": 1,
-              "reference_exposure_share": 1,
-              "initiation_probability": 1,
-              "kernel": {
-                "cluster": {
-                  "family": "finite",
-                  "support": [
-                    {
-                      "count": 1,
-                      "probability": 1
-                    }
-                  ]
-                },
-                "shared_probability": 1,
-                "unit_probability": 1,
-                "member_outcomes": [
-                  {
-                    "probability": 1,
+          "qualification_assumption": "Every counted incident is a qualifying loss.",
+          "kernel": {
+            "outcome": {
+              "components": [
+                {
+                  "component_id": "victim_loss",
+                  "bearer_id": "victim",
+                  "nature": "resource_cost",
+                  "contributor_ids": [
+                    "model"
+                  ],
+                  "scenario_ids": [
+                    "golden"
+                  ],
+                  "severity": {
+                    "kind": "native_severity",
+                    "schema_version": 1,
+                    "representation": "mixture",
                     "components": [
                       {
-                        "component_id": "victim_loss",
-                        "bearer_id": "victim",
-                        "nature": "resource_cost",
-                        "contributor_ids": [
-                          "model"
-                        ],
-                        "scenario_ids": [
-                          "golden"
-                        ],
-                        "severity": {
-                          "kind": "native_severity",
-                          "schema_version": 1,
-                          "representation": "mixture",
-                          "components": [
-                            {
-                              "p5": 10,
-                              "p25": 10,
-                              "p50": 10,
-                              "p75": 10,
-                              "p95": 10
-                            },
-                            {
-                              "p5": 100,
-                              "p25": 100,
-                              "p50": 100,
-                              "p75": 100,
-                              "p95": 100
-                            }
-                          ],
-                          "weights": [
-                            0.8,
-                            0.2
-                          ]
-                        },
-                        "rank_group_id": "incident_loss"
+                        "p5": 10,
+                        "p25": 10,
+                        "p50": 10,
+                        "p75": 10,
+                        "p95": 10
+                      },
+                      {
+                        "p5": 100,
+                        "p25": 100,
+                        "p50": 100,
+                        "p75": 100,
+                        "p95": 100
                       }
                     ],
-                    "financial_mapping_complete": true,
-                    "obligations": [
-                      {
-                        "component_id": "victim_loss",
-                        "entity_id": "model",
-                        "fraction": 1
-                      }
-                    ],
-                    "payments": [
-                      {
-                        "component_id": "victim_loss",
-                        "entity_id": "model",
-                        "fraction": 1
-                      }
-                    ],
-                    "memberships": [
-                      {
-                        "component_id": "victim_loss",
-                        "contract_id": "policy",
-                        "obligated_entity_id": "model",
-                        "eligible": true
-                      }
+                    "weights": [
+                      0.8,
+                      0.2
                     ]
-                  }
-                ],
-                "gate_meaning": "No qualification gate: every counted incident is a loss.",
-                "selection_assumption": "Two-point severity independent of the count.",
-                "displacement_assumption": "No displacement."
-              }
+                  },
+                  "rank_group_id": "incident_loss"
+                }
+              ],
+              "financial_mapping_complete": true,
+              "obligations": [
+                {
+                  "component_id": "victim_loss",
+                  "entity_id": "model",
+                  "fraction": 1
+                }
+              ],
+              "payments": [
+                {
+                  "component_id": "victim_loss",
+                  "entity_id": "model",
+                  "fraction": 1
+                }
+              ],
+              "memberships": [
+                {
+                  "component_id": "victim_loss",
+                  "contract_id": "policy",
+                  "obligated_entity_id": "model",
+                  "eligible": true
+                }
+              ]
             }
-          ],
-          "input_stage": "qualified_initiator",
-          "qualification_assumption": "Every counted incident is a qualifying loss."
+          }
         }
       ]
     }

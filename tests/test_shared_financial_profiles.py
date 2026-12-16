@@ -21,9 +21,7 @@ def test_native_financial_marks_retain_component_expense_loading():
         occurrence_retention=0, occurrence_limit=50, annual_retention=0, annual_limit=85
     )
     for state in payload["joint_states"]:
-        membership = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0][
-            "memberships"
-        ][0]
+        membership = state["laws"][0]["kernel"]["outcome"]["memberships"][0]
         membership.update(defense_loading=0.2, defense_outside_limits=True)
     study = setup_from_payload(payload)
     result, unavailable, _ = simulate_incident_state(
@@ -46,9 +44,7 @@ def test_outside_component_expense_removes_an_occurrence_variance_bound(
 ):
     payload = encode_scientific(_financial_study(shape=0.6))
     for state in payload["joint_states"]:
-        membership = state["laws"][0]["segments"][0]["kernel"]["member_outcomes"][0][
-            "memberships"
-        ][0]
+        membership = state["laws"][0]["kernel"]["outcome"]["memberships"][0]
         membership.update(defense_loading=0.2, defense_outside_limits=outside)
     study = setup_from_payload(payload)
     plan = _plan(128).model_copy(

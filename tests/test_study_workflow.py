@@ -25,8 +25,8 @@ from test_support.results import (
 )
 from test_support.run_setup import setup_from_payload
 from test_support.study import (
-    _count_control_study,
     _financial_study,
+    _matched_control_study,
     _package,
     _plan,
     _study,
@@ -39,7 +39,7 @@ def test_frozen_run_replay_reweight_and_current_reducer_identity(tmp_path, monke
         "connect",
         lambda *_: (_ for _ in ()).throw(AssertionError("network is forbidden")),
     )
-    package = _package(tmp_path, study=_study(response_cost=10), plan=_plan(3000))
+    package = _package(tmp_path, study=_study(), plan=_plan(3000))
     report = run_setup(
         setup_path=package.root, output=tmp_path / "run", code_commit="producer"
     )
@@ -102,9 +102,9 @@ def test_weight_only_new_package_reuses_but_changed_kernel_refuses(tmp_path):
         output=tmp_path / "reweighted.json",
         code_commit="reducer",
     )
-    changed["joint_states"][0]["laws"][0]["segments"][0]["kernel"]["member_outcomes"][
-        0
-    ]["components"][0]["amount"] = 101
+    changed["joint_states"][0]["laws"][0]["kernel"]["outcome"]["components"][0][
+        "amount"
+    ] = 101
     changed_package = _package(
         tmp_path, setup_from_payload(changed), name="changed-package"
     )
@@ -145,7 +145,7 @@ def test_original_evidence_bytes_required_and_exact_package_closure(tmp_path):
             "origin": "stipulation",
             "original_sha256": digest,
             "selected_sha256": digest,
-            "target": "Attempted campaign rate.",
+            "target": "Incident rate.",
             "conditioning": "Selected origin population.",
             "units": "per study year",
             "transport": "None; authored for this target.",
@@ -235,7 +235,7 @@ def test_reduction_retains_original_and_current_evidence_assessments(tmp_path):
             "origin": "stipulation",
             "original_sha256": digest,
             "selected_sha256": digest,
-            "target": "Attempted campaigns.",
+            "target": "Qualifying incidents.",
             "conditioning": "Complete conditional state.",
             "units": "per year",
             "transport": "Authored for this target.",
@@ -278,7 +278,7 @@ def test_reduction_retains_original_and_current_evidence_assessments(tmp_path):
 
 
 def test_frozen_plan_requires_transitive_named_control_closure(tmp_path):
-    study = _count_control_study()
+    study = _matched_control_study()
     plan = _plan(200).model_copy(update={"required_arms": ("reference", "stress")})
     with pytest.raises(ValueError, match=r"matched controls.*control-a.*control-b"):
         _package(tmp_path, study, plan, name="missing-both")
@@ -292,7 +292,7 @@ def test_frozen_plan_requires_transitive_named_control_closure(tmp_path):
 
 
 def test_run_captures_controls_and_reports_designated_control_contrasts(tmp_path):
-    study = _count_control_study()
+    study = _matched_control_study()
     plan = _plan(300).model_copy(
         update={"required_arms": ("reference", "stress", "control-a", "control-b")}
     )

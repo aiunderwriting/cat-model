@@ -186,9 +186,11 @@ The base law and the forecast alternatives are integrated on the same collected 
 
 Fejér's rule with `n` nodes contains the rule with `(n − 1)/2` nodes, and the sensitivity summary reports each integrated arm's EAL under both. The difference indicates the coarser rule's error and bounds neither rule's. Its indicator is `uninformative` when one node carries more than 95% of the embedded rule's weight, and `exact` for the no-progress point mass.
 
-No capability response is extrapolated without a bound. A fixed-anchor instrument's anchors must cover its integer range, and authored `LocalResponse` curves with `extrapolation: last_slope` continue the top slope for one top-anchor spacing and are flat beyond (`LAST_SLOPE_CAP_SPACINGS`).
+Fixed-anchor instruments cover their full integer range. Import interpolates answers only between anchors and binds each resulting law to its score. A public trajectory has its own annual law.
 
 ## Event populations and frequency
+
+For a given state and parameter rank, incidents arrive at a constant rate throughout the study year. The rate counts qualifying incidents. Each incident has one outcome, which may include several loss components. The count is Poisson in the main pipeline. The `count_family` comparison uses a negative binomial with the same mean and a fixed variance-to-mean ratio.
 
 Each scenario has two estimates of the same quantity, the expected number of [qualifying incidents](#counted-units) in a year. A respondent gives a direct count and, in a separate call without that answer, estimates the steps leading to an incident. Both questions ask for p5, p25, p50, p75 and p95 of the respondent's uncertainty.
 
@@ -247,16 +249,6 @@ This weighting gives the leaf sum and each category answer along the tallest bra
 Apply `g` to every descendant's count and both large-loss counts, leaving severity unchanged. Multiply the factors along each path and clamp the result to [0.0001, 10,000]. Scale remainders too, but report them separately and leave them out of simulated totals.
 
 The `frequency_estimate` [diagnostic](docs/setup-run-results.md#sensitivity-diagnostics) shows EAL with either count alone, each follow-up undone in turn and category weights at either extreme.
-
-### Hand-authored counts
-
-For [authored setups](docs/setup-run-results.md#frozen-workflow), the Poisson rate can also depend on exposure segments `T_j`, their shares `e_j`, initiation probabilities `q_j` and a capability response curve.
-
-```text
-Λ = λ·Σ_j e_j·q_j·(1/|T_j|) ∫_{T_j} response(c(t)) dt
-```
-
-Here λ is the reference rate. A lab study asks for counts that already qualify, so the multiplier on λ is one.
 
 ## Pooling and parameter uncertainty
 
@@ -406,7 +398,7 @@ A share contradicts the quantiles when it implies a different tail band from the
 
 ## Dependence and capability mixture
 
-Authored setups have three count-dependence experiments: a negative binomial count with a fixed variance-to-mean ratio, a shared gamma intensity factor and a Gaussian fixed-marginal count copula, the last two with matched controls. Joint states may have sparse support, so trajectories, respondent judgments and physical factors can be dependent; product weights are an assumption.
+Counts are independent across origins given the joint state and parameter ranks. A negative-binomial law with a fixed variance-to-mean ratio changes dispersion within one origin. Joint states may have sparse support, so trajectories, respondent judgments and physical factors can be dependent; product weights are an assumption.
 
 ## Numerical execution and outputs
 

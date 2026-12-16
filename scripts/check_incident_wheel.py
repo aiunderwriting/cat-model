@@ -2,7 +2,7 @@
 stipulated examples with it outside the checkout.
 
 Outside a checkout the commands record the installed version as the code's
-identity, which each example's setup and the campaign example's run are
+identity, which each example's setup and the golden Poisson run are
 checked to carry.
 """
 
@@ -26,10 +26,10 @@ socket.getaddrinfo = blocked
 _ACCEPTANCE = """
 import hashlib, json, math, os
 import numpy as np
+from copy import deepcopy
 from importlib.metadata import version
 from pathlib import Path
 import catmodel
-from catmodel.contracts.incident import ExecutionPlan
 from catmodel.setup.store import load_setup
 from catmodel.resources import config_path, source_checkout_root
 from catmodel.scenarios.coverage_register import load_coverage_register
@@ -56,18 +56,35 @@ assert {row.id for row in load_scenarios(scenarios_path())} == {
     entry["id"] for entry in catalog["scenarios"]
 }
 root = Path.cwd()
-source = config_path("setups", "stipulated-campaign")
-plan = ExecutionPlan.model_validate_json((source / "plan.json").read_bytes())
+source = config_path("setups", "golden-poisson")
 code = os.environ["CAT_ACCEPTANCE_COMMIT"]
 def invoke(*args):
     import subprocess, sys
     subprocess.run([str(Path(sys.executable).with_name("catmodel")), *map(str, args)],
                    check=True, capture_output=True, text=True)
 
+# Exercise a saved law override on a temporary copy of golden Poisson. The
+# alternative keeps every gross loss but cannot identify the insurance payout.
+spec = json.loads((source / "setup.json").read_bytes())
+plan = json.loads((source / "plan.json").read_bytes())
+(state,) = spec["joint_states"]
+(override,) = deepcopy(state["laws"])
+override["kernel"]["outcome"]["financial_mapping_complete"] = False
+spec["alternatives"] = [{
+    "alternative_id": "incomplete_mapping",
+    "purpose": "scientific_alternative",
+    "description": "The mapping from losses to policy payments is incomplete.",
+    "overrides": [{"state_id": state["state_id"], "law": override}],
+}]
+plan["required_arms"].append("incomplete_mapping")
+(root / "spec.json").write_text(json.dumps(spec))
+(root / "plan.json").write_text(json.dumps(plan))
+
 setup = root / "setup"
-invoke("setup", "build", "--spec", source / "setup.json",
-       "--plan", source / "plan.json", "--setup-id", "installed-wheel-example",
+invoke("setup", "build", "--spec", root / "spec.json",
+       "--plan", root / "plan.json", "--setup-id", "installed-wheel-example",
        "--evidence", source / "evidence", "--output", setup)
+assert len(list((setup / "alternatives").glob("*.json"))) == 1
 package = load_setup(setup)
 # The installed wheel has no checkout: a setup and a run record its version
 # and no commit.
@@ -80,8 +97,11 @@ installed = report["producer_provenance"]
 assert installed["tree_state"] == "installed", installed
 assert installed["commit"] is None and installed["version"] == version("catmodel")
 capture = root / "run" / "capture"
-before = {str(p.relative_to(capture)): hashlib.sha256(p.read_bytes()).hexdigest()
-          for p in capture.rglob("*") if p.is_file()}
+def capture_hashes(directory):
+    return {str(p.relative_to(directory)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in directory.rglob("*") if p.is_file()}
+
+before = capture_hashes(capture)
 invoke("results", "replay", "--setup", setup, "--capture", capture,
        "--output", root / "replay")
 replay = load_results(root / "replay" / "results.json", diagnostics=True)
@@ -99,6 +119,7 @@ conditional_package = load_setup(conditional_setup)
 assert conditional_package.manifest.code_provenance["tree_state"] == "installed"
 invoke("run", "--setup", conditional_setup, "--output", root / "conditional-run")
 conditional_capture = root / "conditional-run/capture"
+conditional_before = capture_hashes(conditional_capture)
 conditional_export = export_results(
     setup_path=conditional_setup, capture_directory=conditional_capture,
     output=root / "conditional-export",
@@ -108,44 +129,52 @@ assert conditional_export.conditioning["status"] == "available"
 kernel = ConditionalCapture(conditional_package, conditional_capture).kernel_at("internal", 1, "reference")
 assert abs(kernel.metrics("welfare")["expected_annual_loss"] - 70) < 1e-10
 assert abs(kernel.metrics("lab_loss::lab")["expected_annual_loss"] - 28) < 1e-10
+# Reweight the conditional example to ECI 1, a zero-mass forecast coordinate.
 weights = root / "weights.json"
-weights.write_text(json.dumps({"slow_fixed": .25, "fast_rising": .75}))
-invoke("results", "replay", "--setup", setup, "--capture", capture,
+weights.write_text(json.dumps({
+    state.state_id: (0.25 if state.state_id.endswith(":state") else 0.75)
+    if ":eci:1:" in state.state_id else 0.0
+    for state in conditional_package.joint_states
+}))
+invoke("results", "replay", "--setup", conditional_setup, "--capture", conditional_capture,
        "--weights", weights, "--level", ".95", "--output", root / "reweighted")
 weighted = load_results(root / "reweighted" / "results.json")
-after = {str(p.relative_to(capture)): hashlib.sha256(p.read_bytes()).hexdigest()
-         for p in capture.rglob("*") if p.is_file()}
-assert before == after
+weighted_eal = weighted["arms"]["reference"]["metrics"]["welfare"]["expected_annual_loss"]
+assert abs(weighted_eal - 70) < 1e-10
+assert before == capture_hashes(capture)
+assert conditional_before == capture_hashes(conditional_capture)
 draws, metadata = load_run_capture(capture)
-assert set(draws) == set(plan.required_arms)
-assert all(len(arm) == 2 for arm in draws.values())
+assert set(draws) == set(plan["required_arms"])
+assert all(len(arm) == 1 for arm in draws.values())
 assert metadata.physical_joint_semantics == "physical_joint_samples"
-means = {}
-for arm, expected in (("reference",171.6),("contained",54.8),("displacement",96.4)):
-    metrics = report["arms"][arm]["metrics"]
-    value = metrics["gross"]["expected_annual_loss"]
-    assert metrics["gross"]["eal_estimator"] == "native_analytic_mean"
-    assert abs(value - expected) <= max(1e-10, abs(expected) * 1e-12), (arm,value,expected)
-    empirical = metrics["gross"]["normalized_empirical_mean"]
-    precision = report["diagnostics"]["arms"][arm]["views"]["gross"]["mean_diagnostics"]
-    assert precision["empirical_mean_numerical_interval_95"] is None
-    state_weights = {row.state_id: row.weight for row in package.joint_states}
-    # Batch means: 16 contiguous batches of years, the same years in each state.
-    batch_means = 0.0
-    for key, draw in draws[arm].items():
-        assert draw.views["gross"].variance_exists
-        values = draw.annual_losses["gross"]
-        weight = state_weights[metadata.states[key].state_id]
-        batch = np.arange(len(values)) * 16 // len(values)
-        batch_means = batch_means + weight * np.bincount(batch, weights=values) / np.bincount(batch)
-    empirical_se = float(np.std(batch_means, ddof=1)) / 4
-    assert math.isclose(precision["empirical_mean_standard_error"], empirical_se, rel_tol=1e-9)
-    assert abs(empirical - expected) <= 6 * empirical_se, (arm,empirical,expected,empirical_se)
-    assert metrics["net_resource_cost"]["status"] == "unavailable"
-    assert metrics["scenario::campaign_harm::gross"]["status"] == "unavailable"
-    assert metrics["financial"]["status"] == "unavailable"
-    means[arm] = {"reported_native_analytic_eal":value, "normalized_empirical_mean":empirical, "empirical_standard_error":empirical_se, "independent_analytic_eal":expected}
-assert weighted["analysis_sha256"] != replay["analysis_sha256"]
+# The golden loss has mean .8 * 10 + .2 * 100. Its policy pays 50 only
+# on the high loss. The annual number of high losses is Poisson(.1).
+metrics = report["arms"]["reference"]["metrics"]
+expected = 0.5 * (0.8 * 10 + 0.2 * 100)
+value = metrics["gross"]["expected_annual_loss"]
+assert metrics["gross"]["eal_estimator"] == "native_analytic_mean"
+assert value == expected
+alternative = report["arms"]["incomplete_mapping"]["metrics"]
+assert alternative["gross"]["expected_annual_loss"] == value
+assert alternative["financial"]["status"] == "unavailable"
+empirical = metrics["gross"]["normalized_empirical_mean"]
+precision = report["diagnostics"]["arms"]["reference"]["views"]["gross"]["mean_diagnostics"]
+assert precision["empirical_mean_numerical_interval_95"] is None
+(draw,) = draws["reference"].values()
+assert draw.views["gross"].variance_exists
+values = draw.annual_losses["gross"]
+batch = np.arange(len(values)) * 16 // len(values)
+batch_means = np.bincount(batch, weights=values) / np.bincount(batch)
+empirical_se = float(np.std(batch_means, ddof=1)) / 4
+assert math.isclose(precision["empirical_mean_standard_error"], empirical_se, rel_tol=1e-9)
+assert abs(empirical - expected) <= 6 * empirical_se
+payment = metrics["financial"]["expected_annual_loss"]
+assert abs(payment - 5) <= 6 * math.sqrt(250 / len(values))
+means = {"reference": {"reported_native_analytic_eal": value,
+                       "normalized_empirical_mean": empirical,
+                       "empirical_standard_error": empirical_se,
+                       "independent_analytic_eal": expected,
+                       "financial_eal": payment}}
 summary = {"installed_module":catmodel.__file__, "code_commit":code,
            "code_provenance":{"setup":built, "run":installed},
            "network_blocked":True, "provider_keys_present":False,
@@ -197,12 +226,12 @@ shares=policy_shares(components,
     tuple(ComponentObligation.model_validate(row) for row in mark["obligations"]),
     tuple(ComponentPayment.model_validate(row) for row in mark["payments"]),
     tuple(PolicyMembership.model_validate(row) for row in mark["memberships"]),
-    (),{contract.contract_id:contract})
+    None,{contract.contract_id:contract})
 # One year of one event: the array reduction the simulation applies.
 reduction=PolicyReduction((contract,),1,financial=True,occurrence_maximum=False)
 event=np.zeros(1,dtype=np.int64)
 amounts=[np.array([row.amount],dtype=float) for row in components]
-reduction.add(event,share_parts(reduction,shares,amounts,(),event),origin="stipulated-origin")
+reduction.add(event,share_parts(reduction,shares,amounts,None,event),origin="stipulated-origin")
 gross=sum(row.amount*component_view_weight(row,"gross") for row in components)
 payment=float(reduction.views()["financial"][0])
 assert gross==100

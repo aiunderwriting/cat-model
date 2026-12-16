@@ -81,7 +81,7 @@ def _lab_law(instrument, answer, **options):
     )
     assert isinstance(law, IncidentLaw)
     # The same cap bounds each episode and, separately, the annual business loss.
-    (episode,) = law.segments[0].kernel.campaign_lab_losses
+    (episode,) = law.kernel.lab_losses
     (lab,) = law.annual_lab_losses
     assert episode.amount == 0
     return law, lab
@@ -107,7 +107,7 @@ def test_every_lab_is_capped_at_the_lower_of_value_and_endpoint(
         {"status": "available", "positive_probability": 1, "loss": LAB_LOSS_QUANTILES}
     )
     law, lab = _lab_law(instrument, stochastic, **options)
-    assert law.segments[0].kernel.campaign_lab_losses[0].episode_cap == expected
+    assert law.kernel.lab_losses[0].episode_cap == expected
     assert lab.severity is not None
     top = native_severity_sampler(lab.severity).quantile(1)
     assert top == (math.inf if expected is None else pytest.approx(expected))

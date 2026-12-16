@@ -43,7 +43,7 @@ Check [comparison coverage](setup-run-results.md#contextual-comparisons) before 
 
 Scenarios share a capability path and respondent. Given both, their counts and severities are independent. A shock affecting several scenarios could make extreme annual losses more likely. This assumption leaves additive EAL unchanged.
 
-The lab's compensation share is fixed within a scenario for a given set of answers. Its annual business loss is independent of societal losses and doesn't grow with incident count beyond the first incident. Only authored setups can stress shared shocks to counts, with [provisional parameters](../assumptions.md#dep-residual-factor).
+The lab's compensation share is fixed within a scenario for a given set of answers. Its annual business loss is independent of societal losses and doesn't grow with incident count beyond the first incident. The engine cannot run the [shared gamma intensity](../assumptions.md#dep-residual-factor) or [Gaussian count-copula](../assumptions.md#dep-conditional-independence) stresses required by the register.
 
 ## 6. The capability forecast rests on few releases
 

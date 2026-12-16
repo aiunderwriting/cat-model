@@ -179,7 +179,7 @@ def test_probability_of_an_incident_is_integrated_over_the_rank(
         annual_rate=2.0,
         count_family=family,
         count_variance_to_mean=dispersion,
-        segments=(),
+        kernel=law.kernel,
         parameter_rank=law.parameter_rank,
     )
     result = at_least_one_probability(incident)
@@ -209,7 +209,7 @@ def test_fixed_rate_probability_is_closed_form():
             annual_rate=0.7,
             count_family=family,
             count_variance_to_mean=dispersion,
-            segments=(),
+            kernel=_law(FIXED).kernel,
         )
         assert at_least_one_probability(incident) == (
             pytest.approx(expected, rel=1e-15),
@@ -253,5 +253,5 @@ def test_business_loss_leaves_welfare_and_admission_unchanged():
     # floor, are the same law: the business loss is outside every episode.
     plain = _law({"status": "available", "positive_probability": 0})
     loaded = _law(FIXED)
-    assert loaded.segments == plain.segments
+    assert loaded.kernel == plain.kernel
     assert loaded.annual_lab_losses and not plain.annual_lab_losses

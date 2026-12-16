@@ -63,7 +63,7 @@ def test_zero_loss_atom_matches_schema_and_survives_native_compilation(last_zero
         prompt.anchor_score,
     )
     assert isinstance(law, IncidentLaw)
-    fine = law.segments[0].kernel.member_outcomes[0].components[1]
+    fine = law.kernel.outcome.components[1]
     assert fine.severity is not None
     sampler = native_severity_sampler(fine.severity)
     assert sampler.cdf(np.array([0]))[0] == last_zero

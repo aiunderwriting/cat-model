@@ -21,7 +21,6 @@ from catmodel.simulation.incident import compile_incident_state
 from test_support.incident import common_case
 from test_support.run_setup import setup_from_payload, with_execution
 from test_support.study import (
-    _count_control_study,
     _study,
     partial_financial_payload,
     study_payload,
@@ -108,18 +107,15 @@ def _ranked_small_events():
 
 
 def _shared_contracts():
-    """A single-member origin sharing contracts with a campaign origin, so
+    """Two origins sharing contracts, so
     one reduction applies their annual terms, with severities, payments and
     defense."""
     payload = _rich_payload()
     for state in payload["joint_states"]:
-        pairs = deepcopy(state["laws"][0])
-        pairs["origin_id"] = "pairs"
-        pairs["reference_annual_rate"] = 0.4
-        pairs["segments"][0]["kernel"]["cluster"]["support"] = [
-            {"count": 2, "probability": 1}
-        ]
-        state["laws"].append(pairs)
+        second = deepcopy(state["laws"][0])
+        second["origin_id"] = "second"
+        second["reference_annual_rate"] = 0.4
+        state["laws"].append(second)
     compiled = compile_incident_state(setup_from_payload(payload), "low")
     _, plan, _, _ = common_case()
     plan = plan.model_copy(
@@ -130,26 +126,6 @@ def _shared_contracts():
         }
     )
     return plan, compiled
-
-
-def _count_experiment(kind):
-    study = _count_control_study()
-    if kind == "shared_gamma_intensity":
-        payload = encode_scientific(study)
-        for alternative in payload["alternatives"]:
-            shared = alternative["alternative_id"] == "stress"
-            alternative["count_experiment"] = {
-                "kind": kind,
-                "origin_groups": {
-                    "campaign": "all" if shared else "first",
-                    "other-campaign": "all" if shared else "second",
-                },
-                "coefficient_of_variation": 0.8,
-            }
-        study = setup_from_payload(payload)
-    _, plan, _, _ = common_case()
-    plan = plan.model_copy(update={"simulations": 40})
-    return plan, compile_incident_state(study, "low", "stress")
 
 
 def _negative_binomial():
@@ -165,8 +141,6 @@ def _negative_binomial():
 CASES = {
     "ranked-small-events": _ranked_small_events,
     "shared-contracts": _shared_contracts,
-    "gaussian-count-experiment": lambda: _count_experiment("fixed_marginal_gaussian"),
-    "gamma-count-experiment": lambda: _count_experiment("shared_gamma_intensity"),
     "negative-binomial": _negative_binomial,
 }
 
@@ -188,17 +162,17 @@ def test_extending_a_simulation_gives_the_draws_of_one_simulation(case):
         )
 
 
-def test_annual_terms_shared_with_a_later_campaign_origin_extend_unchanged(
+def test_annual_terms_shared_with_a_later_origin_extend_unchanged(
     monkeypatch,
 ):
-    """A campaign origin sharing a contract with a single-member one first
+    """An origin sharing a contract with another first
     fires after the first round; the shared annual terms take both origins'
     events in each year, so the extension still gives the draws of one
     simulation."""
     plan, compiled = _shared_contracts()
     counts = {
-        "campaign": np.tile(np.array([3, 0, 5, 1], dtype=np.int64), 40),
-        "pairs": np.where(np.arange(160) < 100, 0, 1).astype(np.int64),
+        "origin": np.tile(np.array([3, 0, 5, 1], dtype=np.int64), 40),
+        "second": np.where(np.arange(160) < 100, 0, 1).astype(np.int64),
     }
     monkeypatch.setattr(
         runtime,
@@ -208,31 +182,25 @@ def test_annual_terms_shared_with_a_later_campaign_origin_extend_unchanged(
     short = runtime.simulate_incident_state(
         plan, compiled, response_sha256="a" * 64, years=80
     )
-    assert short.audit.campaign_members == 0
     provenance = short[0].evaluator_provenance_by_risk_unit
     assert provenance is not None
-    assert provenance["campaign"]["method"] == "vectorized_native_incident"
+    assert provenance["origin"]["method"] == "vectorized_native_incident"
     direct = runtime.simulate_incident_state(
         plan, compiled, response_sha256="a" * 64, years=160
     )
-    # Each of the 60 later episodes passes its shared gate with
-    # probability 0.7 and then has two members.
-    assert 0 < direct.audit.campaign_members <= 120
     _assert_same(_extended(plan, compiled, (80, 160)), direct)
 
 
 @pytest.mark.parametrize("financial", [True, False], ids=["financial", "linear"])
-def test_a_campaign_origin_firing_only_in_earlier_years_keeps_its_audit(
-    monkeypatch, financial
-):
-    """A campaign origin whose events all lie in the kept years still counts
-    toward the member audit and budget of the extended simulation."""
+def test_an_origin_firing_only_in_earlier_years_keeps_its_audit(monkeypatch, financial):
+    """An origin whose events all lie in the kept years still counts
+    toward the event audit and budget of the extended simulation."""
     plan, compiled = _shared_contracts()
     if not financial:
         plan = plan.model_copy(update={"requested_views": LINEAR_VIEWS})
     counts = {
-        "campaign": np.tile(np.array([3, 0, 5, 1], dtype=np.int64), 40),
-        "pairs": np.where(np.arange(160) < 40, 1, 0).astype(np.int64),
+        "origin": np.tile(np.array([3, 0, 5, 1], dtype=np.int64), 40),
+        "second": np.where(np.arange(160) < 40, 1, 0).astype(np.int64),
     }
     monkeypatch.setattr(
         runtime,
@@ -242,17 +210,10 @@ def test_a_campaign_origin_firing_only_in_earlier_years_keeps_its_audit(
     direct = runtime.simulate_incident_state(
         plan, compiled, response_sha256="a" * 64, years=160
     )
-    assert 0 < direct.audit.campaign_members <= 80
+    assert direct.audit.vectorized_initiators == sum(
+        row.sum() for row in counts.values()
+    )
     _assert_same(_extended(plan, compiled, (80, 160)), direct)
-
-
-# The work allowance each case varies, the work count it bounds, and the work
-# each event costs: one individually drawn event, or the two members of a
-# campaign episode.
-WORK_CASES = {
-    "vectorized": ("max_vectorized_events_per_year", "vectorized_initiators", 1),
-    "members": ("max_campaign_members_per_year", "campaign_members", 2),
-}
 
 
 # Events in each of a first round's four years and its extension's four more,
@@ -266,27 +227,20 @@ WORK_PATTERNS = {
 
 
 @pytest.mark.parametrize("pattern", sorted(WORK_PATTERNS))
-@pytest.mark.parametrize("case", sorted(WORK_CASES))
-def test_every_round_limits_the_work_of_all_its_years(monkeypatch, case, pattern):
+def test_every_round_limits_the_work_of_all_its_years(monkeypatch, pattern):
     """An allowance that admits the first four years refuses the extension to
     eight once their work over all eight years exceeds it, whatever the new
     years alone draw, and an event allowance does so before the extension
     draws any event; one more a year admits both rounds (exactly, for the
     rising counts)."""
-    allowance, count, work = WORK_CASES[case]
+    allowance = "max_vectorized_events_per_year"
+    count = "vectorized_initiators"
     counts, refused = WORK_PATTERNS[pattern]
-    if case == "vectorized":
-        _, plan, compiled, _ = common_case()
-        # The member allowance does not bound single-member events.
-        controls = {"max_campaign_members_per_year": 1}
-    else:
-        _, plan, _, _ = common_case()
-        compiled = compile_incident_state(_study(), "low")
-        controls = {}
+    _, plan, compiled, _ = common_case()
     monkeypatch.setattr(
         runtime,
         "_origin_counts",
-        _fixed_counts({"campaign": np.array(counts, dtype=np.int64)}),
+        _fixed_counts({"origin": np.array(counts, dtype=np.int64)}),
     )
     # Every round that passes its event checks reduces its origins' events.
     drawing = []
@@ -304,7 +258,7 @@ def test_every_round_limits_the_work_of_all_its_years(monkeypatch, case, pattern
                 update={
                     "simulations": 4,
                     "requested_views": ("gross",),
-                    "numerical_controls": {**controls, allowance: per_year},
+                    "numerical_controls": {allowance: per_year},
                 }
             ),
             compiled,
@@ -313,30 +267,24 @@ def test_every_round_limits_the_work_of_all_its_years(monkeypatch, case, pattern
             previous=previous,
         )
 
-    admitted = (refused + 1) * work
+    admitted = refused + 1
     first = simulate(admitted, 4)
     assert (getattr(first.audit, count), first.audit.work_limits[count]) == (
-        sum(counts[:4]) * work,
+        sum(counts[:4]),
         4 * admitted,
     )
     extended = simulate(admitted, 8, first)
-    assert getattr(extended.audit, count) == sum(counts) * work
+    assert getattr(extended.audit, count) == sum(counts)
     assert extended.audit.work_limits[count] == 8 * admitted
-    first = simulate(refused * work, 4)
-    assert (
-        getattr(first.audit, count)
-        <= first.audit.work_limits[count]
-        == 4 * refused * work
-    )
-    assert sum(counts) * work > 8 * refused * work
+    first = simulate(refused, 4)
+    assert getattr(first.audit, count) <= first.audit.work_limits[count] == 4 * refused
+    assert sum(counts) > 8 * refused
     drawing.clear()
     with pytest.raises(
-        ValueError, match=f"above the limit of {8 * refused * work}, {allowance} "
+        ValueError, match=f"above the limit of {8 * refused}, {allowance} "
     ):
-        simulate(refused * work, 8, first)
-    # Campaign members are counted with each batch of episodes, so they are
-    # refused as a batch reserves them, before any member is drawn.
-    assert drawing == ([True] if case == "members" else [])
+        simulate(refused, 8, first)
+    assert drawing == []
 
 
 def test_an_extension_must_continue_the_same_state_plan_and_streams():
@@ -381,7 +329,7 @@ def test_an_extension_must_continue_the_same_state_plan_and_streams():
 
 
 def _gate_payload():
-    """A ranked origin with summed small events and a lab, and a campaign
+    """A ranked origin with summed small events and a lab, and an origin
     with policy terms, in one state."""
     payload = partial_financial_payload(complete=True, payment=1)
     payload["entities"].append(
@@ -396,11 +344,8 @@ def _gate_payload():
     payload["contracts"][0].update(
         occurrence_retention=5, annual_retention=15, annual_limit=200
     )
-    (campaign,) = payload["joint_states"][0]["laws"]
-    campaign.update(origin_id="campaign", reference_annual_rate=0.5)
-    campaign["segments"][0]["kernel"]["cluster"]["support"] = [
-        {"count": 2, "probability": 1}
-    ]
+    (insured,) = payload["joint_states"][0]["laws"]
+    insured.update(origin_id="insured", reference_annual_rate=0.5)
     count = _lognormal_count(800.0, 30.0)
     ranked = json.loads(json.dumps(study_payload()["joint_states"][0]["laws"][0]))
     ranked.update(
@@ -411,7 +356,7 @@ def _gate_payload():
             "tail_form": "calibrated_p95_peak",
         },
     )
-    ranked["segments"][0]["kernel"] = _kernel(member=0.9).model_dump(mode="json")
+    ranked["kernel"] = _kernel().model_dump(mode="json")
     payload["joint_states"][0]["laws"].append(ranked)
     payload["alternatives"] = [
         {
@@ -447,7 +392,6 @@ def _gate_run(tmp_path, name, *, simulations):
                 "max_comparison_state_years": 4096,
                 "levels": [0.999],
             },
-            "max_campaign_members_per_year": 25,
         },
         numerical_controls_by_arm={
             "audit": {"small_events": {"target_large_events_per_year": 64}}
@@ -488,7 +432,6 @@ def test_gate_rounds_extend_the_years_of_one_simulation(tmp_path):
     )
     execution = capture.arms["reference"][state].execution
     assert execution["summed_small_initiators"] > 0
-    assert execution["campaign_members"] > 0
     # Replay re-derives every round from the captured years' prefixes.
     replay_capture(
         setup_path=package.root,

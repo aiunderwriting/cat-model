@@ -68,9 +68,9 @@ def test_runtime_moment_admission_reaches_metrics_and_tail_reader(shape):
 
 def test_zero_weight_infinite_mean_state_is_reassessed_when_positive():
     payload = encode_scientific(_financial_study(shape=1.2))
-    component = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][0]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component.update(amount=10, severity=None, rank_group_id=None)
     study = setup_from_payload(payload)
     low, high = _run(study, state="low"), _run(study, state="high")

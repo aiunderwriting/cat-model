@@ -271,6 +271,5 @@ def test_import_cli_imports_a_fixed_anchor_capture_and_refuses_study_options(
         if key.endswith("_per_year")
     } == {
         "max_vectorized_events_per_year": 50_000,
-        "max_campaign_members_per_year": 50_000,
     }
     assert (plan["simulations"], plan["seed"]) == (1_024, 42)

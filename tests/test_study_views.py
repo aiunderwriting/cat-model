@@ -27,56 +27,33 @@ def _roles(component, identifier):
     }
 
 
-def test_declared_roles_include_zero_support_joint_branches_and_alternative_overrides():
+def test_declared_roles_include_zero_rate_origins_and_alternative_overrides():
     payload = encode_scientific(_study())
-    kernel = payload["joint_states"][0]["laws"][0]["segments"][0]["kernel"]
-    member = kernel["member_outcomes"][0]
+    kernel = payload["joint_states"][0]["laws"][0]["kernel"]
+    member = kernel["outcome"]
     prototype = member["components"][0]
-    kernel.update(
-        cluster=None,
-        member_outcomes=[],
-        explicit_joint_members=[
-            {
-                "probability": 1,
-                "campaign_components": [_roles(prototype, "campaign")],
-                "members": [{**member, "components": [_roles(prototype, "member")]}],
-            },
-            {
-                "probability": 0,
-                "campaign_components": [_roles(prototype, "zero-campaign")],
-                "members": [
-                    {**member, "components": [_roles(prototype, "zero-member")]}
-                ],
-            },
-        ],
-    )
+    member["components"] = [_roles(prototype, "first")]
+    other = payload["joint_states"][1]["laws"][0]
+    other["reference_annual_rate"] = 0
+    other["kernel"]["outcome"]["components"] = [_roles(prototype, "zero")]
     override = payload["alternatives"][0]["overrides"][0]["law"]
-    override["segments"][0]["kernel"]["campaign_components"] = [
-        _roles(prototype, "alternative")
-    ]
+    override["kernel"]["outcome"]["components"] = [_roles(prototype, "alternative")]
     identifiers = declared_view_identifiers(setup_from_payload(payload))
     for role in ("bearer", "contributor", "attribution"):
         assert {
-            identifier + "-" + role
-            for identifier in (
-                "campaign",
-                "member",
-                "zero-campaign",
-                "zero-member",
-                "alternative",
-            )
+            identifier + "-" + role for identifier in ("first", "zero", "alternative")
         } <= identifiers[role]
     assert identifiers["scenario"] == frozenset({"loss"})
-    assert identifiers["risk_unit"] == frozenset({"campaign"})
+    assert identifiers["risk_unit"] == frozenset({"origin"})
     assert "model" not in identifiers["bearer"]
 
 
 @pytest.mark.parametrize("category", ["bearer", "contributor", "attribution"])
 def test_role_declared_in_another_state_remains_a_known_zero_here(category):
     payload = encode_scientific(_study())
-    component = payload["joint_states"][1]["laws"][0]["segments"][0]["kernel"][
-        "member_outcomes"
-    ][0]["components"][0]
+    component = payload["joint_states"][1]["laws"][0]["kernel"]["outcome"][
+        "components"
+    ][0]
     component["bearer_id"] = "high-only"
     component["contributor_ids"] = ["high-only"]
     component["attribution_weights"] = {"high-only": 1}
@@ -118,7 +95,7 @@ def test_missing_scoped_nature_withholds_only_that_view(tmp_path, aggregate, mea
     payload = study_payload()
     law = payload["joint_states"][0]["laws"][0]
     law["reference_annual_rate"] = 100
-    law["segments"][0]["kernel"]["member_outcomes"][0]["components"][0]["nature"] = None
+    law["kernel"]["outcome"]["components"][0]["nature"] = None
     study = setup_from_payload(payload)
     scoped = "scenario::scenario::" + measure
     captured = []

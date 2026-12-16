@@ -7,15 +7,11 @@ methodology.md, "The equation":
   capability condition (``EntityPath``) and one respondent's laws.
 - ``IncidentLaw`` is one scenario's law in a state. Its count ``N_s`` has the
   expected annual count ``Lambda_s`` of "Event populations and frequency":
-  a reference rate, a ``LocalResponse`` to capability and one
-  ``IncidentSegment`` per exposure interval. ``ParameterRankLaw`` is the count
+  a constant annual rate, with an optional ``ParameterRankLaw`` for the count
   law ``Q_{r,s}`` that each simulated year reads at its rank.
-- ``MarkKernel`` is the mark of one incident: its members' outcomes
-  (``JointMarkOutcome``), whose components hold the severity ``X_{s,i}``
-  (``catmodel.contracts.components``), and for authored setups the count of
-  members (``ClusterCount``).
-- ``Alternative`` is an arm compared with the reference, with its
-  ``CountExperiment`` where it has one, and ``ExecutionPlan`` freezes what a
+- ``MarkKernel`` gives one incident's outcome (``JointMarkOutcome``) and lab
+  losses. The outcome's components hold its severity ``X_{s,i}``.
+- ``Alternative`` is an arm compared with the reference. ``ExecutionPlan`` freezes what a
   run simulates.
 
 ``Record`` is their common base. The view names the records refer to are
@@ -301,9 +297,9 @@ class Population(Record):
     what its loss measures (``severity_unit``, ``monetary_basis``,
     ``currency``) and whose loss counts (``accounting_standing``).
     ``threshold`` and ``threshold_comparator``, declared together, are the
-    loss a terminal member's total must reach (``ge``) or exceed (``gt``) to
+    loss an incident's total must reach (``ge``) or exceed (``gt``) to
     qualify, such as the admission threshold of methodology.md, "Loss
-    taxonomy" (``POP-ADMISSION``). Compilation refuses a law whose member
+    taxonomy" (``POP-ADMISSION``). Compilation refuses a law whose incident
     support can fall short of it (``catmodel.simulation.incident``).
     """
 
@@ -335,7 +331,7 @@ class ReportPopulationBinding(Record):
     """The stated basis on which a law of one scenario reports losses under
     another scenario's population.
 
-    A component or member outcome can name report populations
+    A component or outcome can name report populations
     (``scenario_ids``). Where the target's definition differs from the
     source's, compilation needs this binding, which asserts that both
     populations count the same terminal members; it cannot convert a
@@ -390,8 +386,7 @@ class EntityPath(Record):
     period: the capability condition ``c`` of methodology.md, "The equation".
 
     The knots run from time 0 to time 1 in strictly increasing order and are
-    read linearly or as steps. A law's response curve is integrated along the
-    path of the law's entity (``catmodel.simulation.incident``).
+    read linearly or as steps by conditional contexts.
     """
 
     entity_id: RequiredIdentifier
@@ -412,104 +407,15 @@ class EntityPath(Record):
         return self
 
 
-# INITIAL_ESTIMATE judgment for every capability response law, elicited or
-# authored (methodology.md): a last-slope continuation extends at most one
-# top-anchor spacing above the highest response coordinate and is flat beyond,
-# since uncapped an exponential continuation under a heavy-tailed path has no
-# finite mean. Its one-sided range is zero spacings (flat) to one.
-LAST_SLOPE_CAP_SPACINGS = 1.0
-
-
-def last_slope_cap(coordinates: Sequence[float]) -> float:
-    """Highest coordinate at which an upper last-slope continuation still changes."""
-    ordered = sorted(set(coordinates))
-    if len(ordered) < 2:
-        raise ValueError("last-slope continuation needs two response coordinates")
-    return ordered[-1] + LAST_SLOPE_CAP_SPACINGS * (ordered[-1] - ordered[-2])
-
-
-class ResponsePoint(Record):
-    """One point of a response curve: the rate multiplier at a coordinate
-    ``value``."""
-
-    value: Coordinate
-    multiplier: Positive
-
-
-class LocalResponse(Record):
-    """Piecewise response in a local coordinate.
-
-    ``last_slope`` continues the highest segment upward to ``last_slope_cap``
-    of the points and is flat beyond it and below the lowest point, exactly as
-    for elicited responses.
-    """
-
-    domain: Literal["local_entity_state", "conditional_annual_kernel"] = (
-        "local_entity_state"
-    )
-    interpolation: Literal["log", "linear"]
-    extrapolation: Literal["flat", "last_slope", "unavailable"]
-    points: tuple[ResponsePoint, ...] = Field(min_length=1)
-    held_fixed: RequiredString
-
-    @model_validator(mode="after")
-    def ordered_points(self) -> Self:
-        """The coordinates strictly increase, and a conditioned annual
-        kernel's multipliers are all one."""
-        if self.domain == "conditional_annual_kernel" and any(
-            point.multiplier != 1 for point in self.points
-        ):
-            raise ValueError(
-                "a conditioned annual kernel cannot be relabelled as a local response curve"
-            )
-        if any(a.value >= b.value for a, b in zip(self.points, self.points[1:])):
-            raise ValueError("response coordinates must be strictly increasing")
-        return self
-
-
-class UnitCountMass(Record):
-    """One point of a cluster count's support: a count of potential members
-    and its probability."""
-
-    count: int = Field(ge=0, strict=True)
-    probability: Probability
-
-
-class ClusterCount(Record):
-    """An episode's count of potential members: a finite support of counts
-    and their probabilities. ``mean`` is always null."""
-
-    family: Literal["finite"]
-    support: tuple[UnitCountMass, ...] = ()
-    mean: None = None
-
-    @model_validator(mode="after")
-    def identified_law(self) -> Self:
-        """The support is complete: distinct counts whose probabilities sum
-        to one."""
-        if not self.support:
-            raise ValueError("finite cluster counts require their complete support")
-        require_unique([row.count for row in self.support], "cluster count support")
-        if not math.isclose(
-            math.fsum(row.probability for row in self.support), 1, abs_tol=1e-12
-        ):
-            raise ValueError("cluster count probabilities must sum to one")
-        return self
-
-    def expected_count(self) -> float:
-        """The mean count of potential members."""
-        return math.fsum(row.count * row.probability for row in self.support)
-
-
 class JointMarkOutcome(Record):
-    """One outcome a member of an episode can take, with its probability.
+    """The outcome of one incident.
 
-    ``components`` are the member's distinct loss items, whose amount laws
-    hold the severity. ``identified_gross_total`` states the member's unique
+    ``components`` are the incident's distinct loss items, whose amount laws
+    hold the severity. ``identified_gross_total`` states the incident's unique
     gross where the components do not add up to it. A composition that is
     incomplete, or an overlap that is unresolved, leaves every view but gross
     unavailable, and gross too without an identified total. ``scenario_ids``
-    name the report populations the member's losses fall under, the law's own
+    name the report populations the incident's losses fall under, the law's own
     scenario when empty.
 
     The policy views read ``obligations``, ``payments`` and ``memberships``,
@@ -518,7 +424,6 @@ class JointMarkOutcome(Record):
     (docs/incident-accounting.md, "Financial routing").
     """
 
-    probability: Probability
     components: tuple[ComponentAmountLaw, ...] = ()
     identified_gross_total: Nonnegative | None = None
     composition_complete: bool = True
@@ -554,220 +459,21 @@ class JointMarkOutcome(Record):
         return self
 
 
-class JointClusterOutcome(Record):
-    """One branch of an explicit joint cluster.
-
-    With ``probability`` the episode has exactly these ``members``, each of
-    conditional probability one, and these branch-specific campaign
-    components with their financial routing. The branch fixes the member
-    count, so a kernel with branches has no ``ClusterCount``.
-    """
-
-    probability: Probability
-    members: tuple[JointMarkOutcome, ...]
-    campaign_components: tuple[ComponentAmountLaw, ...] = ()
-    campaign_obligations: tuple[ComponentObligation, ...] = ()
-    campaign_payments: tuple[ComponentPayment, ...] = ()
-    campaign_memberships: tuple[PolicyMembership, ...] = ()
-    campaign_financial_mapping_complete: bool = False
-    campaign_payment_kernel: NativePaymentKernel | None = None
-
-    @model_validator(mode="after")
-    def conditional_joint_mark(self) -> Self:
-        """Every member has conditional probability one, the branch's
-        campaign component IDs are distinct and its financial relations fit
-        them."""
-        _payment_kernel_relations(
-            self.campaign_components,
-            self.campaign_obligations,
-            self.campaign_payments,
-            self.campaign_payment_kernel,
-        )
-        if any(member.probability != 1 for member in self.members):
-            raise ValueError(
-                "members in a complete joint cluster branch have conditional probability one"
-            )
-        require_unique(
-            [row.component_id for row in self.campaign_components],
-            "joint-branch campaign component IDs",
-        )
-        _component_relations(
-            self.campaign_components,
-            self.campaign_obligations,
-            self.campaign_payments,
-            self.campaign_memberships,
-        )
-        return self
-
-
 class MarkKernel(Record):
-    """The mark of one initiating episode: everything about an incident
-    beyond the fact that it began.
+    """The outcome and aggregate lab losses of one incident.
 
-    An episode has campaign-level terms and members. The campaign terms are
-    ``campaign_components``, drawn once per episode, and
-    ``campaign_lab_losses``, one aggregate lab amount per lab that adds to the
-    episode's lab loss under its episode cap. The members follow one of two
-    laws, never both:
-
-    - ``cluster`` gives the count of potential members and
-      ``member_outcomes`` each member's outcome law, whose probabilities sum
-      to one;
-    - ``explicit_joint_members`` lists branches, whose probabilities sum to
-      one, each with its own members and campaign components.
-
-    An episode has members only if it passes the shared gate
-    (``shared_probability``, once per episode), and each potential member is
-    realized with ``unit_probability``. In a contextual setup every
-    incident is one member of probability one, so the kernel is one severity
-    draw ``X_{s,i}`` split into components by shares (methodology.md, "The
-    equation"). ``gate_meaning``, ``selection_assumption`` and
-    ``displacement_assumption`` record what the gates and counts assume.
+    Each lab's episode cap applies to its component allocations and its
+    aggregate loss together, before adding any annual business loss.
     """
 
-    cluster: ClusterCount | None = None
-    shared_probability: Probability
-    unit_probability: Probability
-    campaign_components: tuple[ComponentAmountLaw, ...] = ()
-    campaign_lab_losses: tuple[AggregateLabLossLaw, ...] = Field(
+    outcome: JointMarkOutcome
+    lab_losses: tuple[AggregateLabLossLaw, ...] = Field(
         default=(), exclude_if=lambda value: not value
     )
-    campaign_obligations: tuple[ComponentObligation, ...] = ()
-    campaign_payments: tuple[ComponentPayment, ...] = ()
-    campaign_memberships: tuple[PolicyMembership, ...] = ()
-    campaign_financial_mapping_complete: bool = False
-    campaign_payment_kernel: NativePaymentKernel | None = None
-    member_outcomes: tuple[JointMarkOutcome, ...] = ()
-    explicit_joint_members: tuple[JointClusterOutcome, ...] = ()
-    gate_meaning: RequiredString
-    selection_assumption: RequiredString
-    displacement_assumption: RequiredString
 
     @model_validator(mode="after")
-    def complete_joint_support(self) -> Self:
-        """The kernel has exactly one member law, whose probabilities sum
-        to one; its campaign component IDs and aggregate lab targets are
-        distinct, also across branches; and its financial relations fit its
-        campaign components."""
-        require_unique(
-            [law.lab_id for law in self.campaign_lab_losses], "aggregate lab targets"
-        )
-        _payment_kernel_relations(
-            self.campaign_components,
-            self.campaign_obligations,
-            self.campaign_payments,
-            self.campaign_payment_kernel,
-        )
-        _component_relations(
-            self.campaign_components,
-            self.campaign_obligations,
-            self.campaign_payments,
-            self.campaign_memberships,
-        )
-        if self.explicit_joint_members:
-            if self.cluster is not None or self.member_outcomes:
-                raise ValueError(
-                    "explicit joint clusters derive their sole member count authority from each branch"
-                )
-            if not math.isclose(
-                math.fsum(row.probability for row in self.explicit_joint_members),
-                1,
-                abs_tol=1e-12,
-            ):
-                raise ValueError("joint cluster probabilities must sum to one")
-            for branch in self.explicit_joint_members:
-                if set(row.component_id for row in self.campaign_components) & set(
-                    row.component_id for row in branch.campaign_components
-                ):
-                    raise ValueError(
-                        "common and joint-branch campaign components need distinct physical IDs"
-                    )
-        elif self.cluster is None or not self.member_outcomes:
-            raise ValueError(
-                "a mark kernel requires exactly one complete joint cluster or count/conditional-mark law"
-            )
-        elif not math.isclose(
-            math.fsum(row.probability for row in self.member_outcomes), 1, abs_tol=1e-12
-        ):
-            raise ValueError("conditional member-mark probabilities must sum to one")
-        require_unique(
-            [row.component_id for row in self.campaign_components],
-            "campaign component IDs",
-        )
-        return self
-
-    def expected_member_count(self) -> float:
-        """The mean count of potential members per episode, before either
-        gate."""
-        if self.explicit_joint_members:
-            return math.fsum(
-                branch.probability * len(branch.members)
-                for branch in self.explicit_joint_members
-            )
-        assert self.cluster is not None
-        return self.cluster.expected_count()
-
-    def possible_member_outcomes(self) -> tuple[JointMarkOutcome, ...]:
-        """The member outcomes of positive probability, over every branch
-        of positive probability."""
-        if self.explicit_joint_members:
-            return tuple(
-                member
-                for branch in self.explicit_joint_members
-                if branch.probability > 0
-                for member in branch.members
-            )
-        return tuple(
-            member for member in self.member_outcomes if member.probability > 0
-        )
-
-
-class IncidentSegment(Record):
-    """One exposure interval ``T_j`` of an incident law.
-
-    ``start`` and ``end`` are fractions of the study period.
-    ``reference_exposure_share`` is the share ``e_j`` of the reference
-    exposure the interval holds and ``initiation_probability`` its initiation
-    gate ``q_j`` (methodology.md, "Event populations and frequency").
-    ``kernel`` is the mark of an incident that begins in the interval. The
-    source model's identity, revision and public status at initiation are
-    given together or not at all and hold through the interval.
-    """
-
-    start: Probability
-    end: Probability
-    reference_exposure_share: Probability
-    initiation_probability: Probability
-    kernel: MarkKernel
-    source_public_status: Literal["public", "not_yet_public"] | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-        description="Source model's public-release status at incident initiation, held fixed throughout this segment.",
-    )
-    source_model_id: RequiredIdentifier | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    source_model_revision: RequiredString | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-
-    @model_validator(mode="after")
-    def interval(self) -> Self:
-        """The interval has positive duration, and the source model's
-        identity, revision and public status come together."""
-        if self.start >= self.end:
-            raise ValueError("incident segments must have positive duration")
-        source = (
-            self.source_model_id,
-            self.source_model_revision,
-            self.source_public_status,
-        )
-        if any(value is not None for value in source) and not all(
-            value is not None for value in source
-        ):
-            raise ValueError(
-                "source model identity, revision and public status must be supplied together"
-            )
+    def distinct_labs(self) -> Self:
+        require_unique([law.lab_id for law in self.lab_losses], "aggregate lab targets")
         return self
 
 
@@ -807,24 +513,16 @@ class IncidentLaw(Record):
     """One origin's conditional law in a joint state: the count and marks of
     a scenario's incidents given the state.
 
-    The expected annual count is that of methodology.md, "Event populations
-    and frequency"::
-
-        Lambda = lambda * sum_j e_j * q_j * (1/|T_j|) * int_{T_j} response(c(t)) dt
-
-    ``reference_annual_rate`` is ``lambda``, ``response`` the capability
-    response curve, read along the path of ``entity_id``, and each of
-    ``segments`` one interval ``T_j`` with its share ``e_j`` and gate ``q_j``
-    (``IncidentSegment``). ``input_stage`` says whether ``lambda`` counts
-    attempts, which the gates thin, or already-qualifying incidents, whose
-    gates are one. In contextual setups everything but ``lambda`` is one.
+    ``reference_annual_rate`` is the expected number of qualifying incidents
+    in the study year. A local law with an ``anchor_score`` applies only at
+    that score. An annual kernel conditions on a whole public trajectory.
 
     The count ``N_s`` is Poisson at ``Lambda``, or negative binomial with the
     fixed variance-to-mean ratio ``count_variance_to_mean``. A
     ``parameter_rank`` makes ``Lambda`` the year's value ``Q(Phi(k * a))`` of
     "The equation": the reference rate, the count law's mean, times
     ``Q(u) / E[Q(U)]`` at the year's rank. Each incident takes its mark from
-    its segment's kernel. ``annual_lab_losses`` are the lab's annual business
+    ``kernel``. ``annual_lab_losses`` are the lab's annual business
     loss ``H_s``, drawn once in a year with at least one incident
     (``ACC-LAB-ANNUAL-BUSINESS-LOSS``), and ``unavailable_lab_losses`` name
     the labs whose loss the law does not identify.
@@ -846,10 +544,26 @@ class IncidentLaw(Record):
     )
     count_family: Literal["poisson", "negative_binomial"]
     count_variance_to_mean: Positive = 1
-    response: LocalResponse
-    segments: tuple[IncidentSegment, ...] = Field(min_length=1)
+    domain: Literal["local_entity_state", "conditional_annual_kernel"] = (
+        "local_entity_state"
+    )
+    anchor_score: Coordinate | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    kernel: MarkKernel
+    source_public_status: Literal["public", "not_yet_public"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Source model's public-release status at incident initiation.",
+    )
+    source_model_id: RequiredIdentifier | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    source_model_revision: RequiredString | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
     evidence_ids: tuple[RequiredIdentifier, ...] = ()
-    input_stage: Literal["attempted_initiator", "qualified_initiator"]
     qualification_assumption: RequiredString
     conditioning_context: Frozen[dict[str, object]] = Field(default_factory=FrozenDict)
     unavailable_lab_losses: Frozen[dict[RequiredIdentifier, RequiredString]] = Field(
@@ -865,21 +579,25 @@ class IncidentLaw(Record):
 
     @model_validator(mode="after")
     def unique_rate_authority(self) -> Self:
-        """The count family and its variance-to-mean ratio agree, the
-        segments are ordered without overlap and hold at most the whole
-        reference exposure, and only a Poisson count of attempted initiators
-        is thinned by initiation gates. Annual lab targets are distinct and
-        need one source status across the segments."""
+        """Check the conditioning, source, count family and annual lab targets."""
+        if self.domain == "conditional_annual_kernel" and self.anchor_score is not None:
+            raise ValueError(
+                "a conditional annual kernel cannot specify a local anchor score"
+            )
+        source = (
+            self.source_model_id,
+            self.source_model_revision,
+            self.source_public_status,
+        )
+        if any(value is not None for value in source) and not all(
+            value is not None for value in source
+        ):
+            raise ValueError(
+                "source model identity, revision and public status must be supplied together"
+            )
         require_unique(
             [law.lab_id for law in self.annual_lab_losses], "annual lab targets"
         )
-        if (
-            self.annual_lab_losses
-            and len({segment.source_public_status for segment in self.segments}) > 1
-        ):
-            raise ValueError(
-                "an annual lab loss needs one source status across the law's segments"
-            )
         if self.count_family == "poisson" and self.count_variance_to_mean != 1:
             raise ValueError("Poisson variance-to-mean must equal one")
         if (
@@ -888,29 +606,6 @@ class IncidentLaw(Record):
         ):
             raise ValueError(
                 "fixed-VMR negative binomial requires variance-to-mean > 1"
-            )
-        if any(a.end > b.start for a, b in zip(self.segments, self.segments[1:])):
-            raise ValueError(
-                "incident exposure segments must be ordered and nonoverlapping"
-            )
-        if (
-            math.fsum(segment.reference_exposure_share for segment in self.segments)
-            > 1 + 1e-12
-        ):
-            raise ValueError(
-                "absolute exposure shares cannot exceed the full reference period"
-            )
-        if self.count_family == "negative_binomial" and any(
-            segment.initiation_probability != 1 for segment in self.segments
-        ):
-            raise ValueError(
-                "fixed-VMR negative binomial authors the final qualified annual count; Poisson-style initiation thinning is unsupported"
-            )
-        if self.input_stage == "qualified_initiator" and any(
-            segment.initiation_probability != 1 for segment in self.segments
-        ):
-            raise ValueError(
-                "already qualified initiators cannot repeat initiation qualification"
             )
         return self
 
@@ -1011,40 +706,8 @@ class LawOverride(Record):
     law: IncidentLaw
 
 
-class CountExperiment(Record):
-    """A count-dependence experiment of an alternative (methodology.md,
-    "Dependence and capability mixture").
-
-    ``origin_groups`` assigns each origin to a group whose origins share one
-    factor per simulated year. ``fixed_marginal_gaussian`` couples the counts'
-    uniforms through a Gaussian copula with ``correlation`` and keeps each
-    count's marginal law. ``shared_gamma_intensity`` multiplies each rate by
-    the group's gamma factor of mean one and ``coefficient_of_variation``,
-    which changes the marginal law.
-    """
-
-    kind: Literal["fixed_marginal_gaussian", "shared_gamma_intensity"]
-    origin_groups: Frozen[dict[RequiredIdentifier, RequiredIdentifier]]
-    correlation: Probability | None = None
-    coefficient_of_variation: Positive | None = None
-
-    @model_validator(mode="after")
-    def distinct_mechanisms(self) -> Self:
-        """The experiment declares its origin groups and the one parameter
-        of its kind."""
-        if not self.origin_groups:
-            raise ValueError("a count experiment must declare its origin groups")
-        if self.kind == "fixed_marginal_gaussian":
-            if self.correlation is None or self.coefficient_of_variation is not None:
-                raise ValueError("Gaussian count coupling requires correlation only")
-        elif self.coefficient_of_variation is None or self.correlation is not None:
-            raise ValueError("gamma intensity requires coefficient of variation only")
-        return self
-
-
 class Alternative(Record):
-    """One arm compared with the reference: its purpose, state weights and
-    count experiment. The laws it puts in place of reference laws are held by
+    """One arm compared with the reference: its purpose and state weights. The laws it puts in place of reference laws are held by
     the setup, by alternative (``RunSetup.overrides``), so that a setup can
     read one arm's laws at a time; the inline encoding lists them here, as
     ``overrides``."""
@@ -1052,21 +715,17 @@ class Alternative(Record):
     alternative_id: RequiredIdentifier
     purpose: Literal["scientific_alternative", "numerical_refinement"]
     description: RequiredString
-    count_experiment: CountExperiment | None = None
     state_weights: Frozen[dict[RequiredIdentifier, Nonnegative]] | None = None
     matched_control_id: RequiredIdentifier | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="The arm this alternative is measured against instead of the reference; a count experiment names its own, and a count control names itself.",
+        description="The arm this alternative is measured against instead of the reference.",
     )
     selection_provenance: Frozen[dict[str, object]] = Field(default_factory=FrozenDict)
 
     @model_validator(mode="after")
     def coherent_terms(self) -> Self:
-        """A count experiment names its matched control, and declared
-        state weights sum to one."""
-        if self.count_experiment is not None and self.matched_control_id is None:
-            raise ValueError("a count experiment must name its matched control")
+        """Declared state weights sum to one."""
         if self.state_weights is not None and not math.isclose(
             math.fsum(self.state_weights.values()), 1, abs_tol=1e-12
         ):
@@ -1193,24 +852,15 @@ DEFAULT_YEARS_PER_STATE = 1024
 DEFAULT_MAX_REFERENCE_STATE_YEARS = 2_000_000
 DEFAULT_MAX_COMPARISON_STATE_YEARS = 500_000
 
-# Work allowances per simulated year of a state (NUM-BUDGETS), each with the
-# count it bounds: events drawn individually and the realized members of
-# campaign episodes (those of kernels with several members or campaign terms),
-# each drawn as its own mark. A state's limit on a count is its allowance times
-# its simulated years, so it bounds the count's mean over those years, never
-# one year's count; max_members_per_campaign bounds one episode's members. The
-# defaults, which the import commands freeze and their options override, are
-# INITIAL_ESTIMATE compute guards sized from the measured costs NUM-BUDGETS
-# gives.
+# The allowance times the simulated years bounds the individually drawn
+# events of a state (NUM-BUDGETS). It does not truncate a single year's losses.
 WORK_ALLOWANCES: Mapping[str, str] = {
     "max_vectorized_events_per_year": "vectorized_initiators",
-    "max_campaign_members_per_year": "campaign_members",
 }
 DEFAULT_WORK_ALLOWANCES: Mapping[str, int] = {
     "max_vectorized_events_per_year": 50_000,
-    "max_campaign_members_per_year": 50_000,
 }
-_INTEGER_CONTROLS = (*WORK_ALLOWANCES, "max_members_per_campaign", "event_batch_size")
+_INTEGER_CONTROLS = (*WORK_ALLOWANCES, "event_batch_size")
 NUMERICAL_CONTROLS = frozenset({*_INTEGER_CONTROLS, "small_events", "tail_gate"})
 """Every numerical control a plan may freeze, plan-wide or for an arm."""
 TAIL_GATE_SETTINGS = frozenset(

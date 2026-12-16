@@ -153,7 +153,7 @@ def test_admission_floor_and_catastrophe_cap_are_shared_before_partition(
             0,
         )
         assert isinstance(law, IncidentLaw)
-        components = law.segments[0].kernel.member_outcomes[0].components
+        components = law.kernel.outcome.components
         rank_group = components[0].rank_group_id
         assert rank_group is not None
         assert (
@@ -354,7 +354,7 @@ def test_catastrophe_endpoint_caps_the_lab_law_but_statutory_caps_do_not(tmp_pat
     )
     assert isinstance(law, IncidentLaw)
     # The endpoint caps each episode and, separately, the annual business loss.
-    assert law.segments[0].kernel.campaign_lab_losses[0].episode_cap == 1e14
+    assert law.kernel.lab_losses[0].episode_cap == 1e14
     (aggregate,) = law.annual_lab_losses
     assert isinstance(aggregate.severity, NativeSeverityLaw)
     assert aggregate.severity.components[0].severity_cap == 1e14
